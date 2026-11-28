@@ -1,0 +1,31 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Test helpers deliberately ignore Close errors in t.Cleanup.
+      - path: _test\.go
+        linters: [gosec]
+      # mcpprobe and fakemcp are local dev tools that spawn user-supplied commands.
+      - path: cmd/mcpprobe/
+        text: "G204"
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/brian-schoonmaker/writ
