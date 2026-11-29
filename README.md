@@ -59,3 +59,10 @@ docs/adr/             architecture decision records
 ```
 
 `make help` lists all targets.
+
+## License
+
+Writ is open core. This repository is licensed under [Apache-2.0](LICENSE);
+commercial features are licensed separately. See
+[ADR 0004](docs/adr/0004-open-core-licensing.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md).

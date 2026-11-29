@@ -45,10 +45,14 @@ profile from MCP tool annotations and treats anything unannotated as
 | 8 | Second real upstream (filesystem or GitHub MCP) | offline / free account | Same policy and audit, config-only change |
 | 9 | K8s controller: `MCPUpstream`, `WritPolicy` CRDs | offline (kind) | `kubectl apply` a policy → next call obeys it; status conditions |
 | 10 | K8s: `AccessRequest` approvals + ServiceAccount token exchange (RFC 8693) | offline (kind) | Secretless pod gets a token; `kubectl` approval unblocks a call |
-| 11 | Least-privilege analyzer | offline (Render audit-log import: paid, optional) | Report: "agent X can write, only read in 14 days" + suggested policy |
+| 11 | Least-privilege report (local; org-wide analysis is commercial) | offline | Report: "agent X can write, only read in 14 days" + suggested policy |
 | 12 | Short-lived upstream credentials | free account (OIDC: paid, optional) | Rotation happens; old credential dies; agent unaffected |
-| 13 | `make demo`, dashboard, Render Blueprint deploy | offline / free account | One command runs the scripted demo; optional public URL |
+| 13 | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | One command runs the scripted demo; optional public URL |
 | 14 | Hardening: OTel, hash-chained audit, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail |
+
+All slices ship in this Apache-2.0 repository. Organization-level features
+(hosted control plane, dashboard SSO, org-wide analysis, compliance reports)
+belong to the commercial edition; see [ADR 0004](adr/0004-open-core-licensing.md).
 
 Open question for slice 12: whether Render's API can mint API keys
 programmatically. Confirm before designing that slice.
