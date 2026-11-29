@@ -6,9 +6,22 @@ name: writ
 x-sim-key: &sim-key rnd_sim_demo_key_not_a_secret
 
 services:
+  # Development OPA bundle service: serves ./policies as an OPA bundle,
+  # rebuilt on every poll, so policy edits apply to running gateways within
+  # seconds. In production this is S3, an OCI registry, or similar; the
+  # gateways' OPA config (deploy/opa/*.yaml) is the only thing that changes.
+  policy:
+    build: .
+    image: writ:dev
+    command: ["writ", "policy", "serve", "-dir", "/policies", "-listen", ":8181"]
+    volumes:
+      - ./policies:/policies:ro
+    ports:
+      - "127.0.0.1:8181:8181"
+    restart: unless-stopped
+
   # Offline stand-in for a generic upstream MCP server.
   fakemcp:
-    build: .
     image: writ:dev
     command: ["fakemcp", "-http", ":8090"]
     ports:
@@ -26,6 +39,7 @@ services:
       - -upstream-url=http://fakemcp:8090/mcp
       - -audit-db=/data/audit.db
       - -admin-listen=:9790
+      - -policy-config=/etc/writ/opa.yaml
       - -v
     ports:
       - "8790:8790"
@@ -33,8 +47,10 @@ services:
       - "127.0.0.1:9790:9790"
     volumes:
       - audit-generic:/data
+      - ./deploy/opa/docker.yaml:/etc/writ/opa.yaml:ro
     depends_on:
       - fakemcp
+      - policy
     restart: unless-stopped
 
   # Offline simulator of the Render MCP server: Render's real tool catalog,
@@ -47,7 +63,7 @@ services:
     ports:
       - "8091:8091"
     depends_on:
-      - fakemcp # only to build the shared image first
+      - policy # only to build the shared image first
     restart: unless-stopped
 
   # Writ in front of Render (Render adapter). Pointing -upstream-url at the
@@ -63,6 +79,7 @@ services:
       - -upstream-url=http://rendersim:8091/mcp
       - -audit-db=/data/audit.db
       - -admin-listen=:9791
+      - -policy-config=/etc/writ/opa.yaml
       - -v
     environment:
       RENDER_API_KEY: *sim-key
@@ -72,8 +89,10 @@ services:
       - "127.0.0.1:9791:9791"
     volumes:
       - audit-render:/data
+      - ./deploy/opa/docker.yaml:/etc/writ/opa.yaml:ro
     depends_on:
       - rendersim
+      - policy
     restart: unless-stopped
 
 # Audit logs survive `make stop`/`make start`. `make reset-data` deletes them.

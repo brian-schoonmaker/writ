@@ -8,10 +8,12 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -27,24 +30,35 @@ const Version = "0.1.0"
 
 // Gateway mirrors one upstream's tools and forwards calls to it.
 type Gateway struct {
-	up     upstream.Upstream
-	log    *slog.Logger
-	server *mcp.Server
+	up      upstream.Upstream
+	log     *slog.Logger
+	server  *mcp.Server
+	profile policy.Profile
+	engine  policy.Engine // nil: no policy, every call is forwarded
 
 	mu      sync.Mutex
-	session *mcp.ClientSession // nil until connected, and after a failure
-	tools   map[string]bool    // names currently registered on server
+	session *mcp.ClientSession      // nil until connected, and after a failure
+	tools   map[string]policy.Class // tools registered on server, by class
 }
 
 // New returns a gateway for up. Call Sync (or WaitReady) before serving.
 func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 	return &Gateway{
-		up:     up,
-		log:    log.With("upstream", up.Name()),
-		server: mcp.NewServer(&mcp.Implementation{Name: "writ", Version: Version}, nil),
-		tools:  map[string]bool{},
+		up:      up,
+		log:     log.With("upstream", up.Name()),
+		server:  mcp.NewServer(&mcp.Implementation{Name: "writ", Version: Version}, nil),
+		profile: policy.AnnotationProfile{},
+		tools:   map[string]policy.Class{},
 	}
 }
+
+// SetProfile sets how the upstream's tools are classified. The default reads
+// MCP annotations. Call it before Sync.
+func (g *Gateway) SetProfile(p policy.Profile) { g.profile = p }
+
+// EnablePolicy makes e decide every call before it is forwarded. Call it
+// before serving.
+func (g *Gateway) EnablePolicy(e policy.Engine) { g.engine = e }
 
 // EnableAudit records every tool call to l. Call it before serving.
 func (g *Gateway) EnableAudit(l audit.Log) {
@@ -136,14 +150,15 @@ func (g *Gateway) syncTools(ctx context.Context, cs *mcp.ClientSession) error {
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	seen := make(map[string]bool, len(upstreamTools))
+	seen := make(map[string]policy.Class, len(upstreamTools))
 	for _, t := range upstreamTools {
-		seen[t.Name] = true
-		g.server.AddTool(t, g.handler(t.Name))
+		class := g.profile.Classify(t)
+		seen[t.Name] = class
+		g.server.AddTool(t, g.handler(t.Name, class))
 	}
 	var removed []string
 	for name := range g.tools {
-		if !seen[name] {
+		if _, ok := seen[name]; !ok {
 			removed = append(removed, name)
 		}
 	}
@@ -155,10 +170,63 @@ func (g *Gateway) syncTools(ctx context.Context, cs *mcp.ClientSession) error {
 	return nil
 }
 
-func (g *Gateway) handler(name string) mcp.ToolHandler {
+func (g *Gateway) handler(name string, class policy.Class) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		audit.SetClass(ctx, string(class))
+		if denied := g.authorize(ctx, name, class, req); denied != nil {
+			return denied, nil
+		}
 		return g.call(ctx, name, req.Params.Arguments)
 	}
+}
+
+// authorize asks the policy engine about a call. It returns nil to proceed,
+// or the tool error to send the agent instead. Policy errors deny.
+func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class, req *mcp.CallToolRequest) *mcp.CallToolResult {
+	if g.engine == nil {
+		return nil
+	}
+	in := policy.Input{
+		Upstream: g.up.Name(),
+		Tool:     policy.ToolInput{Name: name, Class: class},
+		Args:     map[string]any{},
+	}
+	if len(req.Params.Arguments) > 0 {
+		if err := json.Unmarshal(req.Params.Arguments, &in.Args); err != nil {
+			return g.deny(ctx, name, nil, "arguments must be a JSON object")
+		}
+	}
+	if ss := req.Session; ss != nil {
+		in.Session = ss.ID()
+		if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
+			in.Client = strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/")
+		}
+	}
+
+	d, err := g.engine.Decide(ctx, in)
+	audit.SetDecision(ctx, d.ID, d.Revision)
+	if err != nil {
+		g.log.Error("policy evaluation failed; denying", "tool", name, "error", err)
+		return g.deny(ctx, name, nil, "the policy could not be evaluated")
+	}
+	if !d.Allow {
+		reasons := d.Reasons
+		if len(reasons) == 0 {
+			reasons = []string{"no reason given"}
+		}
+		return g.deny(ctx, name, reasons, "")
+	}
+	return nil
+}
+
+func (g *Gateway) deny(ctx context.Context, name string, reasons []string, internal string) *mcp.CallToolResult {
+	detail := strings.Join(reasons, "; ")
+	if internal != "" {
+		detail = internal
+	}
+	g.log.Info("denied by policy", "tool", name, "reasons", detail)
+	audit.SetOutcome(ctx, audit.Denied, detail)
+	return toolError("writ: denied by policy: " + detail)
 }
 
 // call forwards one tool call. Upstream results, including tool errors

@@ -2,6 +2,7 @@ package audit_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -157,5 +158,39 @@ func TestHandler(t *testing.T) {
 	_ = bad.Body.Close()
 	if bad.StatusCode != http.StatusBadRequest {
 		t.Errorf("limit=-1: status %d, want 400", bad.StatusCode)
+	}
+}
+
+// An audit file created by slice 3 (before class/decision columns existed)
+// opens, keeps its events, and accepts new ones.
+func TestMigratesSlice3Schema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, upstream TEXT NOT NULL,
+		session TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL,
+		outcome TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0);
+		INSERT INTO events (time, upstream, session, client, tool, args, outcome)
+		VALUES ('2026-11-28T00:00:00Z', 'render', 's', 'c', 'list_services', '{}', 'ok');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close()
+
+	db, err := audit.Open(path)
+	if err != nil {
+		t.Fatalf("open slice-3 file: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	ev := &audit.Event{Upstream: "render", Tool: "trigger_deploy", Class: "destructive", Args: json.RawMessage(`{}`), DecisionID: "d1"}
+	if err := db.Begin(context.Background(), ev); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.List(context.Background(), audit.Query{})
+	if len(got) != 2 || got[0].Tool != "list_services" || got[0].Class != "" || got[1].Class != "destructive" || got[1].DecisionID != "d1" {
+		t.Fatalf("after migration: %+v", got)
 	}
 }

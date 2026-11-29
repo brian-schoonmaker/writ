@@ -1,0 +1,18 @@
+# OPA configuration for the gateways in docker-compose.yml.
+#
+# This is standard OPA configuration, the same format production uses (see
+# production.example.yaml). Only the bundle service URL differs: here it is
+# the development bundle server (`writ policy serve`), which serves the
+# repo's policies/ directory and rebuilds it on every poll.
+services:
+  policy:
+    url: http://policy:8181
+
+bundles:
+  writ:
+    service: policy
+    resource: bundle.tar.gz
+    # Poll quickly in development so policy edits apply within ~2s.
+    polling:
+      min_delay_seconds: 1
+      max_delay_seconds: 2

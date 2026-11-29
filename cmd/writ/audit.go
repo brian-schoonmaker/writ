@@ -43,7 +43,7 @@ func auditCmd(args []string) error {
 	follow := fs.Bool("f", false, "keep printing new events")
 	interval := fs.Duration("interval", time.Second, "poll interval with -f")
 	tool := fs.String("tool", "", "only this tool")
-	outcome := fs.String("outcome", "", "only this outcome (ok, tool_error, protocol_error, unavailable, unauthorized, started)")
+	outcome := fs.String("outcome", "", "only this outcome (ok, denied, tool_error, protocol_error, unavailable, unauthorized, started)")
 	asJSON := fs.Bool("json", false, "print one JSON event per line")
 	_ = fs.Parse(args[1:])
 
@@ -158,13 +158,18 @@ func (p *printer) print(events []audit.Event) {
 	}
 	tw := tabwriter.NewWriter(p.w, 0, 0, 2, ' ', 0)
 	if !p.started {
-		fmt.Fprintln(tw, "ID\tTIME\tUPSTREAM\tCLIENT\tSESSION\tTOOL\tOUTCOME\tMS\tARGS")
+		fmt.Fprintln(tw, "ID\tTIME\tUPSTREAM\tCLIENT\tSESSION\tTOOL\tOUTCOME\tCLASS\tMS\tDETAIL")
 		p.started = true
 	}
 	for _, ev := range events {
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
+		// DETAIL shows why a call failed or was denied, and its args otherwise.
+		detail := string(ev.Args)
+		if ev.Error != "" {
+			detail = ev.Error
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			ev.ID, ev.Time.Local().Format("15:04:05.000"), ev.Upstream, dash(ev.Client),
-			dash(short(ev.Session, 8)), ev.Tool, ev.Outcome, ev.DurationMS, short(string(ev.Args), 60))
+			dash(short(ev.Session, 8)), ev.Tool, ev.Outcome, dash(ev.Class), ev.DurationMS, short(detail, 70))
 	}
 	_ = tw.Flush()
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
@@ -94,5 +95,44 @@ func TestNewUpstreamDefaults(t *testing.T) {
 	}
 	if up.Credentials != (upstream.EnvToken{Var: "RENDER_API_KEY"}) {
 		t.Errorf("credentials = %#v", up.Credentials)
+	}
+}
+
+// Every Render tool must classify; an Unknown would be denied by policy.
+func TestProfileClassifiesEveryTool(t *testing.T) {
+	cat, _ := render.LoadCatalog()
+	p := render.Profile()
+	counts := map[policy.Class]int{}
+	for _, e := range cat.Tools {
+		c := p.Classify(e.Tool())
+		if c == policy.Unknown {
+			t.Errorf("%s classifies as unknown", e.Name)
+		}
+		counts[c]++
+	}
+	t.Logf("render tools by class: %v", counts)
+}
+
+func TestProfileCorrectionsAndKeyTools(t *testing.T) {
+	cat, _ := render.LoadCatalog()
+	byName := map[string]render.CatalogEntry{}
+	for _, e := range cat.Tools {
+		byName[e.Name] = e
+	}
+	p := render.Profile()
+	want := map[string]policy.Class{
+		"list_workspaces":              policy.Read, // corrected
+		"select_workspace":             policy.Read, // corrected
+		"list_services":                policy.Read,
+		"update_web_service":           policy.Read, // Render: returns a dashboard link only
+		"create_web_service":           policy.Write,
+		"trigger_deploy":               policy.Destructive,
+		"update_environment_variables": policy.Destructive,
+		"approve_blueprint":            policy.Destructive,
+	}
+	for name, c := range want {
+		if got := p.Classify(byName[name].Tool()); got != c {
+			t.Errorf("%s: got %s, want %s", name, got, c)
+		}
 	}
 }

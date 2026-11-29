@@ -55,10 +55,16 @@ make stop     # stop and remove the containers
 
 | Server | URL | Admin API (localhost only) | What it is |
 |---|---|---|---|
+| policy | http://localhost:8181/status | | OPA bundle service for `policies/` (development) |
 | gateway | http://localhost:8790/mcp | http://localhost:9790 | Writ in front of the generic fake upstream |
 | fake upstream | http://localhost:8090/mcp | | Offline stand-in for any MCP server |
 | gateway-render | http://localhost:8791/mcp | http://localhost:9791 | Writ in front of Render (simulated); agents need no key |
 | rendersim | http://localhost:8091/mcp | | Offline Render MCP simulator; requires the API key |
+
+Every tool call is decided by policy (OPA, loaded as a bundle from the
+`policy` service) before it is forwarded. Edit `policies/writ/data.json` to put
+an upstream in read-only mode; gateways pick it up within seconds. Test and
+inspect policy with `writ policy test` and `writ policy eval`.
 
 Every tool call through a gateway is recorded. Follow it with `make audit`, or
 `curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
@@ -86,6 +92,9 @@ With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 cmd/writ              the gateway (writ serve)
 internal/gateway      mirrors upstream tools and forwards calls
 internal/upstream     generic adapters (HTTP, stdio) and credential injection
+internal/policy       tool classes, embedded OPA engine, bundles
+policies/             Rego policies, their tests, and settings (data.json)
+deploy/opa/           OPA configs: docker, local file, production example
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)

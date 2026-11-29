@@ -1,0 +1,43 @@
+# Example production OPA configuration for Writ gateways.
+#
+# Same format as docker.yaml; what changes is where bundles come from and
+# what is reported back. Credentials come from the environment: Writ expands
+# ${VAR} and refuses to start if a referenced variable is unset.
+#
+# Build the bundle in CI with `writ policy test && writ policy build`, then
+# publish bundle.tar.gz to the bundle service (S3, GCS, an OCI registry, or
+# any HTTPS server that supports ETags).
+services:
+  bundles:
+    url: https://policy-bundles.example.com
+    credentials:
+      bearer:
+        token: "${WRIT_BUNDLE_TOKEN}"
+  logs:
+    url: https://decision-logs.example.com
+    credentials:
+      bearer:
+        token: "${WRIT_DECISION_LOG_TOKEN}"
+
+bundles:
+  writ:
+    service: bundles
+    resource: writ/bundle.tar.gz
+    polling:
+      min_delay_seconds: 30
+      max_delay_seconds: 60
+    # Optionally require signed bundles:
+    # signing:
+    #   keyid: writ-bundle-signer
+
+# Ship every decision (tool arguments are masked by policies/system/log) to
+# a log service, correlated with Writ's audit log by decision ID.
+decision_logs:
+  service: logs
+  reporting:
+    min_delay_seconds: 5
+    max_delay_seconds: 10
+
+# Report which bundle revision each gateway is running.
+status:
+  service: logs

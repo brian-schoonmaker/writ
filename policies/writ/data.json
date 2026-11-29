@@ -1,0 +1,11 @@
+{
+  "default_mode": "readwrite",
+  "upstreams": {
+    "fake": {
+      "mode": "readwrite"
+    },
+    "render": {
+      "mode": "readwrite"
+    }
+  }
+}

@@ -30,6 +30,8 @@ const (
 	Unavailable Outcome = "unavailable"
 	// Unauthorized means the upstream rejected the gateway's credentials.
 	Unauthorized Outcome = "unauthorized"
+	// Denied means policy refused the call; it never reached the upstream.
+	Denied Outcome = "denied"
 )
 
 // Event is one tool call.
@@ -40,10 +42,15 @@ type Event struct {
 	Session    string          `json:"session"`
 	Client     string          `json:"client"`
 	Tool       string          `json:"tool"`
+	Class      string          `json:"class,omitempty"`
 	Args       json.RawMessage `json:"args"`
 	Outcome    Outcome         `json:"outcome"`
 	Error      string          `json:"error,omitempty"`
 	DurationMS int64           `json:"durationMs"`
+	// DecisionID and PolicyRevision identify the policy decision and the
+	// bundle that made it, matching OPA's decision logs.
+	DecisionID     string `json:"decisionId,omitempty"`
+	PolicyRevision string `json:"policyRevision,omitempty"`
 }
 
 // Query selects events.
@@ -89,6 +96,20 @@ func SetOutcome(ctx context.Context, o Outcome, errText string) {
 	if ev := FromContext(ctx); ev != nil {
 		ev.Outcome = o
 		ev.Error = truncate(errText, maxErrorLen)
+	}
+}
+
+// SetClass records the tool's class for the call in ctx.
+func SetClass(ctx context.Context, class string) {
+	if ev := FromContext(ctx); ev != nil {
+		ev.Class = class
+	}
+}
+
+// SetDecision records which policy decision covered the call in ctx.
+func SetDecision(ctx context.Context, id, revision string) {
+	if ev := FromContext(ctx); ev != nil {
+		ev.DecisionID, ev.PolicyRevision = id, revision
 	}
 }
 

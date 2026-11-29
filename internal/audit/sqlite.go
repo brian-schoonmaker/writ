@@ -27,6 +27,14 @@ CREATE INDEX IF NOT EXISTS events_tool ON events(tool);
 CREATE INDEX IF NOT EXISTS events_outcome ON events(outcome);
 `
 
+// migrations add columns introduced after slice 3, so existing audit files
+// keep working. Each runs only if its column is missing.
+var migrations = []struct{ column, ddl string }{
+	{"class", `ALTER TABLE events ADD COLUMN class TEXT NOT NULL DEFAULT ''`},
+	{"decision_id", `ALTER TABLE events ADD COLUMN decision_id TEXT NOT NULL DEFAULT ''`},
+	{"policy_revision", `ALTER TABLE events ADD COLUMN policy_revision TEXT NOT NULL DEFAULT ''`},
+}
+
 // SQLite is a Log backed by a SQLite file.
 type SQLite struct{ db *sql.DB }
 
@@ -43,7 +51,36 @@ func Open(path string) (*SQLite, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("init audit db %s: %w", path, err)
 	}
+	if err := migrate(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate audit db %s: %w", path, err)
+	}
 	return &SQLite{db: db}, nil
+}
+
+func migrate(db *sql.DB) error {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info('events')`)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	_ = rows.Close()
+	for _, m := range migrations {
+		if !have[m.column] {
+			if _, err := db.Exec(m.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Close implements Log.
@@ -58,10 +95,10 @@ func (s *SQLite) Begin(ctx context.Context, ev *Event) error {
 		ev.Outcome = Started
 	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO events (time, upstream, session, client, tool, args, outcome, error, duration_ms)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ev.Time.UTC().Format(time.RFC3339Nano), ev.Upstream, ev.Session, ev.Client, ev.Tool,
-		string(ev.Args), string(ev.Outcome), ev.Error, ev.DurationMS)
+		`INSERT INTO events (time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ev.Time.UTC().Format(time.RFC3339Nano), ev.Upstream, ev.Session, ev.Client, ev.Tool, ev.Class,
+		string(ev.Args), string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision)
 	if err != nil {
 		return fmt.Errorf("record audit event: %w", err)
 	}
@@ -72,8 +109,8 @@ func (s *SQLite) Begin(ctx context.Context, ev *Event) error {
 // Finish implements Log.
 func (s *SQLite) Finish(ctx context.Context, ev *Event) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE events SET outcome = ?, error = ?, duration_ms = ? WHERE id = ?`,
-		string(ev.Outcome), ev.Error, ev.DurationMS, ev.ID)
+		`UPDATE events SET class = ?, outcome = ?, error = ?, duration_ms = ?, decision_id = ?, policy_revision = ? WHERE id = ?`,
+		ev.Class, string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision, ev.ID)
 	if err != nil {
 		return fmt.Errorf("finish audit event %d: %w", ev.ID, err)
 	}
@@ -104,7 +141,7 @@ func (s *SQLite) List(ctx context.Context, q Query) ([]Event, error) {
 	args = append(args, limit)
 
 	// Only constant fragments are concatenated; every value is a placeholder.
-	query := `SELECT id, time, upstream, session, client, tool, args, outcome, error, duration_ms` + //nolint:gosec // constant fragments only
+	query := `SELECT id, time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision` + //nolint:gosec // constant fragments only
 		` FROM events ` + where + ` ORDER BY id ` + order + ` LIMIT ?`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -116,8 +153,8 @@ func (s *SQLite) List(ctx context.Context, q Query) ([]Event, error) {
 	for rows.Next() {
 		var ev Event
 		var ts, argsText, outcome string
-		if err := rows.Scan(&ev.ID, &ts, &ev.Upstream, &ev.Session, &ev.Client, &ev.Tool,
-			&argsText, &outcome, &ev.Error, &ev.DurationMS); err != nil {
+		if err := rows.Scan(&ev.ID, &ts, &ev.Upstream, &ev.Session, &ev.Client, &ev.Tool, &ev.Class,
+			&argsText, &outcome, &ev.Error, &ev.DurationMS, &ev.DecisionID, &ev.PolicyRevision); err != nil {
 			return nil, err
 		}
 		ev.Time, _ = time.Parse(time.RFC3339Nano, ts)

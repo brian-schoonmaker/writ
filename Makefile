@@ -9,10 +9,10 @@ ADMIN ?= http://localhost:9791
 RENDER_MCP_COMMIT := eca26c531265
 # Servers make start waits for. The gateway answers /healthz only once it has
 # synced the upstream's tools.
-READY_URLS := http://localhost:8090/mcp http://localhost:8790/healthz \
+READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://localhost:8790/healthz \
               http://localhost:8091/mcp http://localhost:8791/healthz
 
-.PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all fake fake-http probe render-catalog render-real gateway inspect clean
+.PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -76,17 +76,26 @@ fake-http: ## Run the fake upstream locally over HTTP on :8090 (no Docker)
 probe: build ## List the fake upstream's tools with mcpprobe
 	./bin/mcpprobe -cmd ./bin/fakemcp tools
 
+policy-test: ## Run the Rego policy tests in policies/
+	go run ./cmd/writ policy test
+
+policy-build: ## Build policies/ into .writ/policy-bundle.tar.gz
+	@mkdir -p .writ
+	go run ./cmd/writ policy build -out .writ/policy-bundle.tar.gz
+
 render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=main for latest)
 	bash scripts/render-catalog.sh $(RENDER_MCP_COMMIT)
 
-render-real: build ## Run the gateway on :8792 in front of the real Render MCP server (needs RENDER_API_KEY)
+render-real: build policy-build ## Run the gateway on :8792 in front of the real Render MCP server (needs RENDER_API_KEY)
 	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
 	@mkdir -p .writ
-	./bin/writ serve -upstream-preset render -listen :8792 -audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -v
+	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -upstream-preset render -listen :8792 \
+		-audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -policy-config deploy/opa/local.yaml -v
 
-gateway: build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
+gateway: build policy-build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
 	@mkdir -p .writ
-	./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp -audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -v
+	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp \
+		-audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -policy-config deploy/opa/local.yaml -v
 
 inspect: build ## Open MCP Inspector's web UI against the fake upstream (Node 22+)
 	$(INSPECTOR) ./bin/fakemcp

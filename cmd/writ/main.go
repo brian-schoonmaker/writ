@@ -22,6 +22,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
@@ -31,6 +32,7 @@ const usage = `usage: writ <command> [flags]
 commands:
   serve    run the gateway in front of one upstream MCP server
   audit    inspect the audit log (writ audit tail)
+  policy   test, build, serve, and evaluate policy bundles
   version  print the version
 
 Run "writ <command> -h" for a command's flags.
@@ -47,6 +49,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "audit":
 		err = auditCmd(os.Args[2:])
+	case "policy":
+		err = policyCmd(os.Args[2:])
 	case "version":
 		fmt.Println("writ", gateway.Version)
 	case "-h", "--help", "help":
@@ -72,6 +76,7 @@ func serve(args []string) error {
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
+	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
 	verbose := fs.Bool("v", false, "log every forwarded call")
 	_ = fs.Parse(args)
 
@@ -94,6 +99,9 @@ func serve(args []string) error {
 
 	gw := gateway.New(up, log)
 	defer func() { _ = gw.Close() }()
+	if *upPreset == "render" {
+		gw.SetProfile(render.Profile())
+	}
 
 	var auditLog audit.Log
 	if *auditDB != "" {
@@ -117,6 +125,24 @@ func serve(args []string) error {
 
 	readyCtx, cancel := context.WithTimeout(ctx, *readyTimeout)
 	defer cancel()
+
+	if *policyConfig != "" {
+		cfg, err := policy.LoadOPAConfig(*policyConfig)
+		if err != nil {
+			return err
+		}
+		log.Info("loading policy bundle", "config", *policyConfig)
+		engine, err := policy.NewOPA(readyCtx, cfg, "writ-"+up.Name())
+		if err != nil {
+			return err
+		}
+		defer engine.Close(context.WithoutCancel(ctx))
+		gw.EnablePolicy(engine)
+		log.Info("policy enabled")
+	} else {
+		log.Warn("policy disabled; pass -policy-config to enforce policy")
+	}
+
 	if err := gw.WaitReady(readyCtx); err != nil {
 		return err
 	}

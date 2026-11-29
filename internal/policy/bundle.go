@@ -1,0 +1,136 @@
+package policy
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/open-policy-agent/opa/v1/bundle"
+)
+
+// BundleRoots are the data paths Writ's bundles own.
+var BundleRoots = []string{"writ", "system"}
+
+// BuildBundle packages a policy directory (Rego files and data.json) as an
+// OPA bundle tarball. Test files are left out. The bundle is compiled first,
+// so a broken policy is rejected here rather than in every gateway. The
+// revision is a hash of the contents.
+func BuildBundle(dir string) (tarball []byte, revision string, err error) {
+	loader := bundle.NewDirectoryLoader(dir).WithFilter(func(_ string, info fs.FileInfo, _ int) bool {
+		return !info.IsDir() && strings.HasSuffix(info.Name(), "_test.rego")
+	})
+	b, err := bundle.NewCustomReader(loader).Read()
+	if err != nil {
+		return nil, "", fmt.Errorf("read policies in %s: %w", dir, err)
+	}
+
+	modules := make(map[string]*ast.Module, len(b.Modules))
+	for _, m := range b.Modules {
+		modules[m.Path] = m.Parsed
+	}
+	c := ast.NewCompiler()
+	if c.Compile(modules); c.Failed() {
+		return nil, "", fmt.Errorf("compile policies in %s: %w", dir, c.Errors)
+	}
+
+	roots := BundleRoots
+	b.Manifest.Roots = &roots
+	content, err := writeBundle(b)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(content)
+	b.Manifest.Revision = hex.EncodeToString(sum[:])[:12]
+	tarball, err = writeBundle(b)
+	return tarball, b.Manifest.Revision, err
+}
+
+func writeBundle(b bundle.Bundle) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := bundle.NewWriter(&buf).Write(b); err != nil {
+		return nil, fmt.Errorf("write bundle: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// BundleServer serves a policy directory as an OPA bundle, rebuilt on every
+// request so edits take effect at the gateways' next poll. It answers ETag /
+// If-None-Match the way production bundle services (S3, nginx, OCI) do.
+//
+// If the directory stops compiling, it keeps serving the last good bundle and
+// reports the error at /status; gateways keep enforcing the old policy.
+type BundleServer struct {
+	Dir string
+
+	mu       sync.Mutex
+	tarball  []byte
+	revision string
+	lastErr  error
+}
+
+// ServeHTTP serves /bundle.tar.gz and /status.
+func (s *BundleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/bundle.tar.gz":
+		s.serveBundle(w, r)
+	case "/status":
+		s.serveStatus(w)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *BundleServer) refresh() {
+	tarball, rev, err := BuildBundle(s.Dir)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastErr = err
+	if err == nil {
+		s.tarball, s.revision = tarball, rev
+	}
+}
+
+func (s *BundleServer) serveBundle(w http.ResponseWriter, r *http.Request) {
+	s.refresh()
+	s.mu.Lock()
+	tarball, rev := s.tarball, s.revision
+	s.mu.Unlock()
+	if tarball == nil {
+		http.Error(w, "no valid policy bundle yet; see /status", http.StatusServiceUnavailable)
+		return
+	}
+	etag := `"` + rev + `"`
+	w.Header().Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	_, _ = w.Write(tarball)
+}
+
+func (s *BundleServer) serveStatus(w http.ResponseWriter) {
+	s.refresh()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if s.lastErr != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = fmt.Fprintf(w, "error: %v\nserving last good revision: %s\n", s.lastErr, orNone(s.revision))
+		return
+	}
+	_, _ = fmt.Fprintf(w, "ok\nrevision: %s\n", s.revision)
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "(none)"
+	}
+	return s
+}

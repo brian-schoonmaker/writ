@@ -16,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -123,4 +124,24 @@ func (e CatalogEntry) Tool() *mcp.Tool {
 		}
 	}
 	return t
+}
+
+// Profile classifies Render's tools for policy. It trusts Render's published
+// annotations except where they misdescribe what a tool does:
+//
+//   - list_workspaces only lists workspaces, but Render doesn't mark it
+//     read-only.
+//   - select_workspace only chooses which workspace later calls in the same
+//     MCP session target; it changes nothing in the account.
+//
+// Without these, a read-only policy would block an agent from even finding
+// its workspace.
+func Profile() policy.Profile {
+	return policy.Overrides{
+		Base: policy.AnnotationProfile{},
+		Tools: map[string]policy.Class{
+			"list_workspaces":  policy.Read,
+			"select_workspace": policy.Read,
+		},
+	}
 }
