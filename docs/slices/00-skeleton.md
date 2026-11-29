@@ -36,7 +36,7 @@ make validate SLICE=0
 ```
 
 Expected: every step prints its command, the output, and `PASS` lines, ending
-with `All 24 checks passed.` The script starts the Docker servers and stops
+with `All 25 checks passed.` The script starts the Docker servers and stops
 them at the end. Use `KEEP_RUNNING=1 make validate SLICE=0` to leave them up.
 
 ## Validate by hand
