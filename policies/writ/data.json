@@ -16,6 +16,9 @@
       ],
       "protected_action": "deny",
       "approval_timeout_seconds": 120
+    },
+    "files": {
+      "mode": "readwrite"
     }
   }
 }

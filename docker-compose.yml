@@ -97,8 +97,40 @@ services:
       - policy
     restart: unless-stopped
 
-# Audit logs, token signing keys, and issued tokens survive `make stop`/
+  # Writ in front of a third-party stdio MCP server (the official reference
+  # filesystem server), with the generic adapter and nothing Writ-specific:
+  # same policy, tokens, approvals, and audit as the other gateways.
+  gateway-files:
+    build:
+      context: .
+      dockerfile: deploy/fs-gateway/Dockerfile
+    image: writ-fs:dev
+    command:
+      - writ
+      - serve
+      - -listen=:8793
+      - -upstream-name=files
+      - -upstream-cmd=node /opt/fsmcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js /sandbox
+      - -audit-db=/data/audit.db
+      - -admin-listen=:9793
+      - -policy-config=/etc/writ/opa.yaml
+      - -identity-dir=/data
+      - -v
+    ports:
+      - "8793:8793"
+      - "127.0.0.1:9793:9793"
+    volumes:
+      - audit-files:/data
+      - fs-sandbox:/sandbox
+      - ./deploy/opa/docker.yaml:/etc/writ/opa.yaml:ro
+    depends_on:
+      - policy
+    restart: unless-stopped
+
+# Audit logs, token signing keys, issued tokens, and the filesystem sandbox survive `make stop`/
 # `make start`. `make reset-data` deletes them.
 volumes:
   audit-generic:
   audit-render:
+  audit-files:
+  fs-sandbox:

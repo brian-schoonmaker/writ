@@ -152,8 +152,9 @@ else
 	run "make stop" >/dev/null
 	code=$(curl -s -o /dev/null -w '%{http_code}' "$ADMIN/healthz")
 	expect_eq "admin API is down (000)" 000 "$code"
-	vols=$(run "docker volume ls --format '{{.Name}}' | grep -c '^writ_audit-'")
-	expect_eq "both audit volumes still exist" 2 "$vols"
+	vols=$(run "docker volume ls --format '{{.Name}}'")
+	expect_contains "generic gateway's audit volume still exists" "writ_audit-generic" "$vols"
+	expect_contains "Render gateway's audit volume still exists" "writ_audit-render" "$vols"
 	note "delete them with: make reset-data"
 fi
 

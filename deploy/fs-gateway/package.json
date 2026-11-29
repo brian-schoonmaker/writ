@@ -1,0 +1,8 @@
+{
+  "name": "writ-fs-gateway",
+  "private": true,
+  "description": "Pins the third-party MCP server the filesystem gateway runs behind Writ.",
+  "dependencies": {
+    "@modelcontextprotocol/server-filesystem": "2.3.0"
+  }
+}

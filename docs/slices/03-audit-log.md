@@ -39,7 +39,7 @@ cd ~/repos/writ
 make validate SLICE=3
 ```
 
-Expected: `All 33 checks passed.` and a note that audit data is kept. The
+Expected: `All 34 checks passed.` and a note that audit data is kept. The
 script never deletes audit data; it only checks events recorded during the
 run, so it is safe to run repeatedly.
 

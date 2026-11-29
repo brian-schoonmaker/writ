@@ -120,7 +120,7 @@ mcp_tool() {
 port_owner() { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1" (pid "$2")"}'; }
 
 # Ports the Docker servers publish (see docker-compose.yml).
-SERVER_PORTS="8181 8090 8790 8091 8791 9790 9791"
+SERVER_PORTS="8181 8090 8790 8091 8791 9790 9791 8793 9793"
 
 # require_ports_free [PORT...]: stop early, naming the culprit, if a non-Docker
 # process holds a port the Docker servers need.

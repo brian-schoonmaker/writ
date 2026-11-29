@@ -1,0 +1,2 @@
+- Ship v2 to staging
+- Ask a human before touching production

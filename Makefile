@@ -10,7 +10,8 @@ RENDER_MCP_COMMIT := eca26c531265
 # Servers make start waits for. The gateway answers /healthz only once it has
 # synced the upstream's tools.
 READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://localhost:8790/healthz \
-              http://localhost:8091/mcp http://localhost:8791/healthz
+              http://localhost:8091/mcp http://localhost:8791/healthz \
+              http://localhost:8793/healthz
 
 .PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real gateway inspect clean
 
@@ -54,7 +55,7 @@ stop: ## Stop and remove the Docker servers
 
 restart: stop start ## Rebuild and restart the Docker servers
 
-reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens)
+reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens, sandbox)
 	$(COMPOSE) down --volumes
 
 audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9790 for the generic one)

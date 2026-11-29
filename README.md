@@ -60,6 +60,7 @@ make stop     # stop and remove the containers
 | fake upstream | http://localhost:8090/mcp | | Offline stand-in for any MCP server |
 | gateway-render | http://localhost:8791/mcp | http://localhost:9791 | Writ in front of Render (simulated); agents need no key |
 | rendersim | http://localhost:8091/mcp | | Offline Render MCP simulator; requires the API key |
+| gateway-files | http://localhost:8793/mcp | http://localhost:9793 | Writ in front of the official filesystem MCP server (stdio), config only |
 
 Every tool call is decided by policy (OPA, loaded as a bundle from the
 `policy` service) before it is forwarded. Edit `policies/writ/data.json` to put
@@ -116,6 +117,7 @@ internal/rendersim    offline Render MCP simulator (cmd/rendersim)
 tools/rendercatalog   generates the catalog from Render's source (make render-catalog)
 Dockerfile            one image with every binary
 docker-compose.yml    the servers `make start` runs
+deploy/fs-gateway/    image for Writ + the pinned third-party filesystem MCP server
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
