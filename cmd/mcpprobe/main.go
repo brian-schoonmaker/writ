@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -32,12 +33,22 @@ func main() {
 	cmdLine := flag.String("cmd", "", "spawn this command and speak MCP over its stdio")
 	url := flag.String("url", "", "streamable HTTP endpoint, e.g. http://localhost:8090/mcp")
 	token := flag.String("token", "", "bearer token sent as the Authorization header (HTTP only)")
+	subjectTokenFile := flag.String("subject-token-file", "", "exchange this token (e.g. a projected Kubernetes ServiceAccount token) for a Writ token at <url without /mcp>/token (RFC 8693) and use it")
 	timeout := flag.Duration("timeout", 30*time.Second, "overall timeout")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+
+	if *subjectTokenFile != "" {
+		tok, err := exchangeToken(ctx, *url, *subjectTokenFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mcpprobe:", err)
+			os.Exit(1)
+		}
+		*token = tok
+	}
 
 	if err := run(ctx, os.Stdout, *cmdLine, *url, *token, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "mcpprobe:", err)
@@ -168,4 +179,44 @@ func firstLine(s string) string {
 		s = string(r[:69]) + "…"
 	}
 	return s
+}
+
+// exchangeToken trades a subject token for a Writ token (RFC 8693) at the
+// gateway's /token endpoint.
+func exchangeToken(ctx context.Context, mcpURL, subjectFile string) (string, error) {
+	subject, err := os.ReadFile(subjectFile) //nolint:gosec // operator-supplied path
+	if err != nil {
+		return "", fmt.Errorf("read subject token: %w", err)
+	}
+	form := neturl.Values{
+		"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
+		"subject_token":      {strings.TrimSpace(string(subject))},
+		"subject_token_type": {"urn:ietf:params:oauth:token-type:jwt"},
+	}
+	endpoint := strings.TrimSuffix(strings.TrimRight(mcpURL, "/"), "/mcp") + "/token"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // operator-supplied URL
+	if err != nil {
+		return "", fmt.Errorf("token exchange: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var body struct {
+		AccessToken string `json:"access_token"`
+		Scope       string `json:"scope"`
+		ExpiresIn   int    `json:"expires_in"`
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return "", fmt.Errorf("token exchange: %s", resp.Status)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("token exchange: %s: %s", body.Error, body.Description)
+	}
+	fmt.Fprintf(os.Stderr, "mcpprobe: exchanged subject token for a Writ token (scope %q, expires in %ds)\n", body.Scope, body.ExpiresIn)
+	return body.AccessToken, nil
 }

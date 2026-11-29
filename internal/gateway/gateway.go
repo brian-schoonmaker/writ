@@ -40,7 +40,7 @@ type Gateway struct {
 	engine   policy.Engine   // nil: no policy, every call is forwarded
 	// approvals holds calls awaiting a human; nil means approvals are
 	// unavailable and calls that need one are denied.
-	approvals       *approval.Store
+	approvals       approval.Queue
 	approvalDefault time.Duration // when the policy names no timeout
 	approvalMax     time.Duration // cap on any timeout
 
@@ -68,10 +68,10 @@ func (g *Gateway) SetProfile(p policy.Profile) { g.profile = p }
 // for policy. Call it before serving.
 func (g *Gateway) SetResolver(r policy.Resolver) { g.resolver = r }
 
-// EnableApprovals lets policy require human approval. Calls wait in s until
+// EnableApprovals lets policy require human approval. Calls wait in q until
 // resolved or until their timeout: the policy's, else def, never above max.
-func (g *Gateway) EnableApprovals(s *approval.Store, def, maxTimeout time.Duration) {
-	g.approvals, g.approvalDefault, g.approvalMax = s, def, maxTimeout
+func (g *Gateway) EnableApprovals(q approval.Queue, def, maxTimeout time.Duration) {
+	g.approvals, g.approvalDefault, g.approvalMax = q, def, maxTimeout
 }
 
 // EnablePolicy makes e decide every call before it is forwarded. Call it
@@ -267,11 +267,15 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 
 	raw, _ := json.Marshal(in.Args)
 	resources, _ := json.Marshal(in.Resources)
-	req := g.approvals.Create(approval.Request{
+	req, err := g.approvals.Submit(ctx, approval.Request{
 		Upstream: in.Upstream, Tool: name, Class: string(in.Tool.Class),
 		Args: audit.Redact(raw), Resources: resources, Reasons: d.Reasons,
 		Client: in.Client, Session: in.Session, Agent: agentID(in.Agent), OnBehalfOf: onBehalfOf(in.Agent),
 	}, timeout)
+	if err != nil {
+		g.log.Error("could not create approval request; denying", "tool", name, "error", err)
+		return g.deny(ctx, name, nil, "approval required, but the request could not be created")
+	}
 	audit.SetApproval(ctx, req.ID, "")
 	g.log.Info("awaiting approval", "tool", name, "approval", req.ID, "timeout", timeout, "reasons", strings.Join(d.Reasons, "; "))
 

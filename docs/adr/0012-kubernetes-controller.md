@@ -58,7 +58,7 @@ receive policy the same way everywhere.
   the bundle-based delivery and decision logs from ADR 0007.
 - Gateway state (audit log, tokens, signing key) uses `emptyDir` in this
   slice: it's lost when a pod is rescheduled. Persistent volumes or a shared
-  store come with the hosted deployment (slice 13).
+  store come with the hosted deployment (slice 14).
 - `MCPUpstream` supports HTTP upstreams; stdio servers need a gateway image
   with their runtime (see ADR 0011) and aren't modeled yet.
 - The `NotDefault` singleton rule means multi-team clusters share one policy

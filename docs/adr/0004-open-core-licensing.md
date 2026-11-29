@@ -41,7 +41,7 @@ Open core.
 
 ## Consequences
 
-- All roadmap slices 0–14 ship in this repository, with slice 11 limited to a
-  local report and slice 13 to a single-tenant dashboard.
+- All roadmap slices 0–15 ship in this repository, with slice 12 limited to a
+  local report and slice 14 to a single-tenant dashboard.
 - Competitors may host the open-source gateway. The commercial edition has to
   win on the organization-level features above.

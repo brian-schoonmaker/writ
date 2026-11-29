@@ -89,6 +89,9 @@ type MCPUpstreamSpec struct {
 	CredentialsSecretRef *SecretKeyRef `json:"credentialsSecretRef,omitempty"`
 	// Replicas of the gateway Deployment (default 1).
 	Replicas *int32 `json:"replicas,omitempty"`
+	// ServiceAccountGrants lets workloads exchange ServiceAccount tokens for
+	// Writ tokens at the gateway's /token endpoint.
+	ServiceAccountGrants []ServiceAccountGrant `json:"serviceAccountGrants,omitempty"`
 }
 
 // MCPUpstreamStatus reports the gateway the controller runs for it.
@@ -115,4 +118,13 @@ type MCPUpstreamList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []MCPUpstream `json:"items"`
+}
+
+// ServiceAccountGrant lets a Kubernetes ServiceAccount exchange its token for
+// a Writ token (RFC 8693) with the given scopes.
+type ServiceAccountGrant struct {
+	// Namespace of the ServiceAccount; defaults to the MCPUpstream's.
+	Namespace      string   `json:"namespace,omitempty"`
+	ServiceAccount string   `json:"serviceAccount"`
+	Scopes         []string `json:"scopes"`
 }

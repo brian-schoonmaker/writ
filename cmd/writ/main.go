@@ -23,8 +23,11 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/exchange"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/identity"
+	"github.com/brian-schoonmaker/writ/internal/k8sapi"
+	"github.com/brian-schoonmaker/writ/internal/k8sauth"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -92,6 +95,7 @@ func serve(args []string) error {
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
 	identityDir := fs.String("identity-dir", "", "issue and verify agent tokens; keeps signing.key and tokens.db here (empty: tokens are rejected)")
+	k8sExchange := fs.String("k8s-token-exchange", "", "serve RFC 8693 token exchange at /token for the Kubernetes ServiceAccounts in this grants file (in a pod; needs -identity-dir)")
 	approvalTimeout := fs.Duration("approval-timeout", 2*time.Minute, "how long a call waits for approval when the policy doesn't say")
 	approvalMax := fs.Duration("approval-max-timeout", time.Hour, "longest any call may wait for approval")
 	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
@@ -157,6 +161,28 @@ func serve(args []string) error {
 		}
 	}
 
+	var tokenExchange http.Handler
+	if *k8sExchange != "" {
+		if issuer == nil {
+			return errors.New("-k8s-token-exchange needs -identity-dir to issue tokens")
+		}
+		kube, err := k8sapi.InCluster()
+		if err != nil {
+			return err
+		}
+		grants, err := exchange.LoadGrants(*k8sExchange)
+		if err != nil {
+			return err
+		}
+		tokenExchange = &exchange.Handler{
+			Issuer:   issuer,
+			Verifier: &k8sauth.Verifier{API: kube, Audience: issuer.Audience()},
+			Grants:   grants,
+			Log:      log,
+		}
+		log.Info("token exchange enabled", "path", "/token", "audience", issuer.Audience(), "grants", len(grants))
+	}
+
 	readyCtx, cancel := context.WithTimeout(ctx, *readyTimeout)
 	defer cancel()
 
@@ -185,7 +211,7 @@ func serve(args []string) error {
 		log.Info("serving MCP over stdio")
 		return gw.Server().Run(ctx, &mcp.StdioTransport{})
 	}
-	return serveHTTP(ctx, *listen, gw, issuer, log)
+	return serveHTTP(ctx, *listen, gw, issuer, tokenExchange, log)
 }
 
 type upstreamFlags struct {
@@ -245,7 +271,7 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 	return up, nil
 }
 
-func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, issuer *identity.Issuer, log *slog.Logger) error {
+func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, issuer *identity.Issuer, tokenExchange http.Handler, log *slog.Logger) error {
 	mux := http.NewServeMux()
 	// JSONResponse keeps responses readable with curl (no SSE framing).
 	var mcpHandler http.Handler = mcp.NewStreamableHTTPHandler(
@@ -258,6 +284,9 @@ func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, issuer *id
 		mcpHandler = rejectTokens(mcpHandler)
 	}
 	mux.Handle("/mcp", mcpHandler)
+	if tokenExchange != nil {
+		mux.Handle("/token", tokenExchange)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintln(w, "ok")
 	})

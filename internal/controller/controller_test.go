@@ -2,6 +2,7 @@ package controller_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -235,6 +236,9 @@ func TestUpstreamReconciler(t *testing.T) {
 	if err := c.Get(ctx, key, &svc); err != nil || len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != 8080 {
 		t.Fatalf("service: %v %+v (the admin port must not be on the Service)", err, svc.Spec.Ports)
 	}
+	if svc.Spec.SessionAffinity != corev1.ServiceAffinityClientIP {
+		t.Errorf("service session affinity %q: MCP sessions are pod-local", svc.Spec.SessionAffinity)
+	}
 
 	var got v1.MCPUpstream
 	_ = c.Get(ctx, req.NamespacedName, &got)
@@ -273,5 +277,71 @@ func TestGenericUpstreamUsesTokenEnv(t *testing.T) {
 	ctr := dep.Spec.Template.Spec.Containers[0]
 	if !slices.Contains(ctr.Args, "-upstream-token-env=WRIT_UPSTREAM_TOKEN") || ctr.Env[0].Name != "WRIT_UPSTREAM_TOKEN" || slices.ContainsFunc(ctr.Args, func(a string) bool { return strings.HasPrefix(a, "-upstream-preset") }) {
 		t.Fatalf("generic upstream args/env: %v %+v", ctr.Args, ctr.Env)
+	}
+}
+
+func TestUpstreamIdentityAndGrants(t *testing.T) {
+	up := &v1.MCPUpstream{
+		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u3"},
+		Spec: v1.MCPUpstreamSpec{Preset: "render", URL: "http://sim:8091/mcp", ServiceAccountGrants: []v1.ServiceAccountGrant{
+			{ServiceAccount: "deploy-agent", Scopes: []string{"render:destructive"}},
+			{Namespace: "ci", ServiceAccount: "builder", Scopes: []string{"render:read"}},
+		}},
+	}
+	c := newClient(t, up)
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, key := context.Background(), types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
+
+	var sa corev1.ServiceAccount
+	if err := c.Get(ctx, key, &sa); err != nil || sa.OwnerReferences[0].Name != "render" {
+		t.Fatalf("serviceaccount: %v %+v", err, sa.OwnerReferences)
+	}
+	var cm corev1.ConfigMap
+	_ = c.Get(ctx, key, &cm)
+	var grants []map[string]any
+	if err := json.Unmarshal([]byte(cm.Data["grants.json"]), &grants); err != nil || len(grants) != 2 ||
+		grants[0]["namespace"] != "demo" || grants[1]["namespace"] != "ci" {
+		t.Fatalf("grants: %v %s", err, cm.Data["grants.json"])
+	}
+	var dep appsv1.Deployment
+	_ = c.Get(ctx, key, &dep)
+	spec := dep.Spec.Template.Spec
+	if spec.ServiceAccountName != "writ-gw-render" || !slices.Contains(spec.Containers[0].Args, "-k8s-token-exchange=/etc/writ/grants.json") {
+		t.Fatalf("pod spec: sa=%q args=%v", spec.ServiceAccountName, spec.Containers[0].Args)
+	}
+}
+
+// Changing grants changes the pod template, so Kubernetes rolls the gateway.
+func TestConfigChangeRollsGateway(t *testing.T) {
+	up := &v1.MCPUpstream{
+		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u4"},
+		Spec:       v1.MCPUpstreamSpec{Preset: "render", URL: "http://sim:8091/mcp", ServiceAccountGrants: []v1.ServiceAccountGrant{{ServiceAccount: "a", Scopes: []string{"render:read"}}}},
+	}
+	c := newClient(t, up)
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	ctx, req := context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
+	hash := func() string {
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		var dep appsv1.Deployment
+		_ = c.Get(ctx, types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}, &dep)
+		return dep.Spec.Template.Annotations[controller.ConfigHashAnnotation]
+	}
+	h1 := hash()
+	if h1 == "" || hash() != h1 {
+		t.Fatalf("hash missing or unstable: %q", h1)
+	}
+	var got v1.MCPUpstream
+	_ = c.Get(ctx, req.NamespacedName, &got)
+	got.Spec.ServiceAccountGrants[0].Scopes = []string{"render:write"}
+	if err := c.Update(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	if h2 := hash(); h2 == h1 {
+		t.Fatal("changing grants must change the pod template hash")
 	}
 }

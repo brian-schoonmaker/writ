@@ -1,0 +1,46 @@
+# A secretless agent: no Secret, no API key. The kubelet projects a
+# short-lived ServiceAccount token for audience writ:render; mcpprobe exchanges
+# it at the gateway for a Writ token and lists services.
+#
+#   kubectl --kubeconfig .writ/kubeconfig apply -f deploy/k8s/demo/agent-job.yaml
+#   kubectl --kubeconfig .writ/kubeconfig -n writ-demo logs job/readonly-agent
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: readonly-agent
+  namespace: writ-demo
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      serviceAccountName: readonly-agent
+      automountServiceAccountToken: false # no API-server token in this pod
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agent
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command:
+            - mcpprobe
+            - -url=http://writ-gw-render.writ-demo.svc:8080/mcp
+            - -subject-token-file=/var/run/secrets/writ/token
+            - call
+            - list_services
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: writ-token, mountPath: /var/run/secrets/writ, readOnly: true}
+      volumes:
+        - name: writ-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: writ:render
+                  expirationSeconds: 600
+                  path: token

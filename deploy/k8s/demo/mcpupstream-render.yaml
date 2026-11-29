@@ -11,3 +11,10 @@ spec:
   credentialsSecretRef:
     name: render-api-key
     key: key
+  # Workloads that may trade their ServiceAccount token (audience
+  # writ:render) for a Writ token at the gateway's /token endpoint.
+  serviceAccountGrants:
+    - serviceAccount: deploy-agent
+      scopes: ["render:destructive"]
+    - serviceAccount: readonly-agent
+      scopes: ["render:read"]

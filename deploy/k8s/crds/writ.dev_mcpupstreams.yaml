@@ -65,6 +65,24 @@ spec:
                   format: int32
                   minimum: 0
                   default: 1
+                serviceAccountGrants:
+                  description: >-
+                    ServiceAccounts that may exchange their token (audience
+                    writ:<name>) for a Writ token at the gateway's /token
+                    endpoint (RFC 8693), and the scopes they get.
+                  type: array
+                  items:
+                    type: object
+                    required: [serviceAccount, scopes]
+                    properties:
+                      namespace: {type: string}
+                      serviceAccount: {type: string}
+                      scopes:
+                        type: array
+                        minItems: 1
+                        items:
+                          type: string
+                          pattern: '^(\*|[a-z0-9_-]+:(\*|read|write|destructive))$'
             status:
               type: object
               properties:

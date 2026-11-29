@@ -57,7 +57,7 @@ func (c *Command) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 
 // CredentialSource supplies the secret the gateway presents to an upstream.
 // Agents never see it. Token is called per request, so a source can rotate
-// credentials without reconnecting (slice 12).
+// credentials without reconnecting (slice 13).
 type CredentialSource interface {
 	Token(ctx context.Context) (string, error)
 }

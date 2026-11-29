@@ -7,3 +7,4 @@ resources:
   - rendersim.yaml
   - mcpupstream-render.yaml
   - writpolicy.yaml
+  - agents.yaml

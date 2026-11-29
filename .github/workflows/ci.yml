@@ -36,8 +36,10 @@ jobs:
           go-version-file: go.mod
       - name: Install kind
         run: go install sigs.k8s.io/kind@v0.31.0
-      - name: Validate slice 9 on a kind cluster
-        run: SKIP_GO_TEST=1 make validate SLICE=9
+      - name: Validate the Kubernetes slices (9, 10) on a kind cluster
+        run: |
+          SKIP_GO_TEST=1 make validate SLICE=9
+          SKIP_GO_TEST=1 make validate SLICE=10
       - name: Controller and gateway logs
         if: failure()
         run: |

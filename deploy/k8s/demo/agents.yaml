@@ -1,0 +1,14 @@
+# Agent identities. They hold no secrets: each pod gets a projected
+# ServiceAccount token for audience writ:render and exchanges it at the
+# gateway for a short-lived Writ token (RFC 8693).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deploy-agent
+  namespace: writ-demo
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: readonly-agent
+  namespace: writ-demo

@@ -115,6 +115,13 @@ func (in *MCPUpstreamSpec) DeepCopyInto(out *MCPUpstreamSpec) {
 		v := *in.Replicas
 		out.Replicas = &v
 	}
+	if in.ServiceAccountGrants != nil {
+		out.ServiceAccountGrants = make([]ServiceAccountGrant, len(in.ServiceAccountGrants))
+		for i, g := range in.ServiceAccountGrants {
+			g.Scopes = append([]string(nil), g.Scopes...)
+			out.ServiceAccountGrants[i] = g
+		}
+	}
 }
 
 // DeepCopyInto copies the receiver into out.

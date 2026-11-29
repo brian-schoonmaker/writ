@@ -113,6 +113,8 @@ internal/policy       tool classes, embedded OPA engine, bundles
 policies/             Rego policies, their tests, and settings (data.json)
 deploy/opa/           OPA configs: docker, local file, production example
 internal/identity     agent tokens: issue, verify, revoke, JWKS
+internal/exchange     RFC 8693 token exchange for Kubernetes workloads
+internal/k8sauth      ServiceAccount token verification (OIDC discovery + JWKS)
 internal/approval     approval requests, admin API, and web page
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
@@ -141,8 +143,11 @@ make kind-down
 ```
 
 `kubectl apply` a `WritPolicy` (cluster policy, served to every gateway as an
-OPA bundle) or an `MCPUpstream` (the controller runs a gateway for it). See
-[slice 9](docs/slices/09-kubernetes-controller.md) and `deploy/k8s/`.
+OPA bundle) or an `MCPUpstream` (the controller runs a gateway for it). Agents
+in the cluster need no secrets: they exchange their projected ServiceAccount
+token for a Writ token at the gateway's `/token` endpoint (RFC 8693). See
+slices [9](docs/slices/09-kubernetes-controller.md) and
+[10](docs/slices/10-workload-identity.md), and `deploy/k8s/`.
 
 ## License
 

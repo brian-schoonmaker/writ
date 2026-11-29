@@ -63,6 +63,20 @@ var (
 	ErrNoApprover      = errors.New("an approver name is required")
 )
 
+// Queue is where calls wait for a human. Store (in memory, resolved through
+// the admin API) implements it; other backends can be added.
+type Queue interface {
+	// Submit registers a pending request that expires after timeout.
+	Submit(ctx context.Context, r Request, timeout time.Duration) (Request, error)
+	// Wait blocks until the request is resolved, expires, or ctx ends.
+	Wait(ctx context.Context, id string) (Request, error)
+}
+
+// Submit implements Queue.
+func (s *Store) Submit(_ context.Context, r Request, timeout time.Duration) (Request, error) {
+	return s.Create(r, timeout).copy(), nil
+}
+
 // Store holds requests. Resolved requests are kept (up to keep) so approvers
 // can see recent history.
 type Store struct {

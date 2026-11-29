@@ -43,6 +43,6 @@ unlogged access) and protection of the log itself.
 - Redaction is key-based. A secret passed under an innocuous key name (for
   example in a SQL string) is stored. Per-upstream redaction rules can come
   with the Render profile (slice 4).
-- The log is not yet tamper-evident; hash chaining arrives in slice 14.
+- The log is not yet tamper-evident; hash chaining arrives in slice 15.
 - One SQLite writer per gateway. Multi-replica gateways need a shared store
-  (Postgres when deploying to Render, slice 13).
+  (Postgres when deploying to Render, slice 14).

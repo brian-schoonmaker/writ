@@ -2,7 +2,11 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"sort"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -45,18 +49,36 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 	name := GatewayName(up.Name)
 
+	grants, err := Grants(&up)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
 		cm.Labels = labels(up.Name)
-		cm.Data = map[string]string{"opa.yaml": OPAConfig(r.BundleURL)}
+		cm.Data = map[string]string{"opa.yaml": OPAConfig(r.BundleURL), "grants.json": grants}
 		return controllerutil.SetControllerReference(&up, cm, r.Scheme())
 	}); err != nil {
 		return ctrl.Result{}, fmt.Errorf("configmap: %w", err)
 	}
 
+	// The gateway's own identity rather than the namespace's default
+	// ServiceAccount. It needs no RBAC: token exchange verifies agents with
+	// service account issuer discovery, which every ServiceAccount may read.
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
+		sa.Labels = labels(up.Name)
+		return controllerutil.SetControllerReference(&up, sa, r.Scheme())
+	}); err != nil {
+		return ctrl.Result{}, fmt.Errorf("serviceaccount: %w", err)
+	}
+
 	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
 		r.mutateDeployment(&up, dep)
+		// The gateway reads its config at startup: a new hash rolls the pods
+		// when grants or the OPA config change.
+		dep.Spec.Template.Annotations = map[string]string{ConfigHashAnnotation: configHash(cm.Data)}
 		return controllerutil.SetControllerReference(&up, dep, r.Scheme())
 	}); err != nil {
 		return ctrl.Result{}, fmt.Errorf("deployment: %w", err)
@@ -66,6 +88,9 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
 		svc.Labels = labels(up.Name)
 		svc.Spec.Selector = selector(up.Name)
+		// MCP sessions live in one gateway pod's memory: keep each client on
+		// the pod that created its session (replicas > 1, rollouts).
+		svc.Spec.SessionAffinity = corev1.ServiceAffinityClientIP
 		svc.Spec.Ports = []corev1.ServicePort{{
 			Name: "mcp", Port: gatewayMCPPort, TargetPort: intstr.FromString("mcp"), Protocol: corev1.ProtocolTCP,
 		}}
@@ -90,9 +115,41 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	return ctrl.Result{}, r.Status().Update(ctx, &up)
 }
 
+// ConfigHashAnnotation on the gateway pod template changes whenever the
+// generated configuration does.
+const ConfigHashAnnotation = "writ.dev/config-hash"
+
+func configHash(data map[string]string) string {
+	keys := make([]string, 0, len(data))
+	for k := range data {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		h.Write([]byte(k + "\x00" + data[k] + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
 // GatewayName is the name of the objects the controller creates for an
 // MCPUpstream.
 func GatewayName(upstream string) string { return "writ-gw-" + upstream }
+
+// Grants renders the MCPUpstream's ServiceAccount grants for the gateway's
+// token exchange, defaulting each namespace to the MCPUpstream's.
+func Grants(up *v1.MCPUpstream) (string, error) {
+	out := make([]map[string]any, 0, len(up.Spec.ServiceAccountGrants))
+	for _, g := range up.Spec.ServiceAccountGrants {
+		ns := g.Namespace
+		if ns == "" {
+			ns = up.Namespace
+		}
+		out = append(out, map[string]any{"namespace": ns, "serviceAccount": g.ServiceAccount, "scopes": g.Scopes})
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	return string(b), err
+}
 
 // OPAConfig is the gateways' OPA configuration: the same format as
 // deploy/opa/docker.yaml, pointing at the controller's bundle service.
@@ -136,6 +193,9 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 		"-identity-dir=/data",
 		"-policy-config=/etc/writ/opa.yaml",
 	}
+	if len(up.Spec.ServiceAccountGrants) > 0 {
+		args = append(args, "-k8s-token-exchange=/etc/writ/grants.json")
+	}
 	var env []corev1.EnvVar
 	if up.Spec.Preset != "" {
 		args = append(args, "-upstream-preset="+up.Spec.Preset)
@@ -161,6 +221,7 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	dep.Spec.Selector = &metav1.LabelSelector{MatchLabels: selector(up.Name)}
 	dep.Spec.Template.Labels = labels(up.Name)
 	dep.Spec.Template.Spec = corev1.PodSpec{
+		ServiceAccountName: GatewayName(up.Name),
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot:   &nonRoot,
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
@@ -207,6 +268,7 @@ func (r *UpstreamReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ConfigMap{}).
+		Owns(&corev1.ServiceAccount{}).
 		Named("mcpupstream").
 		Complete(r)
 }
