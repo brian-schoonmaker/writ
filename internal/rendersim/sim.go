@@ -143,14 +143,21 @@ func (s *Sim) Server() (*mcp.Server, error) {
 // Handler serves the simulator over streamable HTTP, requiring
 // "Authorization: Bearer <apiKey>" like Render does.
 func Handler(srv *mcp.Server, apiKey string) http.Handler {
+	want := []byte("Bearer " + apiKey)
+	return HandlerWith(srv, func(header string) bool {
+		return subtle.ConstantTimeCompare([]byte(header), want) == 1
+	})
+}
+
+// HandlerWith serves the simulator, accepting a request when ok approves
+// its Authorization header.
+func HandlerWith(srv *mcp.Server, ok func(authorization string) bool) http.Handler {
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{JSONResponse: true},
 	)
-	want := []byte("Bearer " + apiKey)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got := []byte(r.Header.Get("Authorization"))
-		if subtle.ConstantTimeCompare(got, want) != 1 {
+		if !ok(r.Header.Get("Authorization")) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("WWW-Authenticate", `Bearer realm="render-simulator"`)
 			w.WriteHeader(http.StatusUnauthorized)

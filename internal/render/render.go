@@ -34,6 +34,9 @@ const (
 type Options struct {
 	Endpoint string
 	TokenEnv string
+	// Credentials, if set, replaces the API key from TokenEnv (e.g. a
+	// rotating file or short-lived credentials from a token service).
+	Credentials upstream.CredentialSource
 }
 
 // NewUpstream returns the Render adapter: Render's endpoint with the API key
@@ -45,11 +48,11 @@ func NewUpstream(o Options) *upstream.HTTP {
 	if o.TokenEnv == "" {
 		o.TokenEnv = TokenEnv
 	}
-	return &upstream.HTTP{
-		ID:          UpstreamName,
-		Endpoint:    o.Endpoint,
-		Credentials: upstream.EnvToken{Var: o.TokenEnv},
+	var creds upstream.CredentialSource = upstream.EnvToken{Var: o.TokenEnv}
+	if o.Credentials != nil {
+		creds = o.Credentials
 	}
+	return &upstream.HTTP{ID: UpstreamName, Endpoint: o.Endpoint, Credentials: creds}
 }
 
 //go:embed catalog.json

@@ -48,7 +48,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 11 ✅ | Approver experience: SSO approvals site, shareable links, Slack-compatible notifications, approver policy (two-person rule) | offline (dev IdP; real IdP/Slack optional) | An approver without host or cluster access signs in from a link and approves a waiting production deploy; audit shows their SSO identity |
 | 11b ✅ | Approvals on Kubernetes: `AccessRequest` storage, one approvals site for the cluster, decisions enforced by the API server | offline (kind) | The site approves a call held by either of two gateway replicas; `kubectl` (even as admin) can't approve; a gateway restart cancels its waiting requests |
 | 12 ✅ | Least-privilege report (local; org-wide analysis is commercial) | offline | `writ report`: "over-bot can use destructive tools but used only read in 14 days" with the command to narrow it; following it makes the report agree |
-| 13 | Short-lived upstream credentials | free account (OIDC: paid, optional) | Rotation happens; old credential dies; agent unaffected |
+| 13 ✅ | Short-lived upstream credentials (token service or rotating file; Secret mounted as a file on Kubernetes) | offline | One agent session runs across several rotations; the first key is dead; revoking every key costs the agent nothing |
 | 14 | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | One command runs the scripted demo; optional public URL |
 | 15 | Hardening: OTel, hash-chained audit, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail |
 
@@ -56,8 +56,9 @@ All slices ship in this Apache-2.0 repository. Organization-level features
 (hosted control plane, dashboard SSO, org-wide analysis, compliance reports)
 belong to the commercial edition; see [ADR 0004](adr/0004-open-core-licensing.md).
 
-Open question for slice 13: whether Render's API can mint API keys
-programmatically. Confirm before designing that slice.
+Slice 13's open question, answered: Render's documentation describes
+creating API keys only in the Dashboard, so Writ rotates credentials from a
+token service or a rotating file instead (ADR 0017).
 
 ## Per-slice docs and validation
 
@@ -84,3 +85,4 @@ Each slice has:
 | 11 | [11-approver-experience.md](slices/11-approver-experience.md) | [slice-11.sh](../scripts/validate/slice-11.sh) |
 | 11b | [11b-kubernetes-approvals.md](slices/11b-kubernetes-approvals.md) | [slice-11b.sh](../scripts/validate/slice-11b.sh) |
 | 12 | [12-least-privilege-report.md](slices/12-least-privilege-report.md) | [slice-12.sh](../scripts/validate/slice-12.sh) |
+| 13 | [13-short-lived-credentials.md](slices/13-short-lived-credentials.md) | [slice-13.sh](../scripts/validate/slice-13.sh) |

@@ -135,6 +135,9 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	return ctrl.Result{}, r.Status().Update(ctx, &up)
 }
 
+// upstreamCredentialDir is where a gateway pod sees its upstream credential.
+const upstreamCredentialDir = "/etc/writ-upstream" //nolint:gosec // a mount path, not a credential
+
 // GatewayClusterRole is bound in each gateway's namespace
 // (deploy/k8s/controller/rbac.yaml).
 const GatewayClusterRole = "writ-gateway"
@@ -221,26 +224,36 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	if len(up.Spec.ServiceAccountGrants) > 0 {
 		args = append(args, "-k8s-token-exchange=/etc/writ/grants.json")
 	}
-	var env []corev1.EnvVar
 	if up.Spec.Preset != "" {
 		args = append(args, "-upstream-preset="+up.Spec.Preset)
 	}
 	if up.Spec.URL != "" {
 		args = append(args, "-upstream-url="+up.Spec.URL)
 	}
+	// The upstream credential is a file from the Secret, not an environment
+	// variable: kubelet updates mounted Secrets in place, and the gateway
+	// re-reads the file, so rotating the Secret rotates the credential
+	// without restarting the gateway.
+	mounts := []corev1.VolumeMount{
+		{Name: "data", MountPath: "/data"},
+		{Name: "config", MountPath: "/etc/writ", ReadOnly: true},
+	}
+	volumes := []corev1.Volume{
+		{Name: "data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
+			LocalObjectReference: corev1.LocalObjectReference{Name: GatewayName(up.Name)},
+		}}},
+	}
 	if ref := up.Spec.CredentialsSecretRef; ref != nil {
-		envName := "WRIT_UPSTREAM_TOKEN"
-		if up.Spec.Preset == "render" {
-			envName = "RENDER_API_KEY"
-		} else {
-			args = append(args, "-upstream-token-env="+envName)
-		}
-		env = append(env, corev1.EnvVar{Name: envName, ValueFrom: &corev1.EnvVarSource{
-			SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: ref.Name}, Key: ref.Key},
-		}})
+		args = append(args, "-upstream-token-file="+upstreamCredentialDir+"/token")
+		mounts = append(mounts, corev1.VolumeMount{Name: "upstream-credential", MountPath: upstreamCredentialDir, ReadOnly: true})
+		mode := int32(0o440)
+		volumes = append(volumes, corev1.Volume{Name: "upstream-credential", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+			SecretName: ref.Name, Items: []corev1.KeyToPath{{Key: ref.Key, Path: "token"}}, DefaultMode: &mode,
+		}}})
 	}
 
-	noEscalation, readOnly, nonRoot := false, true, true
+	noEscalation, readOnly, nonRoot, gid := false, true, true, int64(65532)
 	dep.Labels = labels(up.Name)
 	dep.Spec.Replicas = &replicas
 	dep.Spec.Selector = &metav1.LabelSelector{MatchLabels: selector(up.Name)}
@@ -250,6 +263,9 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot:   &nonRoot,
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+			// The image's group: mounted Secret files (mode 0440) are
+			// readable by the gateway and no one else.
+			FSGroup: &gid,
 		},
 		Containers: []corev1.Container{{
 			Name:            "gateway",
@@ -257,7 +273,6 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 			ImagePullPolicy: corev1.PullIfNotPresent,
 			Command:         []string{"writ"},
 			Args:            args,
-			Env:             env,
 			Ports:           []corev1.ContainerPort{{Name: "mcp", ContainerPort: gatewayMCPPort, Protocol: corev1.ProtocolTCP}},
 			ReadinessProbe: &corev1.Probe{
 				ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromString("mcp")}},
@@ -271,17 +286,9 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 			Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
 				corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("64Mi"),
 			}},
-			VolumeMounts: []corev1.VolumeMount{
-				{Name: "data", MountPath: "/data"},
-				{Name: "config", MountPath: "/etc/writ", ReadOnly: true},
-			},
+			VolumeMounts: mounts,
 		}},
-		Volumes: []corev1.Volume{
-			{Name: "data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
-			{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: GatewayName(up.Name)},
-			}}},
-		},
+		Volumes: volumes,
 	}
 }
 

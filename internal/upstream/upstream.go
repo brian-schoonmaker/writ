@@ -57,7 +57,7 @@ func (c *Command) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 
 // CredentialSource supplies the secret the gateway presents to an upstream.
 // Agents never see it. Token is called per request, so a source can rotate
-// credentials without reconnecting (slice 13).
+// credentials without reconnecting (see FileToken and OAuthToken).
 type CredentialSource interface {
 	Token(ctx context.Context) (string, error)
 }
@@ -132,15 +132,45 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("upstream credentials: %w", err)
 	}
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+tok)
-	resp, err := b.next.RoundTrip(r)
+	resp, err := b.send(r, tok)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		_ = resp.Body.Close()
-		return nil, fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, resp.StatusCode)
+	if !rejected(resp) {
+		return resp, nil
 	}
-	return resp, nil
+	// The credential was rotated or revoked under us: drop it, get a fresh
+	// one, and retry once, so the agent never sees the rotation.
+	ref, ok := b.creds.(Refresher)
+	if ok && (r.Body == nil || r.GetBody != nil) {
+		ref.Invalidate(tok)
+		if fresh, err := b.creds.Token(r.Context()); err == nil && fresh != tok {
+			_ = resp.Body.Close()
+			if resp, err = b.send(r, fresh); err != nil {
+				return nil, err
+			}
+			if !rejected(resp) {
+				return resp, nil
+			}
+		}
+	}
+	_ = resp.Body.Close()
+	return nil, fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, resp.StatusCode)
+}
+
+func (b bearer) send(r *http.Request, tok string) (*http.Response, error) {
+	c := r.Clone(r.Context())
+	if r.GetBody != nil {
+		body, err := r.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		c.Body = body
+	}
+	c.Header.Set("Authorization", "Bearer "+tok)
+	return b.next.RoundTrip(c)
+}
+
+func rejected(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
 }

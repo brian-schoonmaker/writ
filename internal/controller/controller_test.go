@@ -228,8 +228,23 @@ func TestUpstreamReconciler(t *testing.T) {
 			t.Errorf("args missing %s: %v", want, ctr.Args)
 		}
 	}
-	if len(ctr.Env) != 1 || ctr.Env[0].Name != "RENDER_API_KEY" || ctr.Env[0].ValueFrom.SecretKeyRef.Name != "render-key" {
-		t.Errorf("credential env: %+v", ctr.Env)
+	// The credential is a mounted file (rotates in place), never an env var.
+	if len(ctr.Env) != 0 || !slices.Contains(ctr.Args, "-upstream-token-file=/etc/writ-upstream/token") {
+		t.Errorf("credential: env %+v args %v", ctr.Env, ctr.Args)
+	}
+	var credVol *corev1.Volume
+	for i, v := range dep.Spec.Template.Spec.Volumes {
+		if v.Name == "upstream-credential" {
+			credVol = &dep.Spec.Template.Spec.Volumes[i]
+		}
+	}
+	if credVol == nil || credVol.Secret.SecretName != "render-key" || credVol.Secret.Items[0].Key != "key" || credVol.Secret.Items[0].Path != "token" {
+		t.Errorf("credential volume: %+v", credVol)
+	}
+	for _, m := range ctr.VolumeMounts {
+		if m.Name == "upstream-credential" && (m.SubPath != "" || !m.ReadOnly) {
+			t.Errorf("credential mount must be read-only and not subPath (subPath mounts never update): %+v", m)
+		}
 	}
 	if sc := ctr.SecurityContext; sc == nil || !*sc.ReadOnlyRootFilesystem || *sc.AllowPrivilegeEscalation || sc.Capabilities.Drop[0] != "ALL" {
 		t.Errorf("security context: %+v", sc)
@@ -267,7 +282,7 @@ func TestUpstreamReconciler(t *testing.T) {
 	}
 }
 
-func TestGenericUpstreamUsesTokenEnv(t *testing.T) {
+func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "fake", Namespace: "demo", UID: "u2"},
 		Spec:       v1.MCPUpstreamSpec{URL: "http://fakemcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"}},
@@ -280,7 +295,7 @@ func TestGenericUpstreamUsesTokenEnv(t *testing.T) {
 	var dep appsv1.Deployment
 	_ = c.Get(context.Background(), types.NamespacedName{Name: "writ-gw-fake", Namespace: "demo"}, &dep)
 	ctr := dep.Spec.Template.Spec.Containers[0]
-	if !slices.Contains(ctr.Args, "-upstream-token-env=WRIT_UPSTREAM_TOKEN") || ctr.Env[0].Name != "WRIT_UPSTREAM_TOKEN" || slices.ContainsFunc(ctr.Args, func(a string) bool { return strings.HasPrefix(a, "-upstream-preset") }) {
+	if !slices.Contains(ctr.Args, "-upstream-token-file=/etc/writ-upstream/token") || len(ctr.Env) != 0 || slices.ContainsFunc(ctr.Args, func(a string) bool { return strings.HasPrefix(a, "-upstream-preset") }) {
 		t.Fatalf("generic upstream args/env: %v %+v", ctr.Args, ctr.Env)
 	}
 }

@@ -63,9 +63,12 @@ services:
   # fake data, and an API key check.
   rendersim:
     image: writ:dev
-    command: ["rendersim", "-http", ":8091"]
+    # Also a token endpoint minting 15-second keys (/oauth/token), standing
+    # in for a token service; Render itself only issues Dashboard API keys.
+    command: ["rendersim", "-http", ":8091", "-sts-client-secret-env=RENDERSIM_STS_SECRET", "-sts-key-ttl=15s"]
     environment:
       RENDERSIM_API_KEY: *sim-key
+      RENDERSIM_STS_SECRET: sts_dev_secret_not_a_secret
     ports:
       - "8091:8091"
     depends_on:

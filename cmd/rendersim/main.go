@@ -7,12 +7,14 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"flag"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +24,9 @@ import (
 func main() {
 	addr := flag.String("http", ":8091", "listen address")
 	keyEnv := flag.String("api-key-env", "RENDERSIM_API_KEY", "environment variable holding the API key clients must present")
+	stsSecretEnv := flag.String("sts-client-secret-env", "", "also serve a token endpoint at /oauth/token that mints short-lived keys, for clients authenticating with this environment variable's secret")
+	stsClientID := flag.String("sts-client-id", "writ-gateway", "client ID for the token endpoint")
+	stsTTL := flag.Duration("sts-key-ttl", 20*time.Second, "lifetime of keys from the token endpoint")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -38,7 +43,27 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", rendersim.Handler(srv, key))
+	static := []byte("Bearer " + key)
+	var sts *rendersim.STS
+	if *stsSecretEnv != "" {
+		secret := os.Getenv(*stsSecretEnv)
+		if secret == "" {
+			log.Error("token endpoint secret not set", "env", *stsSecretEnv)
+			os.Exit(1)
+		}
+		sts = &rendersim.STS{ClientID: *stsClientID, ClientSecret: secret, TTL: *stsTTL}
+		mux.Handle("/oauth/", sts)
+		log.Info("serving a token endpoint for short-lived keys", "path", "/oauth/token", "ttl", *stsTTL)
+	}
+	// The static key (like a Render API key) or an unexpired, unrevoked
+	// key from the token endpoint.
+	mux.Handle("/mcp", rendersim.HandlerWith(srv, func(h string) bool {
+		if subtle.ConstantTimeCompare([]byte(h), static) == 1 {
+			return true
+		}
+		tok, ok := strings.CutPrefix(h, "Bearer ")
+		return ok && sts != nil && sts.Valid(tok)
+	}))
 	hs := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

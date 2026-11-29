@@ -85,6 +85,11 @@ approves calls made on their own behalf. See
 `writ approvals` and `writ approve <id>` still work; unanswered requests time
 out as denials.
 
+The gateway's own upstream credential can rotate too: short-lived
+credentials from a token service (`-upstream-oauth-token-url`) or a file
+that something else rotates (`-upstream-token-file`), with no restart and no
+agent impact ([slice 13](docs/slices/13-short-lived-credentials.md)).
+
 `writ report` compares what each agent may do with what it actually did and
 suggests the narrowest scopes and policy, with the commands to apply them
 ([slice 12](docs/slices/12-least-privilege-report.md)).

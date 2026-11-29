@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -105,6 +106,11 @@ func serve(args []string) error {
 	upName := fs.String("upstream-name", "", "name for the upstream in logs and errors (default: preset name or \"upstream\")")
 	upPreset := fs.String("upstream-preset", "", "adapter preset: \"render\" (Render MCP; key from $RENDER_API_KEY)")
 	upTokenEnv := fs.String("upstream-token-env", "", "send the token in this environment variable to the upstream as a bearer token (HTTP only)")
+	upTokenFile := fs.String("upstream-token-file", "", "send the token in this file, re-read when it changes (rotation without restart: Kubernetes Secret volumes, Vault Agent)")
+	upOAuthURL := fs.String("upstream-oauth-token-url", "", "get short-lived upstream credentials from this OAuth 2.0 token endpoint (client credentials grant)")
+	upOAuthID := fs.String("upstream-oauth-client-id", "", "client ID for -upstream-oauth-token-url")
+	upOAuthSecretEnv := fs.String("upstream-oauth-client-secret-env", "WRIT_UPSTREAM_CLIENT_SECRET", "environment variable holding the client secret for -upstream-oauth-token-url")
+	upOAuthScope := fs.String("upstream-oauth-scope", "", "scope to request from -upstream-oauth-token-url")
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
@@ -131,8 +137,15 @@ func serve(args []string) error {
 	// stdout carries the MCP protocol in stdio mode, so logs go to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
+	creds, err := credentialSource(credentialFlags{
+		tokenEnv: *upTokenEnv, tokenFile: *upTokenFile,
+		oauthURL: *upOAuthURL, oauthID: *upOAuthID, oauthSecretEnv: *upOAuthSecretEnv, oauthScope: *upOAuthScope,
+	}, log)
+	if err != nil {
+		return err
+	}
 	up, err := newUpstream(upstreamFlags{
-		name: *upName, preset: *upPreset, url: *upURL, cmd: *upCmd, tokenEnv: *upTokenEnv,
+		name: *upName, preset: *upPreset, url: *upURL, cmd: *upCmd, tokenEnv: *upTokenEnv, creds: creds,
 	})
 	if err != nil {
 		return err
@@ -193,7 +206,7 @@ func serve(args []string) error {
 		approvals = approval.NewStore()
 	}
 	if *adminListen != "" {
-		if err := startAdmin(ctx, *adminListen, up.Name(), auditLog, approvals, issuer, log); err != nil {
+		if err := startAdmin(ctx, *adminListen, up, auditLog, approvals, issuer, log); err != nil {
 			return err
 		}
 	}
@@ -291,6 +304,38 @@ func serve(args []string) error {
 
 type upstreamFlags struct {
 	name, preset, url, cmd, tokenEnv string
+	creds                            upstream.CredentialSource // from credentialSource; nil: none, or the preset's default
+}
+
+type credentialFlags struct {
+	tokenEnv, tokenFile, oauthURL, oauthID, oauthSecretEnv, oauthScope string
+}
+
+// credentialSource builds the upstream credential from at most one of the
+// -upstream-token-env, -upstream-token-file, and -upstream-oauth-* flags.
+func credentialSource(f credentialFlags, log *slog.Logger) (upstream.CredentialSource, error) {
+	set := 0
+	for _, v := range []string{f.tokenEnv, f.tokenFile, f.oauthURL} {
+		if v != "" {
+			set++
+		}
+	}
+	if set > 1 {
+		return nil, errors.New("use one of -upstream-token-env, -upstream-token-file, or -upstream-oauth-token-url")
+	}
+	switch {
+	case f.tokenFile != "":
+		return &upstream.FileToken{Path: f.tokenFile, Log: log}, nil
+	case f.oauthURL != "":
+		secret := os.Getenv(f.oauthSecretEnv)
+		if f.oauthID == "" || secret == "" {
+			return nil, fmt.Errorf("-upstream-oauth-token-url needs -upstream-oauth-client-id and the secret in $%s", f.oauthSecretEnv)
+		}
+		return &upstream.OAuthToken{TokenURL: f.oauthURL, ClientID: f.oauthID, ClientSecret: secret, Scope: f.oauthScope, Log: log}, nil
+	case f.tokenEnv != "":
+		return upstream.EnvToken{Var: f.tokenEnv}, nil
+	}
+	return nil, nil
 }
 
 func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
@@ -304,7 +349,7 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 		if f.cmd != "" {
 			return nil, errors.New("-upstream-preset render uses HTTP; drop -upstream-cmd")
 		}
-		r := render.NewUpstream(render.Options{Endpoint: f.url, TokenEnv: f.tokenEnv})
+		r := render.NewUpstream(render.Options{Endpoint: f.url, TokenEnv: f.tokenEnv, Credentials: f.creds})
 		if f.name != "" {
 			r.ID = f.name
 		}
@@ -316,14 +361,10 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 		}
 		switch {
 		case f.url != "":
-			h := &upstream.HTTP{ID: name, Endpoint: f.url}
-			if f.tokenEnv != "" {
-				h.Credentials = upstream.EnvToken{Var: f.tokenEnv}
-			}
-			up = h
+			up = &upstream.HTTP{ID: name, Endpoint: f.url, Credentials: f.creds}
 		case f.cmd != "":
-			if f.tokenEnv != "" {
-				return nil, errors.New("-upstream-token-env needs an HTTP upstream (-upstream-url)")
+			if f.creds != nil {
+				return nil, errors.New("upstream credentials need an HTTP upstream (-upstream-url)")
 			}
 			c, err := upstream.NewCommand(name, f.cmd)
 			if err != nil {
@@ -389,8 +430,19 @@ func rejectTokens(next http.Handler) http.Handler {
 
 // startAdmin serves the admin API in the background. It binds synchronously
 // so a busy port fails startup instead of surfacing later.
-func startAdmin(ctx context.Context, addr, upstreamName string, l audit.Log, approvals *approval.Store, issuer *identity.Issuer, log *slog.Logger) error {
+func startAdmin(ctx context.Context, addr string, up upstream.Upstream, l audit.Log, approvals *approval.Store, issuer *identity.Issuer, log *slog.Logger) error {
+	upstreamName := up.Name()
 	mux := http.NewServeMux()
+	// The upstream credential's source, fingerprint, and expiry (never the
+	// credential itself).
+	if h, ok := up.(*upstream.HTTP); ok {
+		if d, ok := h.Credentials.(upstream.Describer); ok {
+			mux.HandleFunc("GET /credentials", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"upstream": upstreamName, "credential": d.Status()})
+			})
+		}
+	}
 	// Nil with -k8s-approvals: requests are AccessRequests, decided on the
 	// cluster's approvals site.
 	if approvals != nil {
