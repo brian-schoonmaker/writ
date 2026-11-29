@@ -8,6 +8,10 @@ set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
+# GNU make prints "Entering/Leaving directory" when nested (e.g. a script run
+# via `make validate` that itself runs `make start`); keep output clean.
+export MAKEFLAGS=--no-print-directory
+
 if [ -t 1 ]; then
 	B=$'\033[1m' DIM=$'\033[2m' GRN=$'\033[32m' RED=$'\033[31m' YEL=$'\033[33m' RST=$'\033[0m'
 else

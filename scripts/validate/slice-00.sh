@@ -56,7 +56,7 @@ case "$owner" in
 esac
 out=$(run "make start")
 printf '%s\n' "$out" | tail -n 1 | sed 's/^/     /'
-expect_contains "server answered" "ok" "$(printf '%s' "$out" | tail -n 1)"
+expect_contains "server answered" "$MCP_URL ok" "$out"
 status=$(run "docker ps --filter name=writ-fakemcp-1 --format '{{.Names}} {{.State}}'")
 printf '%s\n' "$status" | sed 's/^/     /'
 expect_contains "writ-fakemcp-1 is running" "writ-fakemcp-1 running" "$status"
