@@ -75,6 +75,9 @@ logs: ## Follow the Docker servers' logs (Ctrl-C to exit)
 	$(COMPOSE) logs -f
 
 SLICE ?= 0
+demo: build ## Run the scripted walkthrough of Writ (DEMO_PAUSE=0 to run straight through)
+	@bash scripts/demo.sh
+
 validate: ## Run one slice's validation script: make validate SLICE=0
 	@s=$(SLICE); case $$s in *[!0-9]*) ;; *) s=$$(printf '%02d' $$s) ;; esac; bash scripts/validate/slice-$$s.sh
 

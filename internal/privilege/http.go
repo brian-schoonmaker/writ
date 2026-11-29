@@ -29,26 +29,34 @@ func Handler(upstream string, l audit.Log, tokens Tokens, now func() time.Time) 
 			}
 			window = d
 		}
-		until := now().UTC()
-		since := until.Add(-window)
-		var events []audit.Event
-		err := audit.Each(r.Context(), l, func(ev audit.Event) {
-			if !ev.Time.Before(since) {
-				events = append(events, ev)
-			}
-		})
+		rep, err := Build(r.Context(), upstream, l, tokens, window, now)
 		if err != nil {
-			http.Error(w, "read audit log: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		toks, err := tokens(r.Context())
-		if err != nil {
-			http.Error(w, "list tokens: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(Analyze(upstream, events, toks, since, until))
+		_ = json.NewEncoder(w).Encode(rep)
 	}
+}
+
+// Build reads the audit log and tokens and analyzes the last window.
+func Build(ctx context.Context, upstream string, l audit.Log, tokens Tokens, window time.Duration, now func() time.Time) (Report, error) {
+	until := now().UTC()
+	since := until.Add(-window)
+	var events []audit.Event
+	err := audit.Each(ctx, l, func(ev audit.Event) {
+		if !ev.Time.Before(since) {
+			events = append(events, ev)
+		}
+	})
+	if err != nil {
+		return Report{}, fmt.Errorf("read audit log: %w", err)
+	}
+	toks, err := tokens(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("list tokens: %w", err)
+	}
+	return Analyze(upstream, events, toks, since, until), nil
 }
 
 // ParseWindow accepts Go durations plus a "d" (days) suffix, e.g. 14d, 36h.

@@ -10,9 +10,14 @@ RUN go mod download
 
 COPY . .
 RUN go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/... && mkdir -p /data
+# The policy in ./policies, built into a bundle, for deployments without a
+# bundle server (the Render Blueprint): -policy-config=/opt/writ/policy/opa.yaml
+RUN mkdir -p /policy && /out/writ policy build -dir policies -out /policy/bundle.tar.gz && \
+    cp deploy/opa/bundled.yaml /policy/opa.yaml && chmod 0644 /policy/*
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/
+COPY --from=build /policy/ /opt/writ/policy/
 # Writable state (the audit log). Owned by the distroless nonroot user, so a
 # named volume mounted here inherits that ownership.
 COPY --from=build --chown=65532:65532 /data /data

@@ -44,6 +44,11 @@ func (o *OPA) DecideApprover(ctx context.Context, in ApproverInput) (Decision, e
 	if err != nil {
 		return Decision{}, fmt.Errorf("evaluate approver policy: %w", err)
 	}
+	return decisionFrom(res)
+}
+
+// decisionFrom reads {"allow": bool, "reasons": [string]}.
+func decisionFrom(res *sdk.DecisionResult) (Decision, error) {
 	d := Decision{ID: res.ID, Reasons: []string{}}
 	for _, b := range res.Provenance.Bundles {
 		d.Revision = b.Revision
@@ -62,4 +67,17 @@ func (o *OPA) DecideApprover(ctx context.Context, in ApproverInput) (Decision, e
 		}
 	}
 	return d, nil
+}
+
+// ViewerPath is the Rego rule that decides who may view a dashboard.
+const ViewerPath = "/writ/dashboard/decision"
+
+// DecideViewer asks the bundle whether in.Approver may view the dashboard
+// for in.Request.Upstream. Callers must treat an error as "may not".
+func (o *OPA) DecideViewer(ctx context.Context, in ApproverInput) (Decision, error) {
+	res, err := o.opa.Decision(ctx, sdk.DecisionOptions{Now: time.Now(), Path: ViewerPath, Input: in})
+	if err != nil {
+		return Decision{}, fmt.Errorf("evaluate dashboard policy: %w", err)
+	}
+	return decisionFrom(res)
 }

@@ -1,0 +1,7 @@
+# OPA configuration for the policy bundle built into the image
+# (/opt/writ/policy/bundle.tar.gz, from ./policies at build time). Used where
+# there's no bundle server, e.g. the Render Blueprint. Changing policy means
+# rebuilding the image.
+bundles:
+  writ:
+    resource: file:///opt/writ/policy/bundle.tar.gz

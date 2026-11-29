@@ -266,6 +266,7 @@ func serve(args []string) error {
 			if err != nil {
 				return err
 			}
+			site.Dashboard = newDashboard(up, auditLog, issuer)
 			ln, err := net.Listen("tcp", *approvalsListen)
 			if err != nil {
 				return err
@@ -347,7 +348,16 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 	switch f.preset {
 	case "render":
 		if f.cmd != "" {
-			return nil, errors.New("-upstream-preset render uses HTTP; drop -upstream-cmd")
+			// A local Render MCP stand-in over stdio (e.g. "rendersim" with
+			// RENDERSIM_STDIO=1): Render's tool profile and resolver still apply.
+			if f.creds != nil {
+				return nil, errors.New("-upstream-preset render with -upstream-cmd takes no credentials")
+			}
+			name := f.name
+			if name == "" {
+				name = render.UpstreamName
+			}
+			return upstream.NewCommand(name, f.cmd)
 		}
 		r := render.NewUpstream(render.Options{Endpoint: f.url, TokenEnv: f.tokenEnv, Credentials: f.creds})
 		if f.name != "" {
@@ -592,4 +602,35 @@ func approvalsSite(args []string) error {
 	}
 	log.Info("serving the approvals site for the cluster's AccessRequests", "addr", *listen, "url", site.BaseURL.String(), "oidc_issuer", *issuer)
 	return serveUntilDone(ctx, ln, site.Handler())
+}
+
+// newDashboard gives the gateway's own approvals site a dashboard: its audit
+// log, least-privilege report, and upstream credential. Nil without an
+// audit log.
+func newDashboard(up upstream.Upstream, l audit.Log, issuer *identity.Issuer) *approvalweb.Dashboard {
+	if l == nil {
+		return nil
+	}
+	d := &approvalweb.Dashboard{
+		Upstream: up.Name(),
+		Events: func(ctx context.Context, n int) ([]audit.Event, error) {
+			return l.List(ctx, audit.Query{Limit: n})
+		},
+		Counts: func(ctx context.Context, since time.Time) (approvalweb.Counts, error) {
+			return approvalweb.CountEvents(func(fn func(audit.Event)) error { return audit.Each(ctx, l, fn) }, since)
+		},
+		Report: func(ctx context.Context) (privilege.Report, error) {
+			tokens := func(context.Context) ([]identity.Record, error) { return nil, nil }
+			if issuer != nil {
+				tokens = func(ctx context.Context) ([]identity.Record, error) { return issuer.List(ctx, true) }
+			}
+			return privilege.Build(ctx, up.Name(), l, tokens, 14*24*time.Hour, time.Now)
+		},
+	}
+	if h, ok := up.(*upstream.HTTP); ok {
+		if desc, ok := h.Credentials.(upstream.Describer); ok {
+			d.Credential = func() *upstream.CredentialStatus { st := desc.Status(); return &st }
+		}
+	}
+	return d
 }

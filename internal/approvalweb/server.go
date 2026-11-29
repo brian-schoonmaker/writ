@@ -74,8 +74,10 @@ type Server struct {
 	// restart signs everyone out.
 	Key        []byte
 	SessionTTL time.Duration // default 8h
-	Log        *slog.Logger
-	Now        func() time.Time
+	// Dashboard, if set, is served at /dashboard to the upstream's approvers.
+	Dashboard *Dashboard
+	Log       *slog.Logger
+	Now       func() time.Time
 }
 
 // Link returns the shareable URL of a request.
@@ -109,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /{$}", s.list)
 	mux.HandleFunc("GET /r/{id}", s.show)
+	mux.HandleFunc("GET /dashboard", s.dashboard)
 	mux.HandleFunc("POST /r/{id}", s.resolve)
 	return headers(mux)
 }

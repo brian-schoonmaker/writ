@@ -16,9 +16,12 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/approvalweb"
+	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/devidp"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/privilege"
+	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
 // policyFunc stands in for OPA: bob approves; alice is the requester.
@@ -39,6 +42,14 @@ type env struct {
 	site  *httptest.Server
 	idp   *httptest.Server
 	store *approval.Store
+	srv   *approvalweb.Server
+}
+
+// rebuild swaps the site's policy and dashboard.
+func (e *env) rebuild(t *testing.T, pol approvalweb.Policy, d *approvalweb.Dashboard) {
+	t.Helper()
+	e.srv.Policy, e.srv.Dashboard = pol, d
+	e.site.Config.Handler = e.srv.Handler()
 }
 
 func setup(t *testing.T) *env {
@@ -58,6 +69,7 @@ func setup(t *testing.T) *env {
 	srv.Login = &oidc.Provider{Issuer: e.idp.URL, ClientID: "writ", ClientSecret: "s3cret", RedirectURL: e.site.URL + "/callback"}
 	srv.Issuer = e.idp.URL
 	e.site.Config.Handler = srv.Handler()
+	e.srv = srv
 	return e
 }
 
@@ -287,5 +299,93 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "form-action 'self'") {
 		t.Errorf("CSP %q", csp)
+	}
+}
+
+// viewerPolicy adds the dashboard rule to onlyBob: approvers (bob) may view.
+type viewerPolicy struct{ policyFunc }
+
+func (viewerPolicy) DecideViewer(_ context.Context, in policy.ApproverInput) (policy.Decision, error) {
+	if in.Approver.Email == "bob@example.com" && in.Request.Upstream == "render" {
+		return policy.Decision{Allow: true}, nil
+	}
+	return policy.Decision{Reasons: []string{in.Approver.Email + " can't view its dashboard"}}, nil
+}
+
+func withDashboard(t *testing.T, e *env, pol approvalweb.Policy) {
+	t.Helper()
+	now := time.Now()
+	events := []audit.Event{
+		{Time: now.Add(-48 * time.Hour), Agent: "old-bot", Tool: "list_services", Outcome: audit.OK},
+		{Time: now.Add(-time.Hour), Agent: "deploy-bot", OnBehalfOf: "alice", Tool: "trigger_deploy", Class: "destructive", Outcome: audit.OK, Approver: "bob@example.com"},
+		{Time: now.Add(-time.Minute), Agent: "ro-bot", Tool: "trigger_deploy", Class: "destructive", Outcome: audit.Denied},
+	}
+	dash := &approvalweb.Dashboard{
+		Upstream: "render",
+		Events:   func(context.Context, int) ([]audit.Event, error) { return events, nil },
+		Counts: func(_ context.Context, since time.Time) (approvalweb.Counts, error) {
+			return approvalweb.CountEvents(func(fn func(audit.Event)) error {
+				for _, ev := range events {
+					fn(ev)
+				}
+				return nil
+			}, since)
+		},
+		Report: func(context.Context) (privilege.Report, error) {
+			return privilege.Report{Upstream: "render", Agents: []privilege.Agent{{Agent: "greedy-bot", Granted: "destructive", Used: "read", Verdict: "over-privileged",
+				Suggestion: []privilege.Suggestion{{Summary: "Narrow it to render:read.", Command: "writ token issue -agent greedy-bot -scope render:read"}}}}}, nil
+		},
+		Credential: func() *upstream.CredentialStatus {
+			return &upstream.CredentialStatus{Source: "oauth http://sts/oauth/token", Fingerprint: "abc123def456", Refreshes: 3}
+		},
+	}
+	e.rebuild(t, pol, dash)
+}
+
+func TestDashboard(t *testing.T) {
+	e := setup(t)
+	withDashboard(t, e, viewerPolicy{onlyBob})
+	e.pending(t, "alice")
+	c := browser(t)
+	code, html := e.signIn(t, c, "/dashboard", "bob@example.com")
+	if code != 200 {
+		t.Fatalf("bob: %d\n%s", code, html)
+	}
+	for _, want := range []string{
+		`Calls, last 24h</div><div class="big">2</div>`,    // the 48h-old call doesn't count
+		`Denied, last 24h</div><div class="big">1</div>`,   //
+		`Approved by a human, 24h</div><div class="big">1`, //
+		`Waiting for approval</div><div class="big">1</div>`,
+		"greedy-bot", "over-privileged", "writ token issue -agent greedy-bot -scope render:read",
+		"abc123def456", "deploy-bot for alice", "bob@example.com",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	if strings.Contains(html, "rnd_") {
+		t.Error("the dashboard must never show a credential")
+	}
+	// Newest call first.
+	if strings.Index(html, "ro-bot") > strings.Index(html, "deploy-bot for alice") {
+		t.Error("recent calls should be newest first")
+	}
+
+	m := browser(t)
+	if code, html := e.signIn(t, m, "/dashboard", "mallory@example.net"); code != http.StatusForbidden || !strings.Contains(html, "can&#39;t view its dashboard") {
+		t.Fatalf("mallory: %d\n%s", code, html)
+	}
+}
+
+func TestDashboardFailsClosed(t *testing.T) {
+	e := setup(t)
+	withDashboard(t, e, onlyBob) // a policy with no dashboard rule
+	c := browser(t)
+	if code, _ := e.signIn(t, c, "/dashboard", "bob@example.com"); code != http.StatusForbidden {
+		t.Fatalf("no viewer rule should mean no access: %d", code)
+	}
+	e2 := setup(t) // no dashboard configured
+	if code, _ := e2.signIn(t, browser(t), "/dashboard", "bob@example.com"); code != http.StatusNotFound {
+		t.Fatalf("no dashboard: %d", code)
 	}
 }

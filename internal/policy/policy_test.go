@@ -325,3 +325,19 @@ func TestOPAApproverDecision(t *testing.T) {
 		}
 	}
 }
+
+func TestOPAViewerDecision(t *testing.T) {
+	tarball, _, err := policy.BuildBundle(copyPolicies(t)) // repo data: alice and bob approve render
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	_ = os.WriteFile(path, tarball, 0o600)
+	e := newEngine(t, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"))
+	for email, want := range map[string]bool{"bob@example.com": true, "alice@example.com": true, "mallory@example.net": false} {
+		d, err := e.DecideViewer(context.Background(), policy.ApproverInput{Approver: policy.Approver{Email: email}, Request: policy.ApprovalRequest{Upstream: "render"}})
+		if err != nil || d.Allow != want {
+			t.Errorf("%s: %+v %v", email, d, err)
+		}
+	}
+}

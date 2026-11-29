@@ -15,6 +15,19 @@ any MCP server through a generic adapter.
 > Status: early development. See the [roadmap](docs/ROADMAP.md) for the
 > slice-by-slice plan and what each slice lets you verify.
 
+## See it in two minutes
+
+```sh
+make demo
+```
+
+A narrated walkthrough against offline servers: scoped agent tokens, policy
+decisions, an SSO approval from a notification link, the audit log, the
+least-privilege report, short-lived upstream keys, and the team dashboard at
+http://localhost:8795/dashboard. No accounts or cloud costs. To share a
+public demo, deploy `render.yaml` as a Render Blueprint on a free account
+([slice 14](docs/slices/14-demo-dashboard-blueprint.md)).
+
 ## Quick start
 
 Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.4)
@@ -145,6 +158,8 @@ deploy/fs-gateway/    image for Writ + the pinned third-party filesystem MCP ser
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
 cmd/writ-dev          offline dev IdP and webhook inbox (not for production)
+scripts/demo.sh       make demo: the scripted walkthrough
+render.yaml           Render Blueprint: the demo on one free web service
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
 docs/ROADMAP.md       the slice plan
 docs/slices/          one doc per slice, with manual validation steps

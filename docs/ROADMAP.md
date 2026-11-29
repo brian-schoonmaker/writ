@@ -49,7 +49,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 11b ✅ | Approvals on Kubernetes: `AccessRequest` storage, one approvals site for the cluster, decisions enforced by the API server | offline (kind) | The site approves a call held by either of two gateway replicas; `kubectl` (even as admin) can't approve; a gateway restart cancels its waiting requests |
 | 12 ✅ | Least-privilege report (local; org-wide analysis is commercial) | offline | `writ report`: "over-bot can use destructive tools but used only read in 14 days" with the command to narrow it; following it makes the report agree |
 | 13 ✅ | Short-lived upstream credentials (token service or rotating file; Secret mounted as a file on Kubernetes) | offline | One agent session runs across several rotations; the first key is dead; revoking every key costs the agent nothing |
-| 14 | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | One command runs the scripted demo; optional public URL |
+| 14 ✅ | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | `make demo` tells the whole story; the dashboard shows one gateway to its approvers; `render.yaml` boots as written on one free web service |
 | 15 | Hardening: OTel, hash-chained audit, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail |
 
 All slices ship in this Apache-2.0 repository. Organization-level features
@@ -86,3 +86,4 @@ Each slice has:
 | 11b | [11b-kubernetes-approvals.md](slices/11b-kubernetes-approvals.md) | [slice-11b.sh](../scripts/validate/slice-11b.sh) |
 | 12 | [12-least-privilege-report.md](slices/12-least-privilege-report.md) | [slice-12.sh](../scripts/validate/slice-12.sh) |
 | 13 | [13-short-lived-credentials.md](slices/13-short-lived-credentials.md) | [slice-13.sh](../scripts/validate/slice-13.sh) |
+| 14 | [14-demo-dashboard-blueprint.md](slices/14-demo-dashboard-blueprint.md) | [slice-14.sh](../scripts/validate/slice-14.sh) |

@@ -38,8 +38,13 @@ button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--li
 button.approve{background:var(--ok);border-color:var(--ok);color:#fff} button.deny{border-color:var(--bad);color:var(--bad)}
 .notice{border-left:3px solid var(--bad);padding:6px 10px;background:var(--card)}
 .actions{display:flex;gap:8px;margin-top:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.big{font-size:28px;font-weight:650}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap} th{color:var(--muted);font-weight:600}
+.v-over-privileged,.v-unused,.o-denied{color:var(--bad)} .v-needs-review{color:var(--warn)} .v-right-sized,.o-ok{color:var(--ok)}
 </style></head><body>
-<header><a href="/">Writ approvals</a>
+<header><nav><a href="/">Writ approvals</a>{{if .Session.Email}} · <a href="/dashboard">Dashboard</a>{{end}}</nav>
 {{if .Session.Email}}<form method="post" action="/logout"><span>{{.Session.Email}}</span> <input type="hidden" name="csrf" value="{{.Session.CSRF}}"><button>Sign out</button></form>{{end}}
 </header>{{end}}
 
@@ -83,6 +88,33 @@ button.approve{background:var(--ok);border-color:var(--ok);color:#fff} button.de
 {{else}}<p class="notice">You can't decide this request: {{range $i, $r := .Denials}}{{if $i}}; {{end}}{{$r}}{{end}}</p>{{end}}
 {{end}}
 {{template "bottom" .}}{{end}}
+
+{{define "dashboard"}}{{template "top" .P}}{{with .D}}
+<h1>{{.Upstream}}</h1>
+<div class="cards">
+<div class="card"><div class="muted">Calls, last 24h</div><div class="big">{{.Calls24h}}</div></div>
+<div class="card"><div class="muted">Denied, last 24h</div><div class="big">{{.Denied24h}}</div></div>
+<div class="card"><div class="muted">Approved by a human, 24h</div><div class="big">{{.Approved24h}}</div></div>
+<a class="card" href="/"><div class="muted">Waiting for approval</div><div class="big">{{.Pending}}</div></a>
+</div>
+{{with .Credential}}<h2>Upstream credential</h2>
+<dl><dt>Source</dt><dd>{{.Source}}</dd><dt>Fingerprint</dt><dd>{{.Fingerprint}}</dd>
+{{if not .Expires.IsZero}}<dt>Expires</dt><dd>{{clock .Expires}} ({{left .Expires}})</dd>{{end}}
+<dt>Refreshes</dt><dd>{{.Refreshes}}</dd>{{if .LastError}}<dt>Last error</dt><dd>{{.LastError}}</dd>{{end}}</dl>{{end}}
+<h2>Least privilege, last 14 days</h2>
+{{if .ReportError}}<p class="notice">{{.ReportError}}</p>{{end}}
+{{with .Report}}{{if .Agents}}<div class="scroll"><table><tr><th>Agent</th><th>Can</th><th>Used</th><th>Calls</th><th>Denied</th><th>Verdict</th></tr>
+{{range .Agents}}<tr><td>{{.Agent}}</td><td>{{.Granted}}</td><td>{{.Used}}</td><td>{{.Calls}}</td><td>{{.Denied}}</td><td><span class="pill v-{{.Verdict}}">{{.Verdict}}</span></td></tr>{{end}}
+</table></div>
+{{range .Agents}}{{range .Suggestion}}<div class="card"><div>{{.Summary}}</div>{{if .Command}}<pre>{{.Command}}</pre>{{end}}{{if .Patch}}<pre>{{.Patch}}</pre>{{end}}</div>{{end}}{{end}}
+{{range .Policy}}<div class="card"><div>{{.Summary}}</div>{{if .Patch}}<pre>{{.Patch}}</pre>{{end}}</div>{{end}}
+{{else}}<p class="muted">No agents with tokens or calls yet.</p>{{end}}{{end}}
+<h2>Recent calls</h2>
+{{if .Events}}<div class="scroll"><table><tr><th>Time</th><th>Who</th><th>Tool</th><th>Class</th><th>Outcome</th><th>Approver</th></tr>
+{{range .Events}}<tr><td>{{clock .Time}}</td><td>{{if .Agent}}{{.Agent}}{{if .OnBehalfOf}} for {{.OnBehalfOf}}{{end}}{{else}}anonymous{{end}}</td><td>{{.Tool}}</td><td>{{.Class}}</td><td><span class="pill o-{{.Outcome}}">{{.Outcome}}</span></td><td>{{.Approver}}</td></tr>{{end}}
+</table></div>{{else}}<p class="muted">No calls yet.</p>{{end}}
+<p class="muted">Updated {{clock .Generated}}; refreshes every 5 seconds.</p>
+{{end}}{{template "bottom" .P}}{{end}}
 
 {{define "message"}}{{template "top" .}}
 <h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Link}}<p><a href="{{.Link}}">{{.LinkText}}</a></p>{{end}}
