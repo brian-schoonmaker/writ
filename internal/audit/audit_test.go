@@ -194,3 +194,30 @@ func TestMigratesSlice3Schema(t *testing.T) {
 		t.Fatalf("after migration: %+v", got)
 	}
 }
+
+// Each reads every event oldest first, across pages.
+func TestEachPagesFromTheStart(t *testing.T) {
+	db, err := audit.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx := context.Background()
+	for range 2501 {
+		if err := db.Begin(ctx, &audit.Event{Upstream: "u", Tool: "t", Args: json.RawMessage(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	var last int64
+	err = audit.Each(ctx, db, func(ev audit.Event) {
+		if ev.ID <= last {
+			t.Fatalf("out of order: %d after %d", ev.ID, last)
+		}
+		last = ev.ID
+		n++
+	})
+	if err != nil || n != 2501 || last != 2501 {
+		t.Fatalf("n=%d last=%d err=%v", n, last, err)
+	}
+}

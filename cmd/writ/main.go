@@ -36,6 +36,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/notify"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/privilege"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
@@ -47,6 +48,7 @@ commands:
   audit    inspect the audit log (writ audit tail)
   policy     test, build, serve, and evaluate policy bundles
   token      issue, list, and revoke agent tokens
+  report     least-privilege report: granted vs. used, with suggestions
   approvals  list calls waiting for approval
   approvals-site  serve the approvals site for every gateway in a Kubernetes cluster
   approve    approve a waiting call (writ approve <id>)
@@ -71,6 +73,8 @@ func main() {
 		err = policyCmd(os.Args[2:])
 	case "token":
 		err = tokenCmd(os.Args[2:])
+	case "report":
+		err = reportCmd(os.Args[2:])
 	case "approvals-site":
 		err = approvalsSite(os.Args[2:])
 	case "approvals":
@@ -189,7 +193,7 @@ func serve(args []string) error {
 		approvals = approval.NewStore()
 	}
 	if *adminListen != "" {
-		if err := startAdmin(ctx, *adminListen, auditLog, approvals, issuer, log); err != nil {
+		if err := startAdmin(ctx, *adminListen, up.Name(), auditLog, approvals, issuer, log); err != nil {
 			return err
 		}
 	}
@@ -385,15 +389,23 @@ func rejectTokens(next http.Handler) http.Handler {
 
 // startAdmin serves the admin API in the background. It binds synchronously
 // so a busy port fails startup instead of surfacing later.
-func startAdmin(ctx context.Context, addr string, l audit.Log, approvals *approval.Store, issuer *identity.Issuer, log *slog.Logger) error {
+func startAdmin(ctx context.Context, addr, upstreamName string, l audit.Log, approvals *approval.Store, issuer *identity.Issuer, log *slog.Logger) error {
 	mux := http.NewServeMux()
-	approval.Register(mux, approvals)
+	// Nil with -k8s-approvals: requests are AccessRequests, decided on the
+	// cluster's approvals site.
+	if approvals != nil {
+		approval.Register(mux, approvals)
+	}
 	if issuer != nil {
 		issuer.Register(mux)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintln(w, "ok")
 	})
+	if l != nil && issuer != nil {
+		mux.Handle("GET /report/privileges", privilege.Handler(upstreamName, l,
+			func(ctx context.Context) ([]identity.Record, error) { return issuer.List(ctx, true) }, time.Now))
+	}
 	if l != nil {
 		mux.Handle("GET /audit/events", audit.Handler(l))
 	} else {

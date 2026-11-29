@@ -85,6 +85,10 @@ approves calls made on their own behalf. See
 `writ approvals` and `writ approve <id>` still work; unanswered requests time
 out as denials.
 
+`writ report` compares what each agent may do with what it actually did and
+suggests the narrowest scopes and policy, with the commands to apply them
+([slice 12](docs/slices/12-least-privilege-report.md)).
+
 Every tool call through a gateway is recorded. Follow it with `make audit`, or
 `curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
 `make stop`; `make reset-data` deletes them.
@@ -125,6 +129,7 @@ internal/approvalweb  approvals site: SSO sign-in, shareable request links
 internal/oidc         OpenID Connect sign-in (PKCE) and ID token checks
 internal/notify       Slack-compatible webhook notifications
 internal/k8sapprove   approval requests as Kubernetes AccessRequests
+internal/privilege    least-privilege report: granted vs. used, suggestions
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)

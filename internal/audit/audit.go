@@ -66,7 +66,8 @@ type Event struct {
 // Query selects events.
 type Query struct {
 	// AfterID returns events with a larger ID, oldest first (for following).
-	// When zero, the most recent Limit events are returned, oldest first.
+	// When zero, the most recent Limit events are returned, oldest first; use
+	// a negative AfterID to read from the very first event (see Each).
 	AfterID int64
 	// Limit caps the number of events (default 50, max 1000).
 	Limit int

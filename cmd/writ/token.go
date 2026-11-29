@@ -124,21 +124,22 @@ func tokenList(args []string) error {
 func tokenRevoke(args []string) error {
 	fs := flag.NewFlagSet("token revoke", flag.ExitOnError)
 	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
-	var id string
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		id, args = args[0], args[1:]
+	// IDs may come before or after the flags: writ token revoke tok_a tok_b -url …
+	var ids []string
+	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		ids, args = append(ids, args[0]), args[1:]
 	}
 	_ = fs.Parse(args)
-	if id == "" && fs.NArg() > 0 {
-		id = fs.Arg(0)
+	ids = append(ids, fs.Args()...)
+	if len(ids) == 0 {
+		return errors.New("usage: writ token revoke <token-id>... (see: writ token list)")
 	}
-	if id == "" {
-		return errors.New("usage: writ token revoke <token-id> (see: writ token list)")
+	for _, id := range ids {
+		var r identity.Record
+		if err := adminCall(http.MethodPost, strings.TrimRight(*adminURL, "/")+"/tokens/"+url.PathEscape(id)+"/revoke", []byte("{}"), identity.CSRFHeader, &r); err != nil {
+			return fmt.Errorf("%s: %w", id, err)
+		}
+		fmt.Printf("revoked %s (agent %s)\n", r.ID, r.Agent)
 	}
-	var r identity.Record
-	if err := adminCall(http.MethodPost, strings.TrimRight(*adminURL, "/")+"/tokens/"+url.PathEscape(id)+"/revoke", []byte("{}"), identity.CSRFHeader, &r); err != nil {
-		return err
-	}
-	fmt.Printf("revoked %s (agent %s)\n", r.ID, r.Agent)
 	return nil
 }
