@@ -37,3 +37,6 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
+          # Build the linter with this repo's Go toolchain, so it understands
+          # the language version go.mod targets.
+          install-mode: goinstall

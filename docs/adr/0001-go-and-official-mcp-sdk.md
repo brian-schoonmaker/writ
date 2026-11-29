@@ -17,7 +17,9 @@ server and client halves of the proxy.
 ## Consequences
 
 - Single static binary; trivial to run locally, in a container, or on Render.
-- The SDK requires Go 1.25+. `go.mod` pins `go 1.25.0`; with `GOTOOLCHAIN=auto`
-  older local toolchains download the right one automatically.
+- `go.mod` targets the latest stable Go (`go 1.27.0`, `toolchain go1.27.4`;
+  updated 2026-11-28). With `GOTOOLCHAIN=auto`, older local toolchains
+  download the pinned one automatically. The Docker build image is pinned to
+  the same version.
 - Kubernetes controllers (slices 9–10) can use `controller-runtime` in the same
   module and share policy and identity packages.

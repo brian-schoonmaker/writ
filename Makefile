@@ -1,4 +1,6 @@
 GOLANGCI_LINT_VERSION := v2.14.0
+# Build tools with the toolchain go.mod pins, not the tool's own minimum.
+GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' go.mod)
 # MCP Inspector is optional and requires Node.js 22+.
 INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
@@ -21,7 +23,7 @@ test: ## Run tests with the race detector
 	go test -race ./...
 
 lint: ## Run golangci-lint (pinned version, no global install needed)
-	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 
 fmt: ## Format code
 	gofmt -w .

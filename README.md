@@ -17,7 +17,8 @@ any MCP server through a generic adapter.
 
 ## Quick start
 
-Requires Go 1.23+ (the right toolchain, 1.25+, downloads automatically),
+Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.4)
+automatically.
 Docker with Compose v2, curl, and optionally jq.
 
 ```sh

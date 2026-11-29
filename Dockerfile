@@ -1,7 +1,7 @@
 # One image with every Writ binary. docker-compose.yml picks which one each
 # service runs, so new servers in later slices are just new services.
 
-FROM golang:1.25-alpine AS build
+FROM golang:1.27.4-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 
