@@ -1,8 +1,10 @@
 GOLANGCI_LINT_VERSION := v2.14.0
 # MCP Inspector is optional and requires Node.js 22+.
 INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
+COMPOSE := docker compose
+FAKEMCP_URL := http://localhost:8090/mcp
 
-.PHONY: help build test lint fmt tidy fake fake-http probe inspect clean
+.PHONY: help build test lint fmt tidy start stop restart status logs fake fake-http probe inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -22,10 +24,30 @@ fmt: ## Format code
 tidy: ## Tidy go.mod/go.sum
 	go mod tidy
 
-fake: ## Run the fake upstream MCP server over stdio
+start: ## Build and start the servers in Docker, then wait until they answer
+	$(COMPOSE) up -d --build
+	@printf 'waiting for %s ' $(FAKEMCP_URL); \
+	for i in $$(seq 1 40); do \
+		if curl -s -o /dev/null $(FAKEMCP_URL); then echo ok; exit 0; fi; \
+		printf .; sleep 0.25; \
+	done; \
+	echo; echo 'fakemcp did not become ready; see: make logs' >&2; exit 1
+
+stop: ## Stop and remove the Docker servers
+	$(COMPOSE) down
+
+restart: stop start ## Rebuild and restart the Docker servers
+
+status: ## Show the Docker servers' state and ports
+	$(COMPOSE) ps
+
+logs: ## Follow the Docker servers' logs (Ctrl-C to exit)
+	$(COMPOSE) logs -f
+
+fake: ## Run the fake upstream locally over stdio (no Docker)
 	go run ./cmd/fakemcp
 
-fake-http: ## Run the fake upstream MCP server at http://localhost:8090/mcp
+fake-http: ## Run the fake upstream locally over HTTP on :8090 (no Docker)
 	go run ./cmd/fakemcp -http :8090
 
 probe: build ## List the fake upstream's tools with mcpprobe

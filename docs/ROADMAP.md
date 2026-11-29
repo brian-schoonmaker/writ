@@ -66,14 +66,17 @@ programmatically. Confirm before designing that slice.
       `reset_store` has no annotations at all.
 - [ ] `./bin/mcpprobe -cmd ./bin/fakemcp call get_item '{"id":"nope"}'` prints a
       "not found" tool error and exits non-zero.
-- [ ] `make fake-http` in one terminal. In another, follow [curl.md](curl.md)
-      steps 1–2, then:
+- [ ] `make start` prints `waiting for http://localhost:8090/mcp ok`, and
+      `make status` shows `writ-fakemcp-1` up on port 8090.
+- [ ] Follow [curl.md](curl.md) steps 1–2, then:
       - `create_item` with `{"name":"gamma"}` returns a new item ID.
       - `list_items` includes `gamma`, and so does
         `./bin/mcpprobe -url http://localhost:8090/mcp call list_items`
         (state is shared across sessions and clients).
       - `get_item` with `{"id":"nope"}` returns `"isError": true`.
       - Any call with `-H "Mcp-Session-Id: bogus"` returns HTTP 404.
+- [ ] `make stop` removes the container; `curl -s -o /dev/null -w '%{http_code}' http://localhost:8090/mcp`
+      then prints `000` (nothing listening).
 
 Every slice that adds or changes an HTTP endpoint includes the curl
 commands for it in its checklist.

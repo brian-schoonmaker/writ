@@ -14,6 +14,11 @@ be checkable by a person without an LLM in the loop.
 - `cmd/mcpprobe`, a small Go MCP client, is the primary manual verification
   tool. MCP Inspector is supported (`make inspect`) but optional because it
   requires Node.js 22+.
+- Servers run in Docker via Compose: `make start` / `make stop`. One image
+  holds every binary; each server is a Compose service. Running binaries
+  directly (`make fake-http`) stays supported for quick iteration.
+- HTTP behavior is validated with raw curl as well as `mcpprobe`
+  (see `docs/curl.md`).
 - Persistence starts with SQLite (pure Go, `modernc.org/sqlite`); Postgres is
   added only when deploying to Render. Kubernetes work uses `kind`.
 - Each slice ends with a checklist in `docs/ROADMAP.md`.

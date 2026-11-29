@@ -17,7 +17,8 @@ any MCP server through a generic adapter.
 
 ## Quick start
 
-Requires Go 1.23+ (the right toolchain, 1.25+, downloads automatically).
+Requires Go 1.23+ (the right toolchain, 1.25+, downloads automatically),
+Docker with Compose v2, curl, and optionally jq.
 
 ```sh
 make test     # unit tests with the race detector
@@ -41,12 +42,25 @@ Call a tool:
 ./bin/mcpprobe -cmd ./bin/fakemcp call create_item '{"name":"gamma"}'
 ```
 
-Over HTTP:
+## Running the servers (Docker)
 
 ```sh
-make fake-http                                            # terminal 1
-./bin/mcpprobe -url http://localhost:8090/mcp call list_items   # terminal 2
+make start    # build the image, start servers, wait until they answer
+make status   # what's running, on which ports
+make logs     # follow logs (Ctrl-C to exit)
+make stop     # stop and remove the containers
 ```
+
+| Server | URL |
+|---|---|
+| fake upstream | http://localhost:8090/mcp |
+
+```sh
+./bin/mcpprobe -url http://localhost:8090/mcp call list_items
+```
+
+`make fake-http` runs the same server without Docker. Either way the fake
+upstream keeps data in memory, so a restart resets it to `alpha` and `beta`.
 
 With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 `initialize` POST and a session header, so a bare `curl` GET is rejected.
@@ -54,6 +68,8 @@ With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 ## Layout
 
 ```
+Dockerfile            one image with every binary
+docker-compose.yml    the servers `make start` runs
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated

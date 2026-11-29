@@ -23,10 +23,10 @@ jobs:
           go build -o bin/ ./cmd/...
           ./bin/mcpprobe -cmd ./bin/fakemcp tools | tee tools.txt
           grep -q '^delete_item' tools.txt
+      - name: Start servers in Docker
+        run: make start
       - name: Smoke test fake upstream over HTTP with curl
         run: |
-          ./bin/fakemcp -http :8090 &
-          sleep 1
           URL=http://localhost:8090/mcp
           H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
           SID=$(curl -sf -D - -o /dev/null "$URL" "${H[@]}" \
@@ -37,6 +37,12 @@ jobs:
           curl -sf "$URL" "${H[@]}" -H "Mcp-Session-Id: $SID" \
             -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_item","arguments":{"id":"item-1"}}}' \
             | jq -e '.result.structuredContent.name == "alpha"'
+      - name: Server logs
+        if: always()
+        run: docker compose logs
+      - name: Stop servers
+        if: always()
+        run: make stop
 
   lint:
     runs-on: ubuntu-latest

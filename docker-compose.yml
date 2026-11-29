@@ -1,0 +1,10 @@
+name: writ
+
+services:
+  fakemcp:
+    build: .
+    image: writ:dev
+    command: ["fakemcp", "-http", ":8090"]
+    ports:
+      - "8090:8090"
+    restart: unless-stopped

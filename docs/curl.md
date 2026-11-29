@@ -12,6 +12,12 @@ A session takes three requests: `initialize`, then the `initialized`
 notification, then any number of calls carrying the `Mcp-Session-Id` header
 the server returned.
 
+## Start the server
+
+```sh
+make start    # fake upstream at http://localhost:8090/mcp (make stop when done)
+```
+
 ## Setup (once per shell)
 
 Works in zsh and bash. `jq` is optional and only pretty-prints.
