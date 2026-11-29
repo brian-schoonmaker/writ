@@ -1,7 +1,12 @@
 name: writ
 
+# The simulator's API key. It only unlocks the offline simulator, so it is
+# fine to commit. A real Render key never goes in this file: see
+# `make render-real`.
+x-sim-key: &sim-key rnd_sim_demo_key_not_a_secret
+
 services:
-  # Offline stand-in for a real upstream MCP server.
+  # Offline stand-in for a generic upstream MCP server.
   fakemcp:
     build: .
     image: writ:dev
@@ -10,7 +15,7 @@ services:
       - "8090:8090"
     restart: unless-stopped
 
-  # The Writ gateway. Agents connect here; it forwards to the upstream.
+  # Writ in front of the generic upstream (generic adapter).
   gateway:
     image: writ:dev
     command:
@@ -24,4 +29,37 @@ services:
       - "8790:8790"
     depends_on:
       - fakemcp
+    restart: unless-stopped
+
+  # Offline simulator of the Render MCP server: Render's real tool catalog,
+  # fake data, and an API key check.
+  rendersim:
+    image: writ:dev
+    command: ["rendersim", "-http", ":8091"]
+    environment:
+      RENDERSIM_API_KEY: *sim-key
+    ports:
+      - "8091:8091"
+    depends_on:
+      - fakemcp # only to build the shared image first
+    restart: unless-stopped
+
+  # Writ in front of Render (Render adapter). Pointing -upstream-url at the
+  # simulator is the only difference from production, where it defaults to
+  # https://mcp.render.com/mcp and RENDER_API_KEY holds a real key.
+  gateway-render:
+    image: writ:dev
+    command:
+      - writ
+      - serve
+      - -listen=:8791
+      - -upstream-preset=render
+      - -upstream-url=http://rendersim:8091/mcp
+      - -v
+    environment:
+      RENDER_API_KEY: *sim-key
+    ports:
+      - "8791:8791"
+    depends_on:
+      - rendersim
     restart: unless-stopped

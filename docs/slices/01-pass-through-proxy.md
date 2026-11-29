@@ -68,7 +68,8 @@ Expected: `writ 0.1.0`.
 ./bin/writ serve; echo "exit=$?"
 ```
 
-Expected: `writ: one of -upstream-url or -upstream-cmd is required` and `exit=1`.
+Expected: `writ: one of -upstream-url, -upstream-cmd, or -upstream-preset is required`
+and `exit=1`.
 
 ### 4. Over stdio, the gateway shows the upstream's tools
 
@@ -86,8 +87,9 @@ make start && make status
 ```
 
 Expected: `waiting for http://localhost:8090/mcp ok`,
-`waiting for http://localhost:8790/healthz ok`, and two containers up:
-`writ-fakemcp-1` (8090) and `writ-gateway-1` (8790).
+`waiting for http://localhost:8790/healthz ok`, and containers
+`writ-fakemcp-1` (8090) and `writ-gateway-1` (8790) up. From slice 2 on you
+also see the Render pair (8091, 8791).
 
 ### 6. The gateway's health check answers
 

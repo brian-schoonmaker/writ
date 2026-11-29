@@ -34,7 +34,7 @@ out=$(./bin/writ serve 2>&1)
 code=$?
 printf '     %s\n' "$out"
 expect_eq "exit code is 1" 1 "$code"
-expect_contains "says an upstream is required" "-upstream-url or -upstream-cmd is required" "$out"
+expect_contains "says an upstream is required" "one of -upstream-url, -upstream-cmd, or -upstream-preset is required" "$out"
 
 step "Over stdio, the gateway shows the upstream's tools"
 gw_tools=$(run "./bin/mcpprobe -cmd './bin/writ serve -upstream-cmd ./bin/fakemcp' tools 2>/dev/null")

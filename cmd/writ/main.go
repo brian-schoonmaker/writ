@@ -2,6 +2,7 @@
 //
 //	writ serve -upstream-url http://localhost:8090/mcp -listen :8790
 //	writ serve -upstream-cmd ./bin/fakemcp            # stdio, for local MCP clients
+//	RENDER_API_KEY=rnd_... writ serve -upstream-preset render -listen :8792
 package main
 
 import (
@@ -19,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -59,7 +61,9 @@ func serve(args []string) error {
 	listen := fs.String("listen", "", "serve streamable HTTP on this address (e.g. :8790); empty means stdio")
 	upURL := fs.String("upstream-url", "", "upstream MCP endpoint (streamable HTTP)")
 	upCmd := fs.String("upstream-cmd", "", "upstream MCP command (stdio), e.g. ./bin/fakemcp")
-	upName := fs.String("upstream-name", "upstream", "name for the upstream in logs and errors")
+	upName := fs.String("upstream-name", "", "name for the upstream in logs and errors (default: preset name or \"upstream\")")
+	upPreset := fs.String("upstream-preset", "", "adapter preset: \"render\" (Render MCP; key from $RENDER_API_KEY)")
+	upTokenEnv := fs.String("upstream-token-env", "", "send the token in this environment variable to the upstream as a bearer token (HTTP only)")
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	verbose := fs.Bool("v", false, "log every forwarded call")
 	_ = fs.Parse(args)
@@ -71,7 +75,9 @@ func serve(args []string) error {
 	// stdout carries the MCP protocol in stdio mode, so logs go to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	up, err := newUpstream(*upName, *upURL, *upCmd)
+	up, err := newUpstream(upstreamFlags{
+		name: *upName, preset: *upPreset, url: *upURL, cmd: *upCmd, tokenEnv: *upTokenEnv,
+	})
 	if err != nil {
 		return err
 	}
@@ -95,17 +101,61 @@ func serve(args []string) error {
 	return serveHTTP(ctx, *listen, gw, log)
 }
 
-func newUpstream(name, url, cmd string) (upstream.Upstream, error) {
-	switch {
-	case url != "" && cmd != "":
+type upstreamFlags struct {
+	name, preset, url, cmd, tokenEnv string
+}
+
+func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
+	if f.url != "" && f.cmd != "" {
 		return nil, errors.New("use either -upstream-url or -upstream-cmd, not both")
-	case url != "":
-		return &upstream.HTTP{ID: name, Endpoint: url}, nil
-	case cmd != "":
-		return upstream.NewCommand(name, cmd)
-	default:
-		return nil, errors.New("one of -upstream-url or -upstream-cmd is required")
 	}
+
+	var up upstream.Upstream
+	switch f.preset {
+	case "render":
+		if f.cmd != "" {
+			return nil, errors.New("-upstream-preset render uses HTTP; drop -upstream-cmd")
+		}
+		r := render.NewUpstream(render.Options{Endpoint: f.url, TokenEnv: f.tokenEnv})
+		if f.name != "" {
+			r.ID = f.name
+		}
+		up = r
+	case "":
+		name := f.name
+		if name == "" {
+			name = "upstream"
+		}
+		switch {
+		case f.url != "":
+			h := &upstream.HTTP{ID: name, Endpoint: f.url}
+			if f.tokenEnv != "" {
+				h.Credentials = upstream.EnvToken{Var: f.tokenEnv}
+			}
+			up = h
+		case f.cmd != "":
+			if f.tokenEnv != "" {
+				return nil, errors.New("-upstream-token-env needs an HTTP upstream (-upstream-url)")
+			}
+			c, err := upstream.NewCommand(name, f.cmd)
+			if err != nil {
+				return nil, err
+			}
+			up = c
+		default:
+			return nil, errors.New("one of -upstream-url, -upstream-cmd, or -upstream-preset is required")
+		}
+	default:
+		return nil, fmt.Errorf("unknown -upstream-preset %q (known: render)", f.preset)
+	}
+
+	// Fail fast on a missing credential instead of retrying at startup.
+	if h, ok := up.(*upstream.HTTP); ok && h.Credentials != nil {
+		if _, err := h.Credentials.Token(context.Background()); err != nil {
+			return nil, fmt.Errorf("upstream %s credentials: %w", h.ID, err)
+		}
+	}
+	return up, nil
 }
 
 func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, log *slog.Logger) error {

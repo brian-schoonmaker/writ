@@ -8,6 +8,7 @@ package upstream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -54,11 +55,37 @@ func (c *Command) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 	return mcp.NewClient(clientImpl, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 }
 
+// CredentialSource supplies the secret the gateway presents to an upstream.
+// Agents never see it. Token is called per request, so a source can rotate
+// credentials without reconnecting (slice 12).
+type CredentialSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
+// ErrUnauthorized means the upstream rejected the gateway's credentials
+// (HTTP 401 or 403). Retrying with the same credentials won't help.
+var ErrUnauthorized = errors.New("upstream rejected the gateway's credentials")
+
+// EnvToken reads a bearer token from an environment variable.
+type EnvToken struct{ Var string }
+
+// Token implements CredentialSource.
+func (e EnvToken) Token(context.Context) (string, error) {
+	v := os.Getenv(e.Var)
+	if v == "" {
+		return "", fmt.Errorf("environment variable %s is not set", e.Var)
+	}
+	return v, nil
+}
+
 // HTTP is an upstream reached over MCP streamable HTTP.
 type HTTP struct {
 	ID       string
 	Endpoint string
-	// Client is optional; credential injection (slice 2) plugs in here.
+	// Credentials, if set, is sent as "Authorization: Bearer <token>" on
+	// every request to the upstream.
+	Credentials CredentialSource
+	// Client is optional; defaults to http.DefaultClient.
 	Client *http.Client
 }
 
@@ -69,10 +96,51 @@ func (h *HTTP) Name() string { return h.ID }
 func (h *HTTP) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 	t := &mcp.StreamableClientTransport{
 		Endpoint:   h.Endpoint,
-		HTTPClient: h.Client,
+		HTTPClient: h.httpClient(),
 		// The gateway doesn't consume server-initiated messages yet, and a
 		// standing SSE stream turns an upstream restart into a noisy failure.
 		DisableStandaloneSSE: true,
 	}
 	return mcp.NewClient(clientImpl, nil).Connect(ctx, t, nil)
+}
+
+func (h *HTTP) httpClient() *http.Client {
+	base := h.Client
+	if base == nil {
+		base = http.DefaultClient
+	}
+	if h.Credentials == nil {
+		return base
+	}
+	next := base.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	c := *base
+	c.Transport = bearer{creds: h.Credentials, next: next}
+	return &c
+}
+
+// bearer injects the upstream credential into each request.
+type bearer struct {
+	creds CredentialSource
+	next  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	tok, err := b.creds.Token(r.Context())
+	if err != nil {
+		return nil, fmt.Errorf("upstream credentials: %w", err)
+	}
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := b.next.RoundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, resp.StatusCode)
+	}
+	return resp, nil
 }

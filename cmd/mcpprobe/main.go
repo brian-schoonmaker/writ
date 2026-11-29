@@ -161,7 +161,11 @@ func callTool(ctx context.Context, w io.Writer, cs *mcp.ClientSession, name, raw
 	return nil
 }
 
+// firstLine shortens a description for the table: first line, at most 70 runes.
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(s, "\n")
+	if r := []rune(s); len(r) > 70 {
+		s = string(r[:69]) + "…"
+	}
 	return s
 }

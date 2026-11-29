@@ -54,8 +54,13 @@ make stop     # stop and remove the containers
 
 | Server | URL | What it is |
 |---|---|---|
-| gateway | http://localhost:8790/mcp | Writ; agents connect here |
-| fake upstream | http://localhost:8090/mcp | Offline stand-in for a real MCP server |
+| gateway | http://localhost:8790/mcp | Writ in front of the generic fake upstream |
+| fake upstream | http://localhost:8090/mcp | Offline stand-in for any MCP server |
+| gateway-render | http://localhost:8791/mcp | Writ in front of Render (simulated); agents need no key |
+| rendersim | http://localhost:8091/mcp | Offline Render MCP simulator; requires the API key |
+
+For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
+`make render-real` (gateway on http://localhost:8792/mcp).
 
 ```sh
 ./bin/mcpprobe -url http://localhost:8790/mcp call list_items   # through Writ
@@ -75,7 +80,10 @@ With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 ```
 cmd/writ              the gateway (writ serve)
 internal/gateway      mirrors upstream tools and forwards calls
-internal/upstream     upstream adapters: HTTP and stdio (any MCP server)
+internal/upstream     generic adapters (HTTP, stdio) and credential injection
+internal/render       Render adapter and Render's tool catalog (generated)
+internal/rendersim    offline Render MCP simulator (cmd/rendersim)
+tools/rendercatalog   generates the catalog from Render's source (make render-catalog)
 Dockerfile            one image with every binary
 docker-compose.yml    the servers `make start` runs
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)

@@ -2,11 +2,14 @@ GOLANGCI_LINT_VERSION := v2.14.0
 # MCP Inspector is optional and requires Node.js 22+.
 INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
+# Render MCP server commit the tool catalog is generated from.
+RENDER_MCP_COMMIT := eca26c531265
 # Servers make start waits for. The gateway answers /healthz only once it has
 # synced the upstream's tools.
-READY_URLS := http://localhost:8090/mcp http://localhost:8790/healthz
+READY_URLS := http://localhost:8090/mcp http://localhost:8790/healthz \
+              http://localhost:8091/mcp http://localhost:8791/healthz
 
-.PHONY: help build test lint fmt tidy start stop restart status logs validate validate-all fake fake-http probe gateway inspect clean
+.PHONY: help build test lint fmt tidy start stop restart status logs validate validate-all fake fake-http probe render-catalog render-real gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -63,6 +66,13 @@ fake-http: ## Run the fake upstream locally over HTTP on :8090 (no Docker)
 
 probe: build ## List the fake upstream's tools with mcpprobe
 	./bin/mcpprobe -cmd ./bin/fakemcp tools
+
+render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=main for latest)
+	bash scripts/render-catalog.sh $(RENDER_MCP_COMMIT)
+
+render-real: build ## Run the gateway on :8792 in front of the real Render MCP server (needs RENDER_API_KEY)
+	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
+	./bin/writ serve -upstream-preset render -listen :8792 -v
 
 gateway: build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
 	./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp -v

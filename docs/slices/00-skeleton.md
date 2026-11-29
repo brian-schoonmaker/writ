@@ -84,7 +84,8 @@ make status
 ```
 
 Expected: `waiting for http://localhost:8090/mcp ok`, then `writ-fakemcp-1`
-`Up` on `0.0.0.0:8090->8090/tcp`. If port 8090 is busy, stop whatever holds
+`Up` on `0.0.0.0:8090->8090/tcp`. Later slices add more servers to the same
+command; they show up here too. If port 8090 is busy, stop whatever holds
 it (`lsof -nP -iTCP:8090 -sTCP:LISTEN`).
 
 ### 6. A plain GET is rejected (negative case)

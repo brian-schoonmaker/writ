@@ -1,0 +1,126 @@
+// Package render is Writ's adapter for the Render MCP server
+// (https://render.com/docs/mcp-server).
+//
+// It composes the generic pieces from package upstream: a streamable-HTTP
+// upstream plus a credential source holding the Render API key. Agents talk to
+// Writ and never see the key. The tool catalog (catalog.json) is generated from
+// Render's source and backs the offline simulator (package rendersim) and, in
+// later slices, the Render policy profile.
+package render
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/brian-schoonmaker/writ/internal/upstream"
+)
+
+const (
+	// Endpoint is Render's hosted MCP server.
+	Endpoint = "https://mcp.render.com/mcp"
+	// TokenEnv is the environment variable holding the Render API key.
+	TokenEnv = "RENDER_API_KEY" //nolint:gosec // the variable's name, not a credential
+	// UpstreamName identifies Render in logs, errors, and policy.
+	UpstreamName = "render"
+)
+
+// Options configures the Render adapter. Zero values mean the defaults above;
+// overriding Endpoint points the adapter at the simulator.
+type Options struct {
+	Endpoint string
+	TokenEnv string
+}
+
+// NewUpstream returns the Render adapter: Render's endpoint with the API key
+// from the environment injected as a bearer token.
+func NewUpstream(o Options) *upstream.HTTP {
+	if o.Endpoint == "" {
+		o.Endpoint = Endpoint
+	}
+	if o.TokenEnv == "" {
+		o.TokenEnv = TokenEnv
+	}
+	return &upstream.HTTP{
+		ID:          UpstreamName,
+		Endpoint:    o.Endpoint,
+		Credentials: upstream.EnvToken{Var: o.TokenEnv},
+	}
+}
+
+//go:embed catalog.json
+var catalogJSON []byte
+
+// CatalogEntry is one Render tool as extracted by tools/rendercatalog.
+type CatalogEntry struct {
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	Annotations    *Annotations    `json:"annotations"`
+	InputSchema    json.RawMessage `json:"inputSchema"`
+	ParamsResolved bool            `json:"paramsResolved"`
+	SourceFile     string          `json:"sourceFile"`
+}
+
+// Annotations are Render's declared tool hints; nil fields were not declared.
+type Annotations struct {
+	Title           string `json:"title"`
+	ReadOnlyHint    *bool  `json:"readOnlyHint"`
+	DestructiveHint *bool  `json:"destructiveHint"`
+	IdempotentHint  *bool  `json:"idempotentHint"`
+	OpenWorldHint   *bool  `json:"openWorldHint"`
+}
+
+// Catalog is Render's tool list at a specific source commit.
+type Catalog struct {
+	Source string         `json:"source"`
+	Commit string         `json:"commit"`
+	Tools  []CatalogEntry `json:"tools"`
+}
+
+var (
+	catalogOnce sync.Once
+	catalog     Catalog
+	catalogErr  error
+)
+
+// LoadCatalog returns the embedded catalog.
+func LoadCatalog() (Catalog, error) {
+	catalogOnce.Do(func() {
+		if err := json.Unmarshal(catalogJSON, &catalog); err != nil {
+			catalogErr = fmt.Errorf("render catalog: %w", err)
+		}
+	})
+	return catalog, catalogErr
+}
+
+// Required lists the entry's required parameters.
+func (e CatalogEntry) Required() []string {
+	var s struct {
+		Required []string `json:"required"`
+	}
+	_ = json.Unmarshal(e.InputSchema, &s)
+	return s.Required
+}
+
+// Tool converts the entry to an MCP tool definition.
+func (e CatalogEntry) Tool() *mcp.Tool {
+	t := &mcp.Tool{
+		Name:        e.Name,
+		Description: e.Description,
+		InputSchema: e.InputSchema,
+	}
+	if a := e.Annotations; a != nil {
+		t.Title = a.Title
+		t.Annotations = &mcp.ToolAnnotations{
+			Title:           a.Title,
+			ReadOnlyHint:    a.ReadOnlyHint != nil && *a.ReadOnlyHint,
+			DestructiveHint: a.DestructiveHint,
+			IdempotentHint:  a.IdempotentHint != nil && *a.IdempotentHint,
+			OpenWorldHint:   a.OpenWorldHint,
+		}
+	}
+	return t
+}

@@ -69,6 +69,9 @@ func (g *Gateway) WaitReady(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
+		if errors.Is(err, upstream.ErrUnauthorized) {
+			return fmt.Errorf("upstream %s: %w; check the configured API key", g.up.Name(), err)
+		}
 		g.log.Warn("upstream not ready; retrying", "error", err, "in", delay)
 		select {
 		case <-ctx.Done():
@@ -168,6 +171,10 @@ func (g *Gateway) call(ctx context.Context, name string, args any) (*mcp.CallToo
 	}
 
 	switch {
+	case err != nil && errors.Is(err, upstream.ErrUnauthorized):
+		g.log.Warn("upstream rejected credentials", "tool", name, "error", err)
+		return toolError(fmt.Sprintf("writ: upstream %q rejected the gateway's credentials; "+
+			"an operator needs to fix the configured API key", g.up.Name())), nil
 	case err != nil && isTransportError(err):
 		g.log.Warn("upstream unavailable", "tool", name, "error", err)
 		return unavailable(g.up.Name(), err), nil
@@ -195,12 +202,11 @@ func (g *Gateway) forward(ctx context.Context, params *mcp.CallToolParams) (*mcp
 // unavailable reports a gateway-side failure as a tool error, so the agent
 // (and the human behind it) can see what happened and try again later.
 func unavailable(upstreamName string, err error) *mcp.CallToolResult {
-	return &mcp.CallToolResult{
-		IsError: true,
-		Content: []mcp.Content{&mcp.TextContent{
-			Text: fmt.Sprintf("writ: upstream %q is unavailable: %v", upstreamName, err),
-		}},
-	}
+	return toolError(fmt.Sprintf("writ: upstream %q is unavailable: %v", upstreamName, err))
+}
+
+func toolError(msg string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
 }
 
 // notDelivered reports errors that guarantee the upstream did not execute the
