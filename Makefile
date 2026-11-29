@@ -4,6 +4,7 @@ GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' go.mod)
 # MCP Inspector is optional and requires Node.js 22+.
 INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
+ADMIN ?= http://localhost:9791
 # Render MCP server commit the tool catalog is generated from.
 RENDER_MCP_COMMIT := eca26c531265
 # Servers make start waits for. The gateway answers /healthz only once it has
@@ -11,7 +12,7 @@ RENDER_MCP_COMMIT := eca26c531265
 READY_URLS := http://localhost:8090/mcp http://localhost:8790/healthz \
               http://localhost:8091/mcp http://localhost:8791/healthz
 
-.PHONY: help build test lint fmt tidy start stop restart status logs validate validate-all fake fake-http probe render-catalog render-real gateway inspect clean
+.PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all fake fake-http probe render-catalog render-real gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -47,6 +48,12 @@ stop: ## Stop and remove the Docker servers
 
 restart: stop start ## Rebuild and restart the Docker servers
 
+reset-data: ## Stop the servers and delete their persistent data (audit logs)
+	$(COMPOSE) down --volumes
+
+audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9790 for the generic one)
+	./bin/writ audit tail -url $(ADMIN) -f
+
 status: ## Show the Docker servers' state and ports
 	$(COMPOSE) ps
 
@@ -74,10 +81,12 @@ render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=ma
 
 render-real: build ## Run the gateway on :8792 in front of the real Render MCP server (needs RENDER_API_KEY)
 	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
-	./bin/writ serve -upstream-preset render -listen :8792 -v
+	@mkdir -p .writ
+	./bin/writ serve -upstream-preset render -listen :8792 -audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -v
 
 gateway: build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
-	./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp -v
+	@mkdir -p .writ
+	./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp -audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -v
 
 inspect: build ## Open MCP Inspector's web UI against the fake upstream (Node 22+)
 	$(INSPECTOR) ./bin/fakemcp

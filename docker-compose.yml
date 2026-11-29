@@ -24,9 +24,15 @@ services:
       - -listen=:8790
       - -upstream-name=fake
       - -upstream-url=http://fakemcp:8090/mcp
+      - -audit-db=/data/audit.db
+      - -admin-listen=:9790
       - -v
     ports:
       - "8790:8790"
+      # Admin API (audit log): published on the host's loopback only.
+      - "127.0.0.1:9790:9790"
+    volumes:
+      - audit-generic:/data
     depends_on:
       - fakemcp
     restart: unless-stopped
@@ -55,11 +61,22 @@ services:
       - -listen=:8791
       - -upstream-preset=render
       - -upstream-url=http://rendersim:8091/mcp
+      - -audit-db=/data/audit.db
+      - -admin-listen=:9791
       - -v
     environment:
       RENDER_API_KEY: *sim-key
     ports:
       - "8791:8791"
+      # Admin API (audit log): published on the host's loopback only.
+      - "127.0.0.1:9791:9791"
+    volumes:
+      - audit-render:/data
     depends_on:
       - rendersim
     restart: unless-stopped
+
+# Audit logs survive `make stop`/`make start`. `make reset-data` deletes them.
+volumes:
+  audit-generic:
+  audit-render:

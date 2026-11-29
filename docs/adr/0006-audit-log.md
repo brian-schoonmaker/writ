@@ -1,0 +1,48 @@
+# 6. Audit log: fail-closed, redacted, outcome-only
+
+Date: 2026-11-28 · Status: accepted
+
+## Context
+
+Every later control in Writ (policy, approval, least-privilege analysis)
+depends on a trustworthy record of what agents did. Audit logs are also where
+secrets leak: tool arguments carry env var values and tokens, and tool
+results carry customer data. SOC 2 and ISO 27001 expect completeness (no
+unlogged access) and protection of the log itself.
+
+## Decision
+
+- **Where:** a receiving middleware on the gateway's MCP server wraps every
+  `tools/call`, including calls to tools that don't exist. Probing for
+  unknown tools is itself worth recording.
+- **Fail closed:** the event is written *before* the call is forwarded. If
+  that write fails, the agent gets a tool error and the upstream never sees
+  the call. If the audit file can't be opened at startup, the gateway doesn't
+  start. A failure to record the *outcome* after the call is logged, because
+  the call has already happened.
+- **Redaction:** arguments are redacted before storage. Values under keys that
+  look sensitive (`password`, `secret`, `token`, `apiKey`, `authorization`,
+  `credential`, `privateKey`, and `value` for key/value pairs such as Render's
+  `envVars`) become `[REDACTED]`. Strings over 512 characters are truncated
+  and argument blobs over 8 KiB are summarized. Invalid JSON is not stored.
+- **Results are never stored**, only the outcome: `ok`, `tool_error`,
+  `protocol_error`, `unavailable`, `unauthorized`, or `started` (forwarded
+  but not finished). The first 300 characters of an error message are kept.
+- **Storage:** SQLite (pure Go, WAL mode) in a file per gateway; in Docker, a
+  named volume that survives restarts.
+- **Access:** a separate admin listener (`-admin-listen`) serves
+  `GET /audit/events`, published on the host's loopback only. It gains
+  authentication with agent identity (slice 7). `writ audit tail` reads it,
+  or reads a local file with `-db`.
+
+## Consequences
+
+- An agent can't act through Writ without leaving a record.
+- An audit outage is a Writ outage for writes *and* reads. That is the
+  intended trade-off for a security control; operators see it immediately.
+- Redaction is key-based. A secret passed under an innocuous key name (for
+  example in a SQL string) is stored. Per-upstream redaction rules can come
+  with the Render profile (slice 4).
+- The log is not yet tamper-evident; hash chaining arrives in slice 14.
+- One SQLite writer per gateway. Multi-replica gateways need a shared store
+  (Postgres when deploying to Render, slice 13).

@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -43,6 +44,11 @@ func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 		server: mcp.NewServer(&mcp.Implementation{Name: "writ", Version: Version}, nil),
 		tools:  map[string]bool{},
 	}
+}
+
+// EnableAudit records every tool call to l. Call it before serving.
+func (g *Gateway) EnableAudit(l audit.Log) {
+	g.server.AddReceivingMiddleware(audit.Middleware(l, g.up.Name(), g.log))
 }
 
 // Server is the MCP server agents connect to.
@@ -173,10 +179,12 @@ func (g *Gateway) call(ctx context.Context, name string, args any) (*mcp.CallToo
 	switch {
 	case err != nil && errors.Is(err, upstream.ErrUnauthorized):
 		g.log.Warn("upstream rejected credentials", "tool", name, "error", err)
+		audit.SetOutcome(ctx, audit.Unauthorized, err.Error())
 		return toolError(fmt.Sprintf("writ: upstream %q rejected the gateway's credentials; "+
 			"an operator needs to fix the configured API key", g.up.Name())), nil
 	case err != nil && isTransportError(err):
 		g.log.Warn("upstream unavailable", "tool", name, "error", err)
+		audit.SetOutcome(ctx, audit.Unavailable, err.Error())
 		return unavailable(g.up.Name(), err), nil
 	case err != nil:
 		g.log.Info("upstream returned protocol error", "tool", name, "error", err)

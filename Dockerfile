@@ -9,8 +9,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
+RUN go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/... && mkdir -p /data
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/
+# Writable state (the audit log). Owned by the distroless nonroot user, so a
+# named volume mounted here inherits that ownership.
+COPY --from=build --chown=65532:65532 /data /data
 USER nonroot:nonroot

@@ -1,0 +1,102 @@
+// Package audit records every tool call an agent makes through Writ.
+//
+// The gateway writes an event before forwarding a call and completes it
+// afterwards. If the event can't be written, the call is not forwarded:
+// nothing reaches an upstream without a record. Arguments are redacted before
+// they are stored, and results are never stored, only their outcome.
+package audit
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// Outcome is how a tool call ended.
+type Outcome string
+
+// Outcomes, from the agent's point of view.
+const (
+	// Started means the call was recorded and forwarded but has not finished
+	// (or the gateway stopped before it did).
+	Started Outcome = "started"
+	// OK means the upstream returned a successful result.
+	OK Outcome = "ok"
+	// ToolError means the upstream ran the tool and reported an error.
+	ToolError Outcome = "tool_error"
+	// ProtocolError means the call was invalid, e.g. an unknown tool.
+	ProtocolError Outcome = "protocol_error"
+	// Unavailable means the gateway could not reach the upstream.
+	Unavailable Outcome = "unavailable"
+	// Unauthorized means the upstream rejected the gateway's credentials.
+	Unauthorized Outcome = "unauthorized"
+)
+
+// Event is one tool call.
+type Event struct {
+	ID         int64           `json:"id"`
+	Time       time.Time       `json:"time"`
+	Upstream   string          `json:"upstream"`
+	Session    string          `json:"session"`
+	Client     string          `json:"client"`
+	Tool       string          `json:"tool"`
+	Args       json.RawMessage `json:"args"`
+	Outcome    Outcome         `json:"outcome"`
+	Error      string          `json:"error,omitempty"`
+	DurationMS int64           `json:"durationMs"`
+}
+
+// Query selects events.
+type Query struct {
+	// AfterID returns events with a larger ID, oldest first (for following).
+	// When zero, the most recent Limit events are returned, oldest first.
+	AfterID int64
+	// Limit caps the number of events (default 50, max 1000).
+	Limit int
+	// Tool and Outcome filter when non-empty.
+	Tool    string
+	Outcome Outcome
+}
+
+// Log stores events.
+type Log interface {
+	// Begin records a new event and sets its ID. It must succeed before a call
+	// is forwarded.
+	Begin(ctx context.Context, ev *Event) error
+	// Finish records the event's outcome, error, and duration.
+	Finish(ctx context.Context, ev *Event) error
+	// List returns events matching q.
+	List(ctx context.Context, q Query) ([]Event, error)
+	Close() error
+}
+
+type ctxKey struct{}
+
+// WithEvent attaches the in-flight event to ctx, so code handling the call
+// can refine its outcome (e.g. Unavailable).
+func WithEvent(ctx context.Context, ev *Event) context.Context {
+	return context.WithValue(ctx, ctxKey{}, ev)
+}
+
+// FromContext returns the in-flight event, or nil if the call isn't audited.
+func FromContext(ctx context.Context) *Event {
+	ev, _ := ctx.Value(ctxKey{}).(*Event)
+	return ev
+}
+
+// SetOutcome refines the outcome of the call in ctx, if it is audited.
+func SetOutcome(ctx context.Context, o Outcome, errText string) {
+	if ev := FromContext(ctx); ev != nil {
+		ev.Outcome = o
+		ev.Error = truncate(errText, maxErrorLen)
+	}
+}
+
+const maxErrorLen = 300
+
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}

@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -28,6 +30,7 @@ const usage = `usage: writ <command> [flags]
 
 commands:
   serve    run the gateway in front of one upstream MCP server
+  audit    inspect the audit log (writ audit tail)
   version  print the version
 
 Run "writ <command> -h" for a command's flags.
@@ -42,6 +45,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = serve(os.Args[2:])
+	case "audit":
+		err = auditCmd(os.Args[2:])
 	case "version":
 		fmt.Println("writ", gateway.Version)
 	case "-h", "--help", "help":
@@ -65,6 +70,8 @@ func serve(args []string) error {
 	upPreset := fs.String("upstream-preset", "", "adapter preset: \"render\" (Render MCP; key from $RENDER_API_KEY)")
 	upTokenEnv := fs.String("upstream-token-env", "", "send the token in this environment variable to the upstream as a bearer token (HTTP only)")
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
+	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
+	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
 	verbose := fs.Bool("v", false, "log every forwarded call")
 	_ = fs.Parse(args)
 
@@ -87,6 +94,26 @@ func serve(args []string) error {
 
 	gw := gateway.New(up, log)
 	defer func() { _ = gw.Close() }()
+
+	var auditLog audit.Log
+	if *auditDB != "" {
+		db, err := audit.Open(*auditDB)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = db.Close() }()
+		auditLog = db
+		gw.EnableAudit(db)
+		log.Info("audit log enabled", "path", *auditDB)
+	} else {
+		log.Warn("audit log disabled; pass -audit-db to record tool calls")
+	}
+
+	if *adminListen != "" {
+		if err := startAdmin(ctx, *adminListen, auditLog, log); err != nil {
+			return err
+		}
+	}
 
 	readyCtx, cancel := context.WithTimeout(ctx, *readyTimeout)
 	defer cancel()
@@ -169,7 +196,44 @@ func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, log *slog.
 		_, _ = fmt.Fprintln(w, "ok")
 	})
 
-	hs := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	log.Info("serving MCP over streamable HTTP", "addr", addr, "path", "/mcp")
+	return serveUntilDone(ctx, ln, mux)
+}
+
+// startAdmin serves the admin API in the background. It binds synchronously
+// so a busy port fails startup instead of surfacing later.
+func startAdmin(ctx context.Context, addr string, l audit.Log, log *slog.Logger) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintln(w, "ok")
+	})
+	if l != nil {
+		mux.Handle("GET /audit/events", audit.Handler(l))
+	} else {
+		mux.HandleFunc("GET /audit/events", func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "audit log disabled (start writ serve with -audit-db)", http.StatusNotFound)
+		})
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("admin listener: %w", err)
+	}
+	log.Info("serving admin API", "addr", addr)
+	go func() {
+		if err := serveUntilDone(ctx, ln, mux); err != nil {
+			log.Error("admin API stopped", "error", err)
+		}
+	}()
+	return nil
+}
+
+// serveUntilDone serves h on ln until ctx ends, then shuts down gracefully.
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
+	hs := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		// ctx is already canceled here; give in-flight requests a grace period.
@@ -177,9 +241,7 @@ func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, log *slog.
 		defer cancel()
 		_ = hs.Shutdown(shutdownCtx)
 	}()
-
-	log.Info("serving MCP over streamable HTTP", "addr", addr, "path", "/mcp")
-	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

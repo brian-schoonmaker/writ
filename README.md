@@ -53,12 +53,16 @@ make logs     # follow logs (Ctrl-C to exit)
 make stop     # stop and remove the containers
 ```
 
-| Server | URL | What it is |
-|---|---|---|
-| gateway | http://localhost:8790/mcp | Writ in front of the generic fake upstream |
-| fake upstream | http://localhost:8090/mcp | Offline stand-in for any MCP server |
-| gateway-render | http://localhost:8791/mcp | Writ in front of Render (simulated); agents need no key |
-| rendersim | http://localhost:8091/mcp | Offline Render MCP simulator; requires the API key |
+| Server | URL | Admin API (localhost only) | What it is |
+|---|---|---|---|
+| gateway | http://localhost:8790/mcp | http://localhost:9790 | Writ in front of the generic fake upstream |
+| fake upstream | http://localhost:8090/mcp | | Offline stand-in for any MCP server |
+| gateway-render | http://localhost:8791/mcp | http://localhost:9791 | Writ in front of Render (simulated); agents need no key |
+| rendersim | http://localhost:8091/mcp | | Offline Render MCP simulator; requires the API key |
+
+Every tool call through a gateway is recorded. Follow it with `make audit`, or
+`curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
+`make stop`; `make reset-data` deletes them.
 
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
@@ -82,6 +86,7 @@ With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 cmd/writ              the gateway (writ serve)
 internal/gateway      mirrors upstream tools and forwards calls
 internal/upstream     generic adapters (HTTP, stdio) and credential injection
+internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)
 tools/rendercatalog   generates the catalog from Render's source (make render-catalog)
