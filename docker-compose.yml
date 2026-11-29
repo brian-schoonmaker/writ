@@ -5,6 +5,11 @@ name: writ
 # `make render-real`.
 x-sim-key: &sim-key rnd_sim_demo_key_not_a_secret
 
+# The dev identity provider's OAuth client secret: like the simulator key, it
+# only works with the offline dev IdP below. With a real IdP (Google, Okta,
+# Entra ID), put its client secret in the environment instead.
+x-dev-oidc-secret: &dev-oidc-secret dev_oidc_secret_not_a_secret
+
 services:
   # Development OPA bundle service: serves ./policies as an OPA bundle,
   # rebuilt on every poll, so policy edits apply to running gateways within
@@ -82,19 +87,62 @@ services:
       - -admin-listen=:9791
       - -policy-config=/etc/writ/opa.yaml
       - -identity-dir=/data
+      # Approvals site: approvers sign in with SSO (here, the dev IdP) and
+      # open requests from links; the inbox stands in for Slack.
+      - -approvals-listen=:8795
+      - -approvals-url=http://localhost:8795
+      - -oidc-issuer=http://localhost:8796
+      - -oidc-backchannel=http://idp:8796
+      - -approvals-webhook-env=WRIT_APPROVALS_WEBHOOK
       - -v
     environment:
       RENDER_API_KEY: *sim-key
+      WRIT_OIDC_CLIENT_SECRET: *dev-oidc-secret
+      WRIT_APPROVALS_WEBHOOK: http://inbox:8797/hook
     ports:
       - "8791:8791"
       # Admin API (audit log): published on the host's loopback only.
       - "127.0.0.1:9791:9791"
+      # Approvals site: loopback here; put it behind your SSO-aware ingress
+      # (with HTTPS) in production.
+      - "127.0.0.1:8795:8795"
     volumes:
       - audit-render:/data
       - ./deploy/opa/docker.yaml:/etc/writ/opa.yaml:ro
     depends_on:
       - rendersim
       - policy
+      - idp
+      - inbox
+    restart: unless-stopped
+
+  # DEVELOPMENT ONLY: an offline OpenID Connect provider where you sign in by
+  # clicking a user. Replace with your company IdP in production.
+  idp:
+    image: writ:dev
+    command:
+      - writ-dev
+      - idp
+      - -listen=:8796
+      - -issuer=http://localhost:8796
+      - -redirect=http://localhost:8795/callback
+      - -users=alice@example.com,bob@example.com,mallory@example.net
+    environment:
+      WRIT_DEV_OIDC_SECRET: *dev-oidc-secret
+    ports:
+      - "127.0.0.1:8796:8796"
+    depends_on:
+      - policy # only to build the shared image first
+    restart: unless-stopped
+
+  # DEVELOPMENT ONLY: a webhook receiver that shows what Slack would get.
+  inbox:
+    image: writ:dev
+    command: ["writ-dev", "inbox", "-listen=:8797"]
+    ports:
+      - "127.0.0.1:8797:8797"
+    depends_on:
+      - policy # only to build the shared image first
     restart: unless-stopped
 
   # Writ in front of a third-party stdio MCP server (the official reference

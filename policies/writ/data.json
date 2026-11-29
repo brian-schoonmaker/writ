@@ -20,5 +20,11 @@
     "files": {
       "mode": "readwrite"
     }
+  },
+  "approvers": {
+    "render": [
+      "alice@example.com",
+      "bob@example.com"
+    ]
   }
 }

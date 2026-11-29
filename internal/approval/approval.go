@@ -1,7 +1,8 @@
 // Package approval holds tool calls that policy says need a human's approval.
 //
-// The gateway creates a Request and waits on it. An approver resolves it
-// through the admin API (writ approve / writ deny, or the admin web page).
+// The gateway creates a Request and waits on it. An approver resolves it on
+// the approvals page (signed in with SSO; package approvalweb) or through
+// the admin API (writ approve / writ deny).
 // Requests that nobody resolves expire and count as denied. Pending requests
 // live in memory: if the gateway stops, the waiting calls end too.
 package approval
@@ -49,7 +50,10 @@ type Request struct {
 	Agent      string `json:"agent,omitempty"`
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	// Set when resolved.
-	Approver string    `json:"approver,omitempty"`
+	Approver string `json:"approver,omitempty"`
+	// Via says how the approver was identified: ViaSSO (a verified sign-in
+	// on the approvals page) or ViaAdmin (a name given to the admin API).
+	Via      string    `json:"via,omitempty"`
 	Comment  string    `json:"comment,omitempty"`
 	Resolved time.Time `json:"resolved,omitzero"`
 
@@ -124,15 +128,27 @@ func (s *Store) Wait(ctx context.Context, id string) (Request, error) {
 	select {
 	case <-r.done:
 	case <-timer.C:
-		_, _ = s.finish(id, Expired, "", "")
+		_, _ = s.finish(id, Expired, "", "", "")
 	case <-ctx.Done():
-		_, _ = s.finish(id, Canceled, "", "")
+		_, _ = s.finish(id, Canceled, "", "", "")
 	}
 	return s.Get(id)
 }
 
-// Resolve approves or denies a pending request.
+// How an approver was identified.
+const (
+	ViaSSO   = "sso"
+	ViaAdmin = "admin"
+)
+
+// Resolve approves or denies a pending request through the admin API.
 func (s *Store) Resolve(id string, approve bool, approver, comment string) (Request, error) {
+	return s.ResolveVia(id, approve, approver, comment, ViaAdmin)
+}
+
+// ResolveVia approves or denies a pending request, recording how the
+// approver was identified.
+func (s *Store) ResolveVia(id string, approve bool, approver, comment, via string) (Request, error) {
 	approver = strings.TrimSpace(approver)
 	if approver == "" {
 		return Request{}, ErrNoApprover
@@ -141,10 +157,10 @@ func (s *Store) Resolve(id string, approve bool, approver, comment string) (Requ
 	if approve {
 		status = Approved
 	}
-	return s.finish(id, status, approver, comment)
+	return s.finish(id, status, approver, comment, via)
 }
 
-func (s *Store) finish(id string, status Status, approver, comment string) (Request, error) {
+func (s *Store) finish(id string, status Status, approver, comment, via string) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.reqs[id]
@@ -154,7 +170,7 @@ func (s *Store) finish(id string, status Status, approver, comment string) (Requ
 	if r.Status != Pending {
 		return r.copy(), fmt.Errorf("%w (%s)", ErrAlreadyResolved, r.Status)
 	}
-	r.Status, r.Approver, r.Comment, r.Resolved = status, approver, comment, s.now()
+	r.Status, r.Approver, r.Comment, r.Via, r.Resolved = status, approver, comment, via, s.now()
 	close(r.done)
 	return r.copy(), nil
 }

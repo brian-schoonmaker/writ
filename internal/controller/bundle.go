@@ -46,10 +46,15 @@ func PolicyData(spec v1.WritPolicySpec) map[string]any {
 		}
 		upstreams[name] = m
 	}
+	approvers := map[string][]string{}
+	for k, v := range spec.Approvers {
+		approvers[k] = v
+	}
 	return map[string]any{
 		"allow_anonymous": spec.AllowAnonymous,
 		"default_mode":    mode,
 		"upstreams":       upstreams,
+		"approvers":       approvers,
 	}
 }
 

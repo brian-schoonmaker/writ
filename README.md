@@ -76,9 +76,14 @@ audit log records `deploy-bot for alice`. Set `allow_anonymous` to `false` in
 `policies/writ/data.json` to require a token.
 
 Policy can also require a human: set `protected_action` to `"approve"` and
-production deploys wait until someone runs `writ approve <id>` (or clicks
-Approve at http://localhost:9791/). `writ approvals` lists what's waiting;
-unanswered requests time out as denials.
+production deploys wait for an approver. Approvers get a link (in Slack, or
+the dev inbox at http://localhost:8797), sign in with SSO on the approvals
+site (http://localhost:8795; the dev IdP lets you pick alice, bob, or
+mallory), and approve or deny. Policy decides who may approve, and nobody
+approves calls made on their own behalf. See
+[slice 11](docs/slices/11-approver-experience.md). On the host,
+`writ approvals` and `writ approve <id>` still work; unanswered requests time
+out as denials.
 
 Every tool call through a gateway is recorded. Follow it with `make audit`, or
 `curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
@@ -115,7 +120,10 @@ deploy/opa/           OPA configs: docker, local file, production example
 internal/identity     agent tokens: issue, verify, revoke, JWKS
 internal/exchange     RFC 8693 token exchange for Kubernetes workloads
 internal/k8sauth      ServiceAccount token verification (OIDC discovery + JWKS)
-internal/approval     approval requests, admin API, and web page
+internal/approval     approval requests, admin API, notifications
+internal/approvalweb  approvals site: SSO sign-in, shareable request links
+internal/oidc         OpenID Connect sign-in (PKCE) and ID token checks
+internal/notify       Slack-compatible webhook notifications
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)
@@ -125,6 +133,7 @@ docker-compose.yml    the servers `make start` runs
 deploy/fs-gateway/    image for Writ + the pinned third-party filesystem MCP server
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
+cmd/writ-dev          offline dev IdP and webhook inbox (not for production)
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
 docs/ROADMAP.md       the slice plan
 docs/slices/          one doc per slice, with manual validation steps

@@ -16,3 +16,6 @@ spec:
         evm-sim-production: production
       protectedEnvironments: [production]
       protectedAction: deny
+  # Who may approve on the approvals site (emails or "@domain").
+  approvers:
+    render: [alice@example.com, bob@example.com]

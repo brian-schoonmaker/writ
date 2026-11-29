@@ -16,7 +16,9 @@ RENDER_MCP_COMMIT := eca26c531265
 # synced the upstream's tools.
 READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://localhost:8790/healthz \
               http://localhost:8091/mcp http://localhost:8791/healthz \
-              http://localhost:8793/healthz
+              http://localhost:8793/healthz \
+              http://localhost:8795/healthz http://localhost:8796/.well-known/openid-configuration \
+              http://localhost:8797/messages
 
 .PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 

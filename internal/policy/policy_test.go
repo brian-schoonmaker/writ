@@ -296,3 +296,32 @@ func TestOPAApprovalDecision(t *testing.T) {
 		t.Fatalf("decision: %+v", d)
 	}
 }
+
+func TestOPAApproverDecision(t *testing.T) {
+	dir := copyPolicies(t)
+	tarball, _, err := policy.BuildBundle(dir) // the repo's data.json: alice and bob approve render
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	_ = os.WriteFile(path, tarball, 0o600)
+	e := newEngine(t, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"))
+
+	req := policy.ApprovalRequest{ID: "a1", Upstream: "render", Tool: "trigger_deploy", Class: "destructive", Agent: "deploy-bot", OnBehalfOf: "alice"}
+	for _, tc := range []struct {
+		email string
+		allow bool
+	}{
+		{"bob@example.com", true},
+		{"alice@example.com", false},   // two-person rule
+		{"mallory@example.net", false}, // not an approver
+	} {
+		d, err := e.DecideApprover(context.Background(), policy.ApproverInput{Approver: policy.Approver{Email: tc.email}, Request: req})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Allow != tc.allow || (!d.Allow && len(d.Reasons) == 0) {
+			t.Errorf("%s: %+v", tc.email, d)
+		}
+	}
+}

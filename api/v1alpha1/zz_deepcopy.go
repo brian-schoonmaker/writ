@@ -37,6 +37,12 @@ func (in *WritPolicySpec) DeepCopyInto(out *WritPolicySpec) {
 			out.Upstreams[k] = c
 		}
 	}
+	if in.Approvers != nil {
+		out.Approvers = make(map[string][]string, len(in.Approvers))
+		for k, v := range in.Approvers {
+			out.Approvers[k] = append([]string(nil), v...)
+		}
+	}
 }
 
 func copyConditions(in []metav1.Condition) []metav1.Condition {

@@ -51,7 +51,11 @@ func TestPolicyData(t *testing.T) {
 			Mode: "readonly", Environments: map[string]string{"evm-p": "production"},
 			ProtectedEnvironments: []string{"production"}, ProtectedAction: "approve", ApprovalTimeoutSeconds: ptr(int32(30)),
 		}},
+		Approvers: map[string][]string{"render": {"@example.com"}},
 	})
+	if a := got["approvers"].(map[string][]string); len(a["render"]) != 1 || a["render"][0] != "@example.com" {
+		t.Errorf("approvers: %v", got["approvers"])
+	}
 	if got["allow_anonymous"] != true || got["default_mode"] != "readwrite" {
 		t.Errorf("top level: %v", got)
 	}

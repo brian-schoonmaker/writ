@@ -7,27 +7,33 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
+	"github.com/brian-schoonmaker/writ/internal/approvalweb"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/exchange"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/k8sapi"
 	"github.com/brian-schoonmaker/writ/internal/k8sauth"
+	"github.com/brian-schoonmaker/writ/internal/notify"
+	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -98,6 +104,13 @@ func serve(args []string) error {
 	k8sExchange := fs.String("k8s-token-exchange", "", "serve RFC 8693 token exchange at /token for the Kubernetes ServiceAccounts in this grants file (in a pod; needs -identity-dir)")
 	approvalTimeout := fs.Duration("approval-timeout", 2*time.Minute, "how long a call waits for approval when the policy doesn't say")
 	approvalMax := fs.Duration("approval-max-timeout", time.Hour, "longest any call may wait for approval")
+	approvalsListen := fs.String("approvals-listen", "", "serve the approvals site (SSO sign-in, shareable request links) on this address, e.g. :8795; needs -oidc-issuer and -policy-config")
+	approvalsURL := fs.String("approvals-url", "", "the approvals site's public URL, used in links and as the OIDC redirect base (default http://localhost<port of -approvals-listen>)")
+	oidcIssuer := fs.String("oidc-issuer", "", "OpenID Connect issuer approvers sign in with (Google, Okta, Entra ID, Dex, writ-dev idp)")
+	oidcClientID := fs.String("oidc-client-id", "writ", "OAuth client ID registered with the OIDC issuer")
+	oidcSecretEnv := fs.String("oidc-client-secret-env", "WRIT_OIDC_CLIENT_SECRET", "environment variable holding the OAuth client secret")
+	oidcBackchannel := fs.String("oidc-backchannel", "", "reach the issuer at this base URL for server-to-server calls when it differs from what browsers use (e.g. http://idp:8796 in Docker)")
+	webhookEnv := fs.String("approvals-webhook-env", "", "post approval requests and decisions to the Slack-compatible incoming webhook URL in this environment variable")
 	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
 	verbose := fs.Bool("v", false, "log every forwarded call")
 	_ = fs.Parse(args)
@@ -150,12 +163,13 @@ func serve(args []string) error {
 		log.Info("agent tokens enabled", "audience", issuer.Audience())
 	}
 
-	// Approvals are resolved through the admin API; without it, calls that
-	// need approval are denied.
+	// Approvals are resolved on the approvals site or through the admin API;
+	// with neither, calls that need approval are denied.
 	var approvals *approval.Store
-	if *adminListen != "" {
+	if *adminListen != "" || *approvalsListen != "" {
 		approvals = approval.NewStore()
-		gw.EnableApprovals(approvals, *approvalTimeout, *approvalMax)
+	}
+	if *adminListen != "" {
 		if err := startAdmin(ctx, *adminListen, auditLog, approvals, issuer, log); err != nil {
 			return err
 		}
@@ -186,6 +200,7 @@ func serve(args []string) error {
 	readyCtx, cancel := context.WithTimeout(ctx, *readyTimeout)
 	defer cancel()
 
+	var opa *policy.OPA
 	if *policyConfig != "" {
 		cfg, err := policy.LoadOPAConfig(*policyConfig)
 		if err != nil {
@@ -199,8 +214,35 @@ func serve(args []string) error {
 		defer engine.Close(context.WithoutCancel(ctx))
 		gw.EnablePolicy(engine)
 		log.Info("policy enabled")
+		opa = engine
 	} else {
 		log.Warn("policy disabled; pass -policy-config to enforce policy")
+	}
+
+	if approvals != nil {
+		var queue approval.Queue = approvals
+		var link func(string) string
+		if *approvalsListen != "" {
+			site, err := startApprovals(ctx, approvalsFlags{
+				listen: *approvalsListen, url: *approvalsURL, issuer: *oidcIssuer, clientID: *oidcClientID,
+				secretEnv: *oidcSecretEnv, backchannel: *oidcBackchannel,
+			}, approvals, opa, log)
+			if err != nil {
+				return err
+			}
+			link = site.Link
+		}
+		if *webhookEnv != "" {
+			hook := os.Getenv(*webhookEnv)
+			if hook == "" {
+				return fmt.Errorf("-approvals-webhook-env: %s is not set", *webhookEnv)
+			}
+			queue = &approval.Notifying{Queue: approvals, Notifier: &notify.Webhook{URL: hook}, Link: link, Log: log}
+			log.Info("approval notifications enabled", "webhook_env", *webhookEnv)
+		}
+		gw.EnableApprovals(queue, *approvalTimeout, *approvalMax)
+	} else if *webhookEnv != "" {
+		return errors.New("-approvals-webhook-env needs -approvals-listen or -admin-listen (somewhere to approve)")
 	}
 
 	if err := gw.WaitReady(readyCtx); err != nil {
@@ -299,8 +341,6 @@ func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, issuer *id
 	return serveUntilDone(ctx, ln, mux)
 }
 
-// startAdmin serves the admin API in the background. It binds synchronously
-// so a busy port fails startup instead of surfacing later.
 // rejectTokens refuses credentials a gateway without an issuer can't check,
 // rather than silently treating the caller as anonymous.
 func rejectTokens(next http.Handler) http.Handler {
@@ -314,6 +354,8 @@ func rejectTokens(next http.Handler) http.Handler {
 	})
 }
 
+// startAdmin serves the admin API in the background. It binds synchronously
+// so a busy port fails startup instead of surfacing later.
 func startAdmin(ctx context.Context, addr string, l audit.Log, approvals *approval.Store, issuer *identity.Issuer, log *slog.Logger) error {
 	mux := http.NewServeMux()
 	approval.Register(mux, approvals)
@@ -357,4 +399,60 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error 
 		return err
 	}
 	return nil
+}
+
+type approvalsFlags struct {
+	listen, url, issuer, clientID, secretEnv, backchannel string
+}
+
+// startApprovals serves the approvals site in the background.
+func startApprovals(ctx context.Context, f approvalsFlags, store *approval.Store, opa *policy.OPA, log *slog.Logger) (*approvalweb.Server, error) {
+	if opa == nil {
+		return nil, errors.New("-approvals-listen needs -policy-config: policy decides who may approve")
+	}
+	if f.issuer == "" {
+		return nil, errors.New("-approvals-listen needs -oidc-issuer: approvers sign in with SSO")
+	}
+	secret := os.Getenv(f.secretEnv)
+	if secret == "" {
+		return nil, fmt.Errorf("-approvals-listen: the OIDC client secret variable %s is not set", f.secretEnv)
+	}
+	if f.url == "" {
+		_, port, err := net.SplitHostPort(f.listen)
+		if err != nil {
+			return nil, fmt.Errorf("-approvals-listen %q: %w", f.listen, err)
+		}
+		f.url = "http://localhost:" + port
+	}
+	base, err := url.Parse(strings.TrimRight(f.url, "/"))
+	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
+		return nil, fmt.Errorf("-approvals-url %q must be an http(s) URL", f.url)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	site := &approvalweb.Server{
+		BaseURL: base,
+		Issuer:  f.issuer,
+		Login: &oidc.Provider{
+			Issuer: f.issuer, ClientID: f.clientID, ClientSecret: secret,
+			RedirectURL: base.String() + "/callback", Backchannel: f.backchannel,
+		},
+		Store:  store,
+		Policy: opa,
+		Key:    key,
+		Log:    log,
+	}
+	ln, err := net.Listen("tcp", f.listen)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("serving the approvals site", "addr", f.listen, "url", base.String(), "oidc_issuer", f.issuer)
+	go func() {
+		if err := serveUntilDone(ctx, ln, site.Handler()); err != nil {
+			log.Error("approvals site stopped", "error", err)
+		}
+	}()
+	return site, nil
 }

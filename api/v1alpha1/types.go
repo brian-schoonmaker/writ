@@ -44,6 +44,10 @@ type WritPolicySpec struct {
 	DefaultMode string `json:"defaultMode,omitempty"`
 	// Upstreams holds settings per upstream, keyed by MCPUpstream name.
 	Upstreams map[string]UpstreamPolicy `json:"upstreams,omitempty"`
+	// Approvers says who may approve calls on the approvals site, keyed by
+	// MCPUpstream name ("*" for all): emails ("bob@example.com") or domains
+	// ("@example.com"). With no entry, nobody can approve there.
+	Approvers map[string][]string `json:"approvers,omitempty"`
 }
 
 // WritPolicyStatus reports whether the policy compiled and is being served.

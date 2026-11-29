@@ -45,7 +45,8 @@ profile from MCP tool annotations and treats anything unannotated as
 | 8 ✅ | Second real upstream (official filesystem MCP server, stdio) | offline | Same policy, scopes, read-only mode, and audit with a config-only change (no Go code); server pinned via lockfile |
 | 9 ✅ | K8s controller: `WritPolicy`, `MCPUpstream` CRDs | offline (kind) | `kubectl patch` a WritPolicy → gateway enforces it in ~2s; status shows Ready + revision; MCPUpstream → hardened gateway, garbage-collected on delete |
 | 10 ✅ | K8s workload identity: ServiceAccount token → Writ token (RFC 8693) | offline (kind) | Secretless pod exchanges its projected token and calls a tool; wrong audience, no grant, or widened scope is refused |
-| 11 | Approver experience: SSO approvals page, shareable links, Slack, `AccessRequest` storage on Kubernetes | offline (Slack: free workspace, optional) | An approver without cluster access signs in, approves a waiting production deploy from a link; audit shows their SSO identity |
+| 11 ✅ | Approver experience: SSO approvals site, shareable links, Slack-compatible notifications, approver policy (two-person rule) | offline (dev IdP; real IdP/Slack optional) | An approver without host or cluster access signs in from a link and approves a waiting production deploy; audit shows their SSO identity |
+| 11b | Approvals on Kubernetes: `AccessRequest` storage, approvals site as its own Deployment, `MCPUpstream` settings | offline (kind) | A request survives a gateway restart; the site approves calls held by any gateway replica |
 | 12 | Least-privilege report (local; org-wide analysis is commercial) | offline | Report: "agent X can write, only read in 14 days" + suggested policy |
 | 13 | Short-lived upstream credentials | free account (OIDC: paid, optional) | Rotation happens; old credential dies; agent unaffected |
 | 14 | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | One command runs the scripted demo; optional public URL |
@@ -80,3 +81,4 @@ Each slice has:
 | 8 | [08-second-upstream.md](slices/08-second-upstream.md) | [slice-08.sh](../scripts/validate/slice-08.sh) |
 | 9 | [09-kubernetes-controller.md](slices/09-kubernetes-controller.md) | [slice-09.sh](../scripts/validate/slice-09.sh) |
 | 10 | [10-workload-identity.md](slices/10-workload-identity.md) | [slice-10.sh](../scripts/validate/slice-10.sh) |
+| 11 | [11-approver-experience.md](slices/11-approver-experience.md) | [slice-11.sh](../scripts/validate/slice-11.sh) |

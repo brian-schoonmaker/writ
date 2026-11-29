@@ -78,6 +78,14 @@ spec:
                         format: int32
                         minimum: 1
                         maximum: 3600
+                approvers:
+                  description: 'Who may approve on the approvals site, keyed by MCPUpstream name ("*" for all): emails or "@domain" entries.'
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                      pattern: '^[^@\s]*@[^@\s]+$'
             status:
               type: object
               properties:
