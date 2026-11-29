@@ -36,14 +36,19 @@ const (
 
 // Event is one tool call.
 type Event struct {
-	ID       int64           `json:"id"`
-	Time     time.Time       `json:"time"`
-	Upstream string          `json:"upstream"`
-	Session  string          `json:"session"`
-	Client   string          `json:"client"`
-	Tool     string          `json:"tool"`
-	Class    string          `json:"class,omitempty"`
-	Args     json.RawMessage `json:"args"`
+	ID       int64     `json:"id"`
+	Time     time.Time `json:"time"`
+	Upstream string    `json:"upstream"`
+	Session  string    `json:"session"`
+	Client   string    `json:"client"`
+	// Agent, OnBehalfOf, and TokenID come from a verified Writ token; empty
+	// for anonymous calls.
+	Agent      string          `json:"agent,omitempty"`
+	OnBehalfOf string          `json:"onBehalfOf,omitempty"`
+	TokenID    string          `json:"tokenId,omitempty"`
+	Tool       string          `json:"tool"`
+	Class      string          `json:"class,omitempty"`
+	Args       json.RawMessage `json:"args"`
 	// Resources are the resolved targets the policy considered.
 	Resources  json.RawMessage `json:"resources,omitempty"`
 	Outcome    Outcome         `json:"outcome"`

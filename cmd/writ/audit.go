@@ -158,7 +158,7 @@ func (p *printer) print(events []audit.Event) {
 	}
 	tw := tabwriter.NewWriter(p.w, 0, 0, 2, ' ', 0)
 	if !p.started {
-		fmt.Fprintln(tw, "ID\tTIME\tUPSTREAM\tCLIENT\tSESSION\tTOOL\tOUTCOME\tCLASS\tMS\tDETAIL")
+		fmt.Fprintln(tw, "ID\tTIME\tUPSTREAM\tWHO\tSESSION\tTOOL\tOUTCOME\tCLASS\tMS\tDETAIL")
 		p.started = true
 	}
 	for _, ev := range events {
@@ -171,7 +171,7 @@ func (p *printer) print(events []audit.Event) {
 			detail = "approved by " + ev.Approver + " (" + ev.ApprovalID + "): " + detail
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
-			ev.ID, ev.Time.Local().Format("15:04:05.000"), ev.Upstream, dash(ev.Client),
+			ev.ID, ev.Time.Local().Format("15:04:05.000"), ev.Upstream, who(ev.Agent, ev.OnBehalfOf, ev.Client),
 			dash(short(ev.Session, 8)), ev.Tool, ev.Outcome, dash(ev.Class), ev.DurationMS, short(detail, 70))
 	}
 	_ = tw.Flush()
@@ -189,4 +189,17 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// who names the caller: the verified agent (and principal) if there is one,
+// else the client's self-reported name.
+func who(agent, onBehalfOf, client string) string {
+	switch {
+	case agent != "" && onBehalfOf != "":
+		return agent + " for " + onBehalfOf
+	case agent != "":
+		return agent
+	default:
+		return dash(client)
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -22,6 +23,7 @@ var BundleRoots = []string{"writ", "system"}
 // so a broken policy is rejected here rather than in every gateway. The
 // revision is a hash of the contents.
 func BuildBundle(dir string) (tarball []byte, revision string, err error) {
+	dir = filepath.Clean(dir) // a "//" in the path would leak into data paths
 	loader := bundle.NewDirectoryLoader(dir).WithFilter(func(_ string, info fs.FileInfo, _ int) bool {
 		return !info.IsDir() && strings.HasSuffix(info.Name(), "_test.rego")
 	})

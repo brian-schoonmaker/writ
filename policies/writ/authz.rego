@@ -6,7 +6,11 @@
 #    "tool": {"name": "trigger_deploy", "class": "destructive"},
 #    "args": {"serviceId": "srv-…"},
 #    "resources": [{"type": "service", "id": "srv-…", "name": "api",
-#                   "environmentId": "evm-…", "resolved": true}]}
+#                   "environmentId": "evm-…", "resolved": true}],
+#    "agent": {"id": "deploy-bot", "on_behalf_of": "alice", "task": "…",
+#              "token_id": "tok_…", "scopes": ["render:write"]}}
+#
+# "agent" is absent for a call without a Writ token.
 #
 # Resources are looked up by the gateway (e.g. a Render service's
 # environment); this policy decides what those facts mean.
@@ -80,6 +84,42 @@ deny contains msg if {
 	some r in input.resources
 	not r.resolved
 	msg := sprintf("could not determine the environment of %s %s (%s); %s is not allowed on an unknown target", [r.type, r.id, object.get(r, "error", "lookup failed"), input.tool.name])
+}
+
+# Identity. Calls without a Writ token are allowed only if allow_anonymous is
+# true in data.json (set it to false in production).
+# True only for a verified agent. A missing or null "agent" is anonymous
+# (null is a defined value in Rego, so "not input.agent" wouldn't catch it).
+authenticated if is_object(input.agent)
+
+# Only an explicit true allows anonymous calls; a missing or malformed
+# setting denies them.
+anonymous_allowed if data.writ.allow_anonymous == true
+
+deny contains "this gateway requires a Writ agent token; anonymous calls are not allowed" if {
+	not authenticated
+	not anonymous_allowed
+}
+
+# A token's scopes say how far its agent may go on each upstream:
+# "<upstream>:read" < ":write" < ":destructive"; "<upstream>:*" or "*" for all.
+levels := {"read": 1, "write": 2, "destructive": 3}
+
+granted_level := max({levels[c] |
+	some s in input.agent.scopes
+	[u, c] := split(s, ":")
+	u == input.upstream
+	c in object.keys(levels)
+} | {3 |
+	some s in input.agent.scopes
+	s in {"*", sprintf("%s:*", [input.upstream])}
+} | {0})
+
+deny contains msg if {
+	authenticated
+	classified
+	levels[input.tool.class] > granted_level
+	msg := sprintf("agent %q's token doesn't allow %s tools on %q (it grants: %s)", [input.agent.id, input.tool.class, input.upstream, concat(" ", input.agent.scopes)])
 }
 
 deny contains msg if {

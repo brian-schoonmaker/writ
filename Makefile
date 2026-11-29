@@ -34,11 +34,17 @@ tidy: ## Tidy go.mod/go.sum
 
 start: ## Build and start the servers in Docker, then wait until they answer
 	$(COMPOSE) up -d --build
-	@for url in $(READY_URLS); do \
-		printf 'waiting for %s ' $$url; \
+	@# Progress dots only on a terminal; scripts and CI get one clean line per URL.
+	@tty=0; if [ -t 1 ]; then tty=1; fi; \
+	for url in $(READY_URLS); do \
+		if [ $$tty = 1 ]; then printf 'waiting for %s ' $$url; fi; \
 		for i in $$(seq 1 80); do \
-			if curl -s -o /dev/null $$url; then echo ok; continue 2; fi; \
-			printf .; sleep 0.25; \
+			if curl -s -o /dev/null $$url; then \
+				if [ $$tty = 1 ]; then printf '\rwaiting for %s ok\033[K\n' $$url; else echo "waiting for $$url ok"; fi; \
+				continue 2; \
+			fi; \
+			if [ $$tty = 1 ]; then printf .; fi; \
+			sleep 0.25; \
 		done; \
 		echo; echo "$$url did not become ready; see: make logs" >&2; exit 1; \
 	done
@@ -48,7 +54,7 @@ stop: ## Stop and remove the Docker servers
 
 restart: stop start ## Rebuild and restart the Docker servers
 
-reset-data: ## Stop the servers and delete their persistent data (audit logs)
+reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens)
 	$(COMPOSE) down --volumes
 
 audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9790 for the generic one)
@@ -90,12 +96,12 @@ render-real: build policy-build ## Run the gateway on :8792 in front of the real
 	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
 	@mkdir -p .writ
 	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -upstream-preset render -listen :8792 \
-		-audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -policy-config deploy/opa/local.yaml -v
+		-audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
 
 gateway: build policy-build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
 	@mkdir -p .writ
 	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp \
-		-audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -policy-config deploy/opa/local.yaml -v
+		-audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
 
 inspect: build ## Open MCP Inspector's web UI against the fake upstream (Node 22+)
 	$(INSPECTOR) ./bin/fakemcp

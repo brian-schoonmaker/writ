@@ -208,7 +208,7 @@ func TestOPAFromBundleService(t *testing.T) {
 	}
 
 	// Hot reload: switch render to read-only and wait for the next poll.
-	data := `{"default_mode":"readwrite","upstreams":{"render":{"mode":"readonly"}}}`
+	data := `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{"render":{"mode":"readonly"}}}`
 	if err := os.WriteFile(filepath.Join(dir, "writ", "data.json"), []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestLoadOPAConfigExpandsEnv(t *testing.T) {
 
 func TestOPAApprovalDecision(t *testing.T) {
 	dir := copyPolicies(t)
-	data := `{"default_mode":"readwrite","upstreams":{"render":{"mode":"readwrite",
+	data := `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{"render":{"mode":"readwrite",
 		"environments":{"evm-p":"production"},"protected_environments":["production"],
 		"protected_action":"approve","approval_timeout_seconds":45}}}`
 	if err := os.WriteFile(filepath.Join(dir, "writ", "data.json"), []byte(data), 0o600); err != nil {

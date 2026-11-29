@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -34,6 +36,7 @@ commands:
   serve    run the gateway in front of one upstream MCP server
   audit    inspect the audit log (writ audit tail)
   policy     test, build, serve, and evaluate policy bundles
+  token      issue, list, and revoke agent tokens
   approvals  list calls waiting for approval
   approve    approve a waiting call (writ approve <id>)
   deny       deny a waiting call (writ deny <id>)
@@ -55,6 +58,8 @@ func main() {
 		err = auditCmd(os.Args[2:])
 	case "policy":
 		err = policyCmd(os.Args[2:])
+	case "token":
+		err = tokenCmd(os.Args[2:])
 	case "approvals":
 		err = approvalsCmd(os.Args[2:])
 	case "approve":
@@ -86,6 +91,7 @@ func serve(args []string) error {
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
+	identityDir := fs.String("identity-dir", "", "issue and verify agent tokens; keeps signing.key and tokens.db here (empty: tokens are rejected)")
 	approvalTimeout := fs.Duration("approval-timeout", 2*time.Minute, "how long a call waits for approval when the policy doesn't say")
 	approvalMax := fs.Duration("approval-max-timeout", time.Hour, "longest any call may wait for approval")
 	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
@@ -130,13 +136,23 @@ func serve(args []string) error {
 		log.Warn("audit log disabled; pass -audit-db to record tool calls")
 	}
 
+	var issuer *identity.Issuer
+	if *identityDir != "" {
+		issuer, err = identity.Open(filepath.Join(*identityDir, "signing.key"), filepath.Join(*identityDir, "tokens.db"), "writ:"+up.Name())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = issuer.Close() }()
+		log.Info("agent tokens enabled", "audience", issuer.Audience())
+	}
+
 	// Approvals are resolved through the admin API; without it, calls that
 	// need approval are denied.
 	var approvals *approval.Store
 	if *adminListen != "" {
 		approvals = approval.NewStore()
 		gw.EnableApprovals(approvals, *approvalTimeout, *approvalMax)
-		if err := startAdmin(ctx, *adminListen, auditLog, approvals, log); err != nil {
+		if err := startAdmin(ctx, *adminListen, auditLog, approvals, issuer, log); err != nil {
 			return err
 		}
 	}
@@ -169,7 +185,7 @@ func serve(args []string) error {
 		log.Info("serving MCP over stdio")
 		return gw.Server().Run(ctx, &mcp.StdioTransport{})
 	}
-	return serveHTTP(ctx, *listen, gw, log)
+	return serveHTTP(ctx, *listen, gw, issuer, log)
 }
 
 type upstreamFlags struct {
@@ -229,13 +245,19 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 	return up, nil
 }
 
-func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, log *slog.Logger) error {
+func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, issuer *identity.Issuer, log *slog.Logger) error {
 	mux := http.NewServeMux()
 	// JSONResponse keeps responses readable with curl (no SSE framing).
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(
+	var mcpHandler http.Handler = mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return gw.Server() },
 		&mcp.StreamableHTTPOptions{JSONResponse: true},
-	))
+	)
+	if issuer != nil {
+		mcpHandler = issuer.Middleware(mcpHandler)
+	} else {
+		mcpHandler = rejectTokens(mcpHandler)
+	}
+	mux.Handle("/mcp", mcpHandler)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintln(w, "ok")
 	})
@@ -250,9 +272,25 @@ func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, log *slog.
 
 // startAdmin serves the admin API in the background. It binds synchronously
 // so a busy port fails startup instead of surfacing later.
-func startAdmin(ctx context.Context, addr string, l audit.Log, approvals *approval.Store, log *slog.Logger) error {
+// rejectTokens refuses credentials a gateway without an issuer can't check,
+// rather than silently treating the caller as anonymous.
+func rejectTokens(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			http.Error(w, "this gateway does not issue or accept agent tokens (start writ serve with -identity-dir)", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func startAdmin(ctx context.Context, addr string, l audit.Log, approvals *approval.Store, issuer *identity.Issuer, log *slog.Logger) error {
 	mux := http.NewServeMux()
 	approval.Register(mux, approvals)
+	if issuer != nil {
+		issuer.Register(mux)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintln(w, "ok")
 	})

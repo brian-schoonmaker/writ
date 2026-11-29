@@ -41,7 +41,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 4 ✅ | Tool classes + policy (embedded OPA, bundles) | offline | Unclassified tools denied; switching Render to read-only in `policies/` denies `trigger_deploy` within ~2s, no restart |
 | 5 ✅ | Resource-aware Rego policies (protected environments) | offline | Staging deploy allowed, production deploy denied with service + environment named; unknown targets denied; Rego tests |
 | 6 ✅ | Human approval (`writ approve`, admin web page) | offline | Production deploy waits → approve → proceeds; deny shows approver + comment; timeout denies; audit records approver |
-| 7 | Agent identity: short-lived Writ tokens | offline | Expired/revoked tokens rejected; audit shows agent + on-behalf-of |
+| 7 ✅ | Agent identity: short-lived Writ tokens (RFC 8693 delegation, scopes) | offline | Read-scoped token can't deploy; bad/foreign/revoked tokens → 401; session reuse → 403; audit shows `agent for person`; anonymous access is a policy switch |
 | 8 | Second real upstream (filesystem or GitHub MCP) | offline / free account | Same policy and audit, config-only change |
 | 9 | K8s controller: `MCPUpstream`, `WritPolicy` CRDs | offline (kind) | `kubectl apply` a policy → next call obeys it; status conditions |
 | 10 | K8s: `AccessRequest` approvals + ServiceAccount token exchange (RFC 8693) | offline (kind) | Secretless pod gets a token; `kubectl` approval unblocks a call |
@@ -75,3 +75,4 @@ Each slice has:
 | 4 | [04-policy.md](slices/04-policy.md) | [slice-04.sh](../scripts/validate/slice-04.sh) |
 | 5 | [05-resource-policy.md](slices/05-resource-policy.md) | [slice-05.sh](../scripts/validate/slice-05.sh) |
 | 6 | [06-approval.md](slices/06-approval.md) | [slice-06.sh](../scripts/validate/slice-06.sh) |
+| 7 | [07-agent-identity.md](slices/07-agent-identity.md) | [slice-07.sh](../scripts/validate/slice-07.sh) |

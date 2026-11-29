@@ -45,6 +45,9 @@ type Request struct {
 	Reasons   []string        `json:"reasons"`
 	Client    string          `json:"client"`
 	Session   string          `json:"session"`
+	// Agent and OnBehalfOf come from the caller's verified token, if any.
+	Agent      string `json:"agent,omitempty"`
+	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	// Set when resolved.
 	Approver string    `json:"approver,omitempty"`
 	Comment  string    `json:"comment,omitempty"`

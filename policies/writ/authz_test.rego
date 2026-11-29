@@ -177,3 +177,76 @@ test_default_approval_timeout if {
 		with data.writ.upstreams as envs
 	d.approval_timeout_seconds == 120
 }
+
+as_agent(base, scopes) := object.union(base, {"agent": {
+	"id": "deploy-bot", "on_behalf_of": "alice", "task": "t", "token_id": "tok_1", "scopes": scopes,
+}})
+
+test_anonymous_allowed_when_configured if {
+	authz.decision.allow with input as call("render", "list_services", "read")
+		with data.writ.allow_anonymous as true
+}
+
+test_anonymous_denied_when_not_allowed if {
+	d := authz.decision with input as call("render", "list_services", "read")
+		with data.writ.allow_anonymous as false
+	not d.allow
+	d.reasons == ["this gateway requires a Writ agent token; anonymous calls are not allowed"]
+}
+
+test_agent_allowed_without_anonymous if {
+	authz.decision.allow with input as as_agent(call("render", "list_services", "read"), ["render:read"])
+		with data.writ.allow_anonymous as false
+}
+
+test_read_scope_denies_destructive if {
+	d := authz.decision with input as as_agent(call("render", "trigger_deploy", "destructive"), ["render:read"])
+	not d.allow
+	d.reasons == [`agent "deploy-bot"'s token doesn't allow destructive tools on "render" (it grants: render:read)`]
+}
+
+test_write_scope_implies_read if {
+	authz.decision.allow with input as as_agent(call("render", "list_services", "read"), ["render:write"])
+}
+
+test_write_scope_denies_destructive if {
+	not authz.decision.allow with input as as_agent(call("render", "trigger_deploy", "destructive"), ["render:write"])
+}
+
+test_destructive_scope_allows_deploy if {
+	authz.decision.allow with input as as_agent(call("render", "trigger_deploy", "destructive"), ["render:destructive"])
+}
+
+test_scopes_are_per_upstream if {
+	not authz.decision.allow with input as as_agent(call("fake", "create_item", "write"), ["render:destructive"])
+}
+
+test_wildcard_scopes if {
+	authz.decision.allow with input as as_agent(call("render", "trigger_deploy", "destructive"), ["render:*"])
+	authz.decision.allow with input as as_agent(call("fake", "delete_item", "destructive"), ["*"])
+}
+
+test_scope_doesnt_bypass_protected_environments if {
+	d := authz.decision with input as as_agent(on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")]), ["*"])
+		with data.writ.upstreams as render_envs
+	not d.allow
+}
+
+test_null_agent_is_anonymous if {
+	inp := object.union(call("render", "list_services", "read"), {"agent": null})
+	d := authz.decision with input as inp with data.writ.allow_anonymous as false
+	not d.allow
+	d.reasons == ["this gateway requires a Writ agent token; anonymous calls are not allowed"]
+}
+
+test_null_agent_allowed_when_anonymous_allowed if {
+	inp := object.union(call("render", "trigger_deploy", "destructive"), {"agent": null})
+	authz.decision.allow with input as inp with data.writ.allow_anonymous as true
+}
+
+test_malformed_allow_anonymous_means_deny if {
+	not authz.decision.allow with input as call("render", "list_services", "read")
+		with data.writ.allow_anonymous as "yes"
+	not authz.decision.allow with input as call("render", "list_services", "read")
+		with data.writ.allow_anonymous as null
+}

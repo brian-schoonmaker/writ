@@ -22,6 +22,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
@@ -220,6 +221,11 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 			audit.SetResources(ctx, b)
 		}
 	}
+	if req.Extra != nil {
+		if id, ok := identity.FromTokenInfo(req.Extra.TokenInfo); ok {
+			in.Agent = &policy.Agent{ID: id.Agent, OnBehalfOf: id.OnBehalfOf, Task: id.Task, TokenID: id.TokenID, Scopes: id.Scopes}
+		}
+	}
 	if ss := req.Session; ss != nil {
 		in.Session = ss.ID()
 		if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
@@ -264,7 +270,7 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	req := g.approvals.Create(approval.Request{
 		Upstream: in.Upstream, Tool: name, Class: string(in.Tool.Class),
 		Args: audit.Redact(raw), Resources: resources, Reasons: d.Reasons,
-		Client: in.Client, Session: in.Session,
+		Client: in.Client, Session: in.Session, Agent: agentID(in.Agent), OnBehalfOf: onBehalfOf(in.Agent),
 	}, timeout)
 	audit.SetApproval(ctx, req.ID, "")
 	g.log.Info("awaiting approval", "tool", name, "approval", req.ID, "timeout", timeout, "reasons", strings.Join(d.Reasons, "; "))
@@ -289,6 +295,20 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	default:
 		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s ended: %s", req.ID, final.Status)}, "")
 	}
+}
+
+func agentID(a *policy.Agent) string {
+	if a == nil {
+		return ""
+	}
+	return a.ID
+}
+
+func onBehalfOf(a *policy.Agent) string {
+	if a == nil {
+		return ""
+	}
+	return a.OnBehalfOf
 }
 
 // internalCall calls an upstream tool for the gateway itself, e.g. to look up

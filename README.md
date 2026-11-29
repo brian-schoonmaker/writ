@@ -68,6 +68,12 @@ an upstream in read-only mode or change which environments are protected
 production); gateways pick it up within seconds. Test and
 inspect policy with `writ policy test` and `writ policy eval`.
 
+Agents identify themselves with short-lived tokens issued by the gateway:
+`writ token issue -agent deploy-bot -for alice -scope render:read` (then
+`Authorization: Bearer <token>`). Policy enforces the token's scopes; the
+audit log records `deploy-bot for alice`. Set `allow_anonymous` to `false` in
+`policies/writ/data.json` to require a token.
+
 Policy can also require a human: set `protected_action` to `"approve"` and
 production deploys wait until someone runs `writ approve <id>` (or clicks
 Approve at http://localhost:9791/). `writ approvals` lists what's waiting;
@@ -102,6 +108,7 @@ internal/upstream     generic adapters (HTTP, stdio) and credential injection
 internal/policy       tool classes, embedded OPA engine, bundles
 policies/             Rego policies, their tests, and settings (data.json)
 deploy/opa/           OPA configs: docker, local file, production example
+internal/identity     agent tokens: issue, verify, revoke, JWKS
 internal/approval     approval requests, admin API, and web page
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)

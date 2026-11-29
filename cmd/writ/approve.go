@@ -52,14 +52,14 @@ func approvalsCmd(args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tSTATUS\tTOOL\tUPSTREAM\tCLIENT\tEXPIRES IN\tAPPROVER\tREASON")
+	fmt.Fprintln(tw, "ID\tSTATUS\tTOOL\tUPSTREAM\tWHO\tEXPIRES IN\tAPPROVER\tREASON")
 	for _, a := range body.Approvals {
 		left := "-"
 		if a.Status == approval.Pending {
 			left = time.Until(a.Expires).Round(time.Second).String()
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, a.Tool, a.Upstream,
-			dash(a.Client), left, dash(a.Approver), short(strings.Join(a.Reasons, "; "), 80))
+			who(a.Agent, a.OnBehalfOf, a.Client), left, dash(a.Approver), short(strings.Join(a.Reasons, "; "), 80))
 	}
 	return tw.Flush()
 }
@@ -97,13 +97,19 @@ func resolveCmd(action string, args []string) error {
 }
 
 func adminDo(method, u string, body []byte, out any) error {
+	return adminCall(method, u, body, approval.CSRFHeader, out)
+}
+
+// adminCall sends a request to a gateway's admin API. Requests with a body
+// carry the JSON content type and the given CSRF header.
+func adminCall(method, u string, body []byte, csrfHeader string, out any) error {
 	req, err := http.NewRequest(method, u, bytes.NewReader(body)) //nolint:gosec // operator-supplied admin URL
 	if err != nil {
 		return err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(approval.CSRFHeader, "1")
+		req.Header.Set(csrfHeader, "1")
 	}
 	resp, err := http.DefaultClient.Do(req) //nolint:gosec // operator-supplied admin URL
 	if err != nil {

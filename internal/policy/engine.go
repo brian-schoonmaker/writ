@@ -24,8 +24,19 @@ type Input struct {
 	Tool      ToolInput      `json:"tool"`
 	Args      map[string]any `json:"args"`
 	Resources []Resource     `json:"resources"`
-	Client    string         `json:"client"`
-	Session   string         `json:"session"`
+	// Agent is the verified caller, or nil (omitted) for an anonymous call.
+	Agent   *Agent `json:"agent,omitempty"`
+	Client  string `json:"client"`
+	Session string `json:"session"`
+}
+
+// Agent is the identity from a verified Writ token.
+type Agent struct {
+	ID         string   `json:"id"`
+	OnBehalfOf string   `json:"on_behalf_of,omitempty"`
+	Task       string   `json:"task,omitempty"`
+	TokenID    string   `json:"token_id"`
+	Scopes     []string `json:"scopes"`
 }
 
 // ToolInput describes the called tool.

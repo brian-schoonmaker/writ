@@ -40,6 +40,7 @@ services:
       - -audit-db=/data/audit.db
       - -admin-listen=:9790
       - -policy-config=/etc/writ/opa.yaml
+      - -identity-dir=/data
       - -v
     ports:
       - "8790:8790"
@@ -80,6 +81,7 @@ services:
       - -audit-db=/data/audit.db
       - -admin-listen=:9791
       - -policy-config=/etc/writ/opa.yaml
+      - -identity-dir=/data
       - -v
     environment:
       RENDER_API_KEY: *sim-key
@@ -95,7 +97,8 @@ services:
       - policy
     restart: unless-stopped
 
-# Audit logs survive `make stop`/`make start`. `make reset-data` deletes them.
+# Audit logs, token signing keys, and issued tokens survive `make stop`/
+# `make start`. `make reset-data` deletes them.
 volumes:
   audit-generic:
   audit-render:

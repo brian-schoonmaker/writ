@@ -111,7 +111,7 @@ func TestPolicyDeniesUnclassifiedTools(t *testing.T) {
 func TestPolicyReadOnlyMode(t *testing.T) {
 	db := openAudit(t)
 	cs := policyGateway(t, inMemory{fakeupstream.NewServer(fakeupstream.NewStore())},
-		repoPolicy(t, `{"default_mode":"readwrite","upstreams":{"mem":{"mode":"readonly"}}}`), db)
+		repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{"mem":{"mode":"readonly"}}}`), db)
 
 	if res := call(t, cs, "list_items", nil); res.IsError {
 		t.Fatalf("reads allowed in read-only mode: %s", text(res))

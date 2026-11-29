@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/brian-schoonmaker/writ/internal/identity"
 )
 
 // Middleware records every tools/call handled by an MCP server, including
@@ -28,6 +30,11 @@ func Middleware(l Log, upstream string, log *slog.Logger) mcp.Middleware {
 				Tool:     call.Params.Name,
 				Args:     Redact(call.Params.Arguments),
 				Outcome:  Started,
+			}
+			if call.Extra != nil {
+				if id, ok := identity.FromTokenInfo(call.Extra.TokenInfo); ok {
+					ev.Agent, ev.OnBehalfOf, ev.TokenID = id.Agent, id.OnBehalfOf, id.TokenID
+				}
 			}
 			if ss := call.Session; ss != nil {
 				ev.Session = ss.ID()
