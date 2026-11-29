@@ -48,6 +48,9 @@ make fake-http                                            # terminal 1
 ./bin/mcpprobe -url http://localhost:8090/mcp call list_items   # terminal 2
 ```
 
+With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
+`initialize` POST and a session header, so a bare `curl` GET is rejected.
+
 ## Layout
 
 ```

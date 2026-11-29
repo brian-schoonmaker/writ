@@ -48,7 +48,12 @@ func run(ctx context.Context, httpAddr string, store *fakeupstream.Store, log *s
 
 	srv := fakeupstream.NewServer(store)
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	// JSONResponse returns plain application/json instead of an SSE stream, so
+	// responses are readable with curl.
+	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{JSONResponse: true},
+	))
 
 	hs := &http.Server{Addr: httpAddr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
