@@ -53,6 +53,9 @@ type Event struct {
 	// bundle that made it, matching OPA's decision logs.
 	DecisionID     string `json:"decisionId,omitempty"`
 	PolicyRevision string `json:"policyRevision,omitempty"`
+	// ApprovalID and Approver are set when policy required human approval.
+	ApprovalID string `json:"approvalId,omitempty"`
+	Approver   string `json:"approver,omitempty"`
 }
 
 // Query selects events.
@@ -112,6 +115,14 @@ func SetClass(ctx context.Context, class string) {
 func SetResources(ctx context.Context, resources json.RawMessage) {
 	if ev := FromContext(ctx); ev != nil {
 		ev.Resources = resources
+	}
+}
+
+// SetApproval records the approval request (and, once known, who resolved
+// it) for the call in ctx.
+func SetApproval(ctx context.Context, id, approver string) {
+	if ev := FromContext(ctx); ev != nil {
+		ev.ApprovalID, ev.Approver = id, approver
 	}
 }
 

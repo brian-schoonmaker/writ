@@ -129,3 +129,51 @@ test_no_protected_environments_configured if {
 	authz.decision.allow with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
 		with data.writ.upstreams as {"render": {"mode": "readwrite"}}
 }
+
+render_approve := {"render": {
+	"mode": "readwrite",
+	"environments": {"evm-stg": "staging", "evm-prd": "production"},
+	"protected_environments": ["production"],
+	"protected_action": "approve",
+	"approval_timeout_seconds": 30,
+}}
+
+test_protected_action_approve_requires_approval if {
+	d := authz.decision with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as render_approve
+	not d.allow
+	d.require_approval
+	d.approval_timeout_seconds == 30
+	d.reasons == [`service srv-prd (srv-prd) is in protected environment "production"; trigger_deploy is destructive`]
+}
+
+test_approve_mode_still_allows_staging if {
+	d := authz.decision with input as on("trigger_deploy", "destructive", [service("srv-stg", "evm-stg")])
+		with data.writ.upstreams as render_approve
+	d.allow
+	not d.require_approval
+}
+
+test_deny_beats_approval if {
+	# read-only mode denies outright; nobody is asked to approve
+	ro := json.patch(render_approve, [{"op": "replace", "path": "/render/mode", "value": "readonly"}])
+	d := authz.decision with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as ro
+	not d.allow
+	not d.require_approval
+	d.reasons == [`upstream "render" is read-only; trigger_deploy is a destructive tool`]
+}
+
+test_default_protected_action_is_deny if {
+	d := authz.decision with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as render_envs
+	not d.allow
+	not d.require_approval
+}
+
+test_default_approval_timeout if {
+	envs := json.patch(render_approve, [{"op": "remove", "path": "/render/approval_timeout_seconds"}])
+	d := authz.decision with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as envs
+	d.approval_timeout_seconds == 120
+}

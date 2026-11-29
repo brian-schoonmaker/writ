@@ -11,7 +11,9 @@
 # Resources are looked up by the gateway (e.g. a Render service's
 # environment); this policy decides what those facts mean.
 #
-# and expects {"allow": bool, "reasons": [string]}. Anything else is a denial.
+# and expects {"allow": bool, "require_approval": bool, "reasons": [string],
+# "approval_timeout_seconds": number}. Anything else is a denial. When
+# require_approval is true, the call waits for a human to approve or deny it.
 #
 # Settings live in data.json next to this file (data.writ.*).
 package writ.authz
@@ -48,14 +50,28 @@ deny contains msg if {
 	msg := sprintf("upstream %q is read-only; %s is a %s tool", [input.upstream, input.tool.name, input.tool.class])
 }
 
+# What happens to destructive calls in a protected environment: "deny"
+# (default) or "approve" (a human must approve each one).
+protected_action := object.get(upstream, "protected_action", "deny")
+
 # Protected environments: like Render's own protected environments, which
 # stop destructive changes by developers, applied to agents.
-deny contains msg if {
+protected_hits contains msg if {
 	input.tool.class == "destructive"
 	some r in input.resources
 	r.resolved
 	environment(r) in protected
 	msg := sprintf("%s %s (%s) is in protected environment %q; %s is destructive", [r.type, r.id, r.name, environment(r), input.tool.name])
+}
+
+deny contains msg if {
+	protected_action != "approve"
+	some msg in protected_hits
+}
+
+approve contains msg if {
+	protected_action == "approve"
+	some msg in protected_hits
 }
 
 # Fail closed: if the gateway couldn't look a target up, don't change it.
@@ -71,7 +87,18 @@ deny contains msg if {
 	msg := sprintf("upstream %q has unknown mode %q", [input.upstream, mode])
 }
 
-decision := {
-	"allow": count(deny) == 0,
-	"reasons": sort(deny),
-}
+# How long a call may wait for approval before it is denied.
+approval_timeout_seconds := object.get(upstream, "approval_timeout_seconds", 120)
+
+# A denial wins over a pending approval: approvers are only asked about calls
+# that are otherwise allowed.
+decision := {"allow": false, "require_approval": false, "reasons": sort(deny)} if {
+	count(deny) > 0
+} else := {
+	"allow": false,
+	"require_approval": true,
+	"reasons": sort(approve),
+	"approval_timeout_seconds": approval_timeout_seconds,
+} if {
+	count(approve) > 0
+} else := {"allow": true, "require_approval": false, "reasons": []}

@@ -165,5 +165,9 @@ func policyEval(args []string) error {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	return enc.Encode(map[string]any{"allow": d.Allow, "reasons": d.Reasons, "revision": d.Revision})
+	out := map[string]any{"allow": d.Allow, "require_approval": d.RequireApproval, "reasons": d.Reasons, "revision": d.Revision}
+	if d.RequireApproval {
+		out["approval_timeout"] = d.ApprovalTimeout.String()
+	}
+	return enc.Encode(out)
 }

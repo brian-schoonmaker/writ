@@ -3,6 +3,7 @@ package policy
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -35,8 +36,12 @@ type ToolInput struct {
 
 // Decision is a policy's answer.
 type Decision struct {
-	Allow   bool     `json:"allow"`
-	Reasons []string `json:"reasons"`
+	Allow bool `json:"allow"`
+	// RequireApproval means the call may proceed only if a human approves it
+	// within ApprovalTimeout. Allow is false in that case.
+	RequireApproval bool          `json:"requireApproval"`
+	ApprovalTimeout time.Duration `json:"approvalTimeout"`
+	Reasons         []string      `json:"reasons"`
 	// ID matches the decision in OPA's decision logs.
 	ID string `json:"id"`
 	// Revision identifies the policy bundle that decided.
@@ -133,6 +138,17 @@ func (o *OPA) Decide(ctx context.Context, in Input) (Decision, error) {
 		return d, ErrNoDecision
 	}
 	d.Allow = allow
+	d.RequireApproval, _ = m["require_approval"].(bool)
+	if d.Allow && d.RequireApproval {
+		return d, fmt.Errorf("%w: allow and require_approval are both true", ErrNoDecision)
+	}
+	if secs, ok := m["approval_timeout_seconds"].(json.Number); ok {
+		if f, err := secs.Float64(); err == nil && f > 0 {
+			d.ApprovalTimeout = time.Duration(f * float64(time.Second))
+		}
+	} else if f, ok := m["approval_timeout_seconds"].(float64); ok && f > 0 {
+		d.ApprovalTimeout = time.Duration(f * float64(time.Second))
+	}
 	reasons, _ := m["reasons"].([]any)
 	for _, r := range reasons {
 		if s, ok := r.(string); ok {

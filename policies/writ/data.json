@@ -12,7 +12,9 @@
       },
       "protected_environments": [
         "production"
-      ]
+      ],
+      "protected_action": "deny",
+      "approval_timeout_seconds": 120
     }
   }
 }

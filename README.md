@@ -68,6 +68,11 @@ an upstream in read-only mode or change which environments are protected
 production); gateways pick it up within seconds. Test and
 inspect policy with `writ policy test` and `writ policy eval`.
 
+Policy can also require a human: set `protected_action` to `"approve"` and
+production deploys wait until someone runs `writ approve <id>` (or clicks
+Approve at http://localhost:9791/). `writ approvals` lists what's waiting;
+unanswered requests time out as denials.
+
 Every tool call through a gateway is recorded. Follow it with `make audit`, or
 `curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
 `make stop`; `make reset-data` deletes them.
@@ -97,6 +102,7 @@ internal/upstream     generic adapters (HTTP, stdio) and credential injection
 internal/policy       tool classes, embedded OPA engine, bundles
 policies/             Rego policies, their tests, and settings (data.json)
 deploy/opa/           OPA configs: docker, local file, production example
+internal/approval     approval requests, admin API, and web page
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)

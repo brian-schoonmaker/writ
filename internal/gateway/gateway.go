@@ -20,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -36,6 +37,11 @@ type Gateway struct {
 	profile  policy.Profile
 	resolver policy.Resolver // nil: calls carry no resources
 	engine   policy.Engine   // nil: no policy, every call is forwarded
+	// approvals holds calls awaiting a human; nil means approvals are
+	// unavailable and calls that need one are denied.
+	approvals       *approval.Store
+	approvalDefault time.Duration // when the policy names no timeout
+	approvalMax     time.Duration // cap on any timeout
 
 	mu      sync.Mutex
 	session *mcp.ClientSession      // nil until connected, and after a failure
@@ -60,6 +66,12 @@ func (g *Gateway) SetProfile(p policy.Profile) { g.profile = p }
 // SetResolver sets how the resources a call acts on are found and described
 // for policy. Call it before serving.
 func (g *Gateway) SetResolver(r policy.Resolver) { g.resolver = r }
+
+// EnableApprovals lets policy require human approval. Calls wait in s until
+// resolved or until their timeout: the policy's, else def, never above max.
+func (g *Gateway) EnableApprovals(s *approval.Store, def, maxTimeout time.Duration) {
+	g.approvals, g.approvalDefault, g.approvalMax = s, def, maxTimeout
+}
 
 // EnablePolicy makes e decide every call before it is forwarded. Call it
 // before serving.
@@ -221,6 +233,9 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 		g.log.Error("policy evaluation failed; denying", "tool", name, "error", err)
 		return g.deny(ctx, name, nil, "the policy could not be evaluated")
 	}
+	if d.RequireApproval {
+		return g.awaitApproval(ctx, in, d)
+	}
 	if !d.Allow {
 		reasons := d.Reasons
 		if len(reasons) == 0 {
@@ -229,6 +244,51 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 		return g.deny(ctx, name, reasons, "")
 	}
 	return nil
+}
+
+// awaitApproval parks the call until a human approves or denies it, or it
+// times out. It returns nil to proceed, or the denial to send the agent.
+func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.Decision) *mcp.CallToolResult {
+	name := in.Tool.Name
+	if g.approvals == nil {
+		return g.deny(ctx, name, nil, "approval required ("+strings.Join(d.Reasons, "; ")+"), but this gateway has no approval channel")
+	}
+	timeout := d.ApprovalTimeout
+	if timeout <= 0 {
+		timeout = g.approvalDefault
+	}
+	timeout = min(timeout, g.approvalMax)
+
+	raw, _ := json.Marshal(in.Args)
+	resources, _ := json.Marshal(in.Resources)
+	req := g.approvals.Create(approval.Request{
+		Upstream: in.Upstream, Tool: name, Class: string(in.Tool.Class),
+		Args: audit.Redact(raw), Resources: resources, Reasons: d.Reasons,
+		Client: in.Client, Session: in.Session,
+	}, timeout)
+	audit.SetApproval(ctx, req.ID, "")
+	g.log.Info("awaiting approval", "tool", name, "approval", req.ID, "timeout", timeout, "reasons", strings.Join(d.Reasons, "; "))
+
+	final, err := g.approvals.Wait(ctx, req.ID)
+	if err != nil {
+		return g.deny(ctx, name, nil, "approval "+req.ID+" could not be tracked: "+err.Error())
+	}
+	audit.SetApproval(ctx, req.ID, final.Approver)
+	switch final.Status {
+	case approval.Approved:
+		g.log.Info("approved", "tool", name, "approval", req.ID, "approver", final.Approver)
+		return nil
+	case approval.Denied:
+		msg := fmt.Sprintf("approval %s denied by %s", req.ID, final.Approver)
+		if final.Comment != "" {
+			msg += ": " + final.Comment
+		}
+		return g.deny(ctx, name, []string{msg}, "")
+	case approval.Expired:
+		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s timed out after %s with no decision", req.ID, timeout)}, "")
+	default:
+		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s ended: %s", req.ID, final.Status)}, "")
+	}
 }
 
 // internalCall calls an upstream tool for the gateway itself, e.g. to look up

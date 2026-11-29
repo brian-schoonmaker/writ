@@ -269,3 +269,30 @@ func TestLoadOPAConfigExpandsEnv(t *testing.T) {
 		t.Fatalf("want an error naming the unset variable, got %v", err)
 	}
 }
+
+func TestOPAApprovalDecision(t *testing.T) {
+	dir := copyPolicies(t)
+	data := `{"default_mode":"readwrite","upstreams":{"render":{"mode":"readwrite",
+		"environments":{"evm-p":"production"},"protected_environments":["production"],
+		"protected_action":"approve","approval_timeout_seconds":45}}}`
+	if err := os.WriteFile(filepath.Join(dir, "writ", "data.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tarball, _, err := policy.BuildBundle(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	_ = os.WriteFile(path, tarball, 0o600)
+	e := newEngine(t, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"))
+
+	in := in("render", "trigger_deploy", policy.Destructive)
+	in.Resources = []policy.Resource{{Type: "service", ID: "srv-1", Name: "api", EnvironmentID: "evm-p", Resolved: true}}
+	d, err := e.Decide(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Allow || !d.RequireApproval || d.ApprovalTimeout != 45*time.Second || len(d.Reasons) != 1 {
+		t.Fatalf("decision: %+v", d)
+	}
+}

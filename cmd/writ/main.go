@@ -20,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/policy"
@@ -32,7 +33,10 @@ const usage = `usage: writ <command> [flags]
 commands:
   serve    run the gateway in front of one upstream MCP server
   audit    inspect the audit log (writ audit tail)
-  policy   test, build, serve, and evaluate policy bundles
+  policy     test, build, serve, and evaluate policy bundles
+  approvals  list calls waiting for approval
+  approve    approve a waiting call (writ approve <id>)
+  deny       deny a waiting call (writ deny <id>)
   version  print the version
 
 Run "writ <command> -h" for a command's flags.
@@ -51,6 +55,12 @@ func main() {
 		err = auditCmd(os.Args[2:])
 	case "policy":
 		err = policyCmd(os.Args[2:])
+	case "approvals":
+		err = approvalsCmd(os.Args[2:])
+	case "approve":
+		err = resolveCmd("approve", os.Args[2:])
+	case "deny":
+		err = resolveCmd("deny", os.Args[2:])
 	case "version":
 		fmt.Println("writ", gateway.Version)
 	case "-h", "--help", "help":
@@ -76,6 +86,8 @@ func serve(args []string) error {
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
+	approvalTimeout := fs.Duration("approval-timeout", 2*time.Minute, "how long a call waits for approval when the policy doesn't say")
+	approvalMax := fs.Duration("approval-max-timeout", time.Hour, "longest any call may wait for approval")
 	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
 	verbose := fs.Bool("v", false, "log every forwarded call")
 	_ = fs.Parse(args)
@@ -118,8 +130,13 @@ func serve(args []string) error {
 		log.Warn("audit log disabled; pass -audit-db to record tool calls")
 	}
 
+	// Approvals are resolved through the admin API; without it, calls that
+	// need approval are denied.
+	var approvals *approval.Store
 	if *adminListen != "" {
-		if err := startAdmin(ctx, *adminListen, auditLog, log); err != nil {
+		approvals = approval.NewStore()
+		gw.EnableApprovals(approvals, *approvalTimeout, *approvalMax)
+		if err := startAdmin(ctx, *adminListen, auditLog, approvals, log); err != nil {
 			return err
 		}
 	}
@@ -233,8 +250,9 @@ func serveHTTP(ctx context.Context, addr string, gw *gateway.Gateway, log *slog.
 
 // startAdmin serves the admin API in the background. It binds synchronously
 // so a busy port fails startup instead of surfacing later.
-func startAdmin(ctx context.Context, addr string, l audit.Log, log *slog.Logger) error {
+func startAdmin(ctx context.Context, addr string, l audit.Log, approvals *approval.Store, log *slog.Logger) error {
 	mux := http.NewServeMux()
+	approval.Register(mux, approvals)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintln(w, "ok")
 	})

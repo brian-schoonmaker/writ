@@ -40,7 +40,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 3 ✅ | Audit log (`writ audit tail`) | offline | Every call recorded (incl. unknown tools) with client, session, redacted args, outcome; fail-closed; readable via curl and `writ audit tail` |
 | 4 ✅ | Tool classes + policy (embedded OPA, bundles) | offline | Unclassified tools denied; switching Render to read-only in `policies/` denies `trigger_deploy` within ~2s, no restart |
 | 5 ✅ | Resource-aware Rego policies (protected environments) | offline | Staging deploy allowed, production deploy denied with service + environment named; unknown targets denied; Rego tests |
-| 6 | Human approval (`writ approve`, minimal web UI) | offline | Prod deploy blocks → approve → proceeds; audit records approver |
+| 6 ✅ | Human approval (`writ approve`, admin web page) | offline | Production deploy waits → approve → proceeds; deny shows approver + comment; timeout denies; audit records approver |
 | 7 | Agent identity: short-lived Writ tokens | offline | Expired/revoked tokens rejected; audit shows agent + on-behalf-of |
 | 8 | Second real upstream (filesystem or GitHub MCP) | offline / free account | Same policy and audit, config-only change |
 | 9 | K8s controller: `MCPUpstream`, `WritPolicy` CRDs | offline (kind) | `kubectl apply` a policy → next call obeys it; status conditions |
@@ -74,3 +74,4 @@ Each slice has:
 | 3 | [03-audit-log.md](slices/03-audit-log.md) | [slice-03.sh](../scripts/validate/slice-03.sh) |
 | 4 | [04-policy.md](slices/04-policy.md) | [slice-04.sh](../scripts/validate/slice-04.sh) |
 | 5 | [05-resource-policy.md](slices/05-resource-policy.md) | [slice-05.sh](../scripts/validate/slice-05.sh) |
+| 6 | [06-approval.md](slices/06-approval.md) | [slice-06.sh](../scripts/validate/slice-06.sh) |

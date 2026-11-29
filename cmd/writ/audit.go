@@ -167,6 +167,9 @@ func (p *printer) print(events []audit.Event) {
 		if ev.Error != "" {
 			detail = ev.Error
 		}
+		if ev.ApprovalID != "" && ev.Approver != "" && ev.Outcome != audit.Denied {
+			detail = "approved by " + ev.Approver + " (" + ev.ApprovalID + "): " + detail
+		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			ev.ID, ev.Time.Local().Format("15:04:05.000"), ev.Upstream, dash(ev.Client),
 			dash(short(ev.Session, 8)), ev.Tool, ev.Outcome, dash(ev.Class), ev.DurationMS, short(detail, 70))

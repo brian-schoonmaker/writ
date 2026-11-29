@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writ approvals</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#6e6e73; --line:#e5e5ea; --card:#f9f9fb; --ok:#1a7f37; --no:#cf222e; --warn:#9a6700; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#f2f2f7; --muted:#a1a1a6; --line:#2c2c2e; --card:#1c1c1e; --ok:#3fb950; --no:#f85149; --warn:#d29922; } }
+  body { background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; margin:0 auto; max-width:820px; padding:24px 16px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; color:var(--muted); font-weight:600; margin:28px 0 8px; }
+  .sub { color:var(--muted); margin:0 0 16px; }
+  label { color:var(--muted); font-size:13px; } input { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
+  .card { border:1px solid var(--line); border-radius:10px; background:var(--card); padding:14px; margin:10px 0; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .tool { font-weight:600; font-family:ui-monospace, monospace; } .id { color:var(--muted); font-family:ui-monospace, monospace; font-size:13px; }
+  .reason { color:var(--warn); margin:6px 0; } pre { margin:6px 0; white-space:pre-wrap; word-break:break-all; font-size:13px; color:var(--muted); }
+  button { font:inherit; border:0; border-radius:6px; padding:6px 14px; color:#fff; cursor:pointer; } .approve { background:var(--ok); } .deny { background:var(--no); }
+  .status-approved { color:var(--ok); } .status-denied, .status-expired, .status-canceled { color:var(--no); }
+  .empty { color:var(--muted); } .err { color:var(--no); }
+</style>
+</head>
+<body>
+<h1>Writ approvals</h1>
+<p class="sub">Tool calls waiting for a human. This page is served on the gateway's admin listener (localhost only).</p>
+<div class="row"><label for="who">Approving as</label><input id="who" placeholder="your name" autocomplete="name"></div>
+<p id="err" class="err"></p>
+<h2>Pending</h2><div id="pending"><p class="empty">Loading…</p></div>
+<h2>Recent decisions</h2><div id="recent"></div>
+<script>
+const who = document.getElementById("who");
+try { who.value = localStorage.getItem("writ-approver") || ""; } catch (e) {}
+who.addEventListener("change", () => { try { localStorage.setItem("writ-approver", who.value); } catch (e) {} });
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+function card(a, pending) {
+  const c = el("div", "card");
+  const head = el("div", "row");
+  head.append(el("span", "tool", a.tool), el("span", "id", a.id + " · " + a.upstream + " · " + (a.client || "unknown client")));
+  c.append(head);
+  (a.reasons || []).forEach(r => c.append(el("div", "reason", r)));
+  c.append(el("pre", "", JSON.stringify(a.args)));
+  if (pending) {
+    const left = Math.max(0, Math.round((new Date(a.expires) - Date.now()) / 1000));
+    const row = el("div", "row");
+    const ok = el("button", "approve", "Approve"), no = el("button", "deny", "Deny");
+    ok.onclick = () => resolve(a.id, "approve"); no.onclick = () => resolve(a.id, "deny");
+    row.append(ok, no, el("span", "id", "expires in " + left + "s"));
+    c.append(row);
+  } else {
+    const by = a.approver ? " by " + a.approver : "";
+    c.append(el("div", "status-" + a.status, a.status + by + (a.comment ? ": " + a.comment : "")));
+  }
+  return c;
+}
+
+async function resolve(id, action) {
+  const err = document.getElementById("err");
+  if (!who.value.trim()) { err.textContent = "Enter your name first."; who.focus(); return; }
+  const res = await fetch("/approvals/" + id + "/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Writ-Approval": "1" },
+    body: JSON.stringify({ approver: who.value.trim() }),
+  });
+  err.textContent = res.ok ? "" : (await res.json()).error;
+  refresh();
+}
+
+async function refresh() {
+  try {
+    const all = (await (await fetch("/approvals")).json()).approvals;
+    const pending = all.filter(a => a.status === "pending");
+    const recent = all.filter(a => a.status !== "pending").reverse().slice(0, 10);
+    const p = document.getElementById("pending"), r = document.getElementById("recent");
+    p.replaceChildren(...(pending.length ? pending.map(a => card(a, true)) : [el("p", "empty", "Nothing waiting.")]));
+    r.replaceChildren(...(recent.length ? recent.map(a => card(a, false)) : [el("p", "empty", "None yet.")]));
+  } catch (e) { document.getElementById("err").textContent = "Can't reach the gateway: " + e; }
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
