@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writ-controller
+  namespace: writ-system
+  labels:
+    app.kubernetes.io/name: writ-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: writ-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: writ-controller
+    spec:
+      serviceAccountName: writ-controller
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: controller
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command: [writ-controller]
+          args:
+            - -gateway-image=writ:dev
+            - -bundle-url=http://writ-controller.writ-system.svc:8181
+          ports:
+            - {name: bundle, containerPort: 8181}
+            - {name: probes, containerPort: 8081}
+          livenessProbe:
+            httpGet: {path: /healthz, port: probes}
+          readinessProbe:
+            httpGet: {path: /readyz, port: probes}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+---
+# The policy bundle service gateways poll (same role as the `policy`
+# service in docker-compose.yml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: writ-controller
+  namespace: writ-system
+spec:
+  selector:
+    app.kubernetes.io/name: writ-controller
+  ports:
+    - {name: bundle, port: 8181, targetPort: bundle}

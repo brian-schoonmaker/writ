@@ -106,6 +106,9 @@ With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 cmd/writ              the gateway (writ serve)
 internal/gateway      mirrors upstream tools and forwards calls
 internal/upstream     generic adapters (HTTP, stdio) and credential injection
+api/v1alpha1          Kubernetes API: WritPolicy, MCPUpstream
+internal/controller   controller: policy bundle service, gateway Deployments
+deploy/k8s/           CRDs, controller manifests, demo
 internal/policy       tool classes, embedded OPA engine, bundles
 policies/             Rego policies, their tests, and settings (data.json)
 deploy/opa/           OPA configs: docker, local file, production example
@@ -128,6 +131,18 @@ docs/adr/             architecture decision records
 ```
 
 `make help` lists all targets.
+
+## Kubernetes
+
+```sh
+make kind-up       # local kind cluster with the controller and a demo gateway
+make kind-forward  # gateway MCP on :8794, admin on :9794
+make kind-down
+```
+
+`kubectl apply` a `WritPolicy` (cluster policy, served to every gateway as an
+OPA bundle) or an `MCPUpstream` (the controller runs a gateway for it). See
+[slice 9](docs/slices/09-kubernetes-controller.md) and `deploy/k8s/`.
 
 ## License
 

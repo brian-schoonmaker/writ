@@ -1,0 +1,277 @@
+package controller_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
+	"github.com/brian-schoonmaker/writ/internal/controller"
+	"github.com/brian-schoonmaker/writ/internal/policy"
+)
+
+func newClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := v1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).
+		WithStatusSubresource(&v1.WritPolicy{}, &v1.MCPUpstream{}).Build()
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestPolicyData(t *testing.T) {
+	got := controller.PolicyData(v1.WritPolicySpec{
+		AllowAnonymous: true,
+		Upstreams: map[string]v1.UpstreamPolicy{"render": {
+			Mode: "readonly", Environments: map[string]string{"evm-p": "production"},
+			ProtectedEnvironments: []string{"production"}, ProtectedAction: "approve", ApprovalTimeoutSeconds: ptr(int32(30)),
+		}},
+	})
+	if got["allow_anonymous"] != true || got["default_mode"] != "readwrite" {
+		t.Errorf("top level: %v", got)
+	}
+	r := got["upstreams"].(map[string]any)["render"].(map[string]any)
+	if r["mode"] != "readonly" || r["protected_action"] != "approve" || r["approval_timeout_seconds"] != int32(30) {
+		t.Errorf("render: %v", r)
+	}
+}
+
+// A bundle built from a WritPolicy is enforced by real OPA.
+func TestBundleFromPolicyIsEnforced(t *testing.T) {
+	tarball, rev, err := controller.BuildBundle(v1.WritPolicySpec{
+		AllowAnonymous: true,
+		Upstreams:      map[string]v1.UpstreamPolicy{"render": {Mode: "readonly"}},
+	})
+	if err != nil || len(rev) != 12 {
+		t.Fatalf("build: %v rev=%q", err, rev)
+	}
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	_ = os.WriteFile(path, tarball, 0o600)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	engine, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close(context.Background())
+
+	in := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "trigger_deploy", Class: policy.Destructive}}
+	d, _ := engine.Decide(ctx, in)
+	if d.Allow || !strings.Contains(strings.Join(d.Reasons, " "), "read-only") || d.Revision != rev {
+		t.Fatalf("decision %+v", d)
+	}
+	in.Tool = policy.ToolInput{Name: "list_services", Class: policy.Read}
+	if d, _ := engine.Decide(ctx, in); !d.Allow {
+		t.Fatalf("read denied: %+v", d)
+	}
+}
+
+func TestDefaultBundleRequiresIdentity(t *testing.T) {
+	tarball, _, err := controller.BuildBundle(v1.WritPolicySpec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	_ = os.WriteFile(path, tarball, 0o600)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	engine, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close(context.Background())
+	d, _ := engine.Decide(ctx, policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}})
+	if d.Allow {
+		t.Fatal("the built-in default must deny anonymous calls")
+	}
+}
+
+func reconcilePolicy(t *testing.T, r *controller.PolicyReconciler, name string) {
+	t.Helper()
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: name}}); err != nil {
+		t.Fatalf("reconcile %s: %v", name, err)
+	}
+}
+
+func readyCondition(t *testing.T, c client.Client, name string) *metav1.Condition {
+	t.Helper()
+	var p v1.WritPolicy
+	if err := c.Get(context.Background(), types.NamespacedName{Name: name}, &p); err != nil {
+		t.Fatal(err)
+	}
+	return meta.FindStatusCondition(p.Status.Conditions, v1.ConditionReady)
+}
+
+func TestPolicyReconciler(t *testing.T) {
+	def := &v1.WritPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Generation: 1}, Spec: v1.WritPolicySpec{AllowAnonymous: true}}
+	other := &v1.WritPolicy{ObjectMeta: metav1.ObjectMeta{Name: "staging-only", Generation: 1}}
+	c := newClient(t, def, other)
+	store := &controller.BundleStore{}
+	r := &controller.PolicyReconciler{Client: c, Store: store}
+
+	reconcilePolicy(t, r, "default")
+	cond := readyCondition(t, c, "default")
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != v1.ReasonCompiled || store.Revision() == "" {
+		t.Fatalf("default: %+v rev=%q", cond, store.Revision())
+	}
+	good := store.Revision()
+
+	reconcilePolicy(t, r, "staging-only")
+	if cond := readyCondition(t, c, "staging-only"); cond.Status != metav1.ConditionFalse || cond.Reason != v1.ReasonNotDefault {
+		t.Errorf("non-default: %+v", cond)
+	}
+	if store.Revision() != good {
+		t.Error("a non-default policy changed the served bundle")
+	}
+
+	// A build failure keeps the last good bundle and says so.
+	r.Build = func(v1.WritPolicySpec) ([]byte, string, error) { return nil, "", errors.New("boom") }
+	reconcilePolicy(t, r, "default")
+	cond = readyCondition(t, c, "default")
+	if cond.Status != metav1.ConditionFalse || cond.Reason != v1.ReasonCompileFailed || !strings.Contains(cond.Message, "last good bundle") || store.Revision() != good {
+		t.Fatalf("compile failure: %+v rev=%q", cond, store.Revision())
+	}
+
+	// Deleting the default policy falls back to the built-in default.
+	r.Build = nil
+	if err := c.Delete(context.Background(), def); err != nil {
+		t.Fatal(err)
+	}
+	reconcilePolicy(t, r, "default")
+	_, builtinRev, _ := controller.BuildBundle(v1.WritPolicySpec{})
+	if store.Revision() != builtinRev {
+		t.Errorf("after delete: serving %q, want the built-in default %q", store.Revision(), builtinRev)
+	}
+	if store.Revision() == good || store.Revision() == "" {
+		t.Errorf("after delete: revision %q (was %q)", store.Revision(), good)
+	}
+}
+
+func TestBundleStoreHTTP(t *testing.T) {
+	store := &controller.BundleStore{}
+	ts := httptest.NewServer(store)
+	defer ts.Close()
+	resp, _ := http.Get(ts.URL + "/bundle.tar.gz")
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("empty store: %d, want 503", resp.StatusCode)
+	}
+	store.Set([]byte("tar"), "abc")
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/bundle.tar.gz", nil)
+	req.Header.Set("If-None-Match", `"abc"`)
+	resp, _ = http.DefaultClient.Do(req)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotModified {
+		t.Errorf("unchanged: %d, want 304", resp.StatusCode)
+	}
+}
+
+func TestUpstreamReconciler(t *testing.T) {
+	up := &v1.MCPUpstream{
+		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u1", Generation: 1},
+		Spec: v1.MCPUpstreamSpec{
+			Preset: "render", URL: "http://rendersim.demo.svc:8091/mcp",
+			CredentialsSecretRef: &v1.SecretKeyRef{Name: "render-key", Key: "key"},
+		},
+	}
+	c := newClient(t, up)
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://writ-controller.writ-system.svc:8181"}
+	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
+	if _, err := r.Reconcile(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
+
+	var cm corev1.ConfigMap
+	if err := c.Get(ctx, key, &cm); err != nil || !strings.Contains(cm.Data["opa.yaml"], "url: http://writ-controller.writ-system.svc:8181") {
+		t.Fatalf("configmap: %v %q", err, cm.Data["opa.yaml"])
+	}
+	var dep appsv1.Deployment
+	if err := c.Get(ctx, key, &dep); err != nil {
+		t.Fatal(err)
+	}
+	ctr := dep.Spec.Template.Spec.Containers[0]
+	for _, want := range []string{"-upstream-name=render", "-upstream-preset=render", "-upstream-url=http://rendersim.demo.svc:8091/mcp",
+		"-admin-listen=127.0.0.1:9090", "-policy-config=/etc/writ/opa.yaml", "-identity-dir=/data", "-audit-db=/data/audit.db"} {
+		if !slices.Contains(ctr.Args, want) {
+			t.Errorf("args missing %s: %v", want, ctr.Args)
+		}
+	}
+	if len(ctr.Env) != 1 || ctr.Env[0].Name != "RENDER_API_KEY" || ctr.Env[0].ValueFrom.SecretKeyRef.Name != "render-key" {
+		t.Errorf("credential env: %+v", ctr.Env)
+	}
+	if sc := ctr.SecurityContext; sc == nil || !*sc.ReadOnlyRootFilesystem || *sc.AllowPrivilegeEscalation || sc.Capabilities.Drop[0] != "ALL" {
+		t.Errorf("security context: %+v", sc)
+	}
+	if len(dep.OwnerReferences) != 1 || dep.OwnerReferences[0].Name != "render" || !*dep.OwnerReferences[0].Controller {
+		t.Errorf("owner refs: %+v", dep.OwnerReferences)
+	}
+	var svc corev1.Service
+	if err := c.Get(ctx, key, &svc); err != nil || len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != 8080 {
+		t.Fatalf("service: %v %+v (the admin port must not be on the Service)", err, svc.Spec.Ports)
+	}
+
+	var got v1.MCPUpstream
+	_ = c.Get(ctx, req.NamespacedName, &got)
+	cond := meta.FindStatusCondition(got.Status.Conditions, v1.ConditionReady)
+	if cond.Status != metav1.ConditionFalse || cond.Reason != v1.ReasonGatewayProgressing || got.Status.Endpoint != "http://writ-gw-render.demo.svc:8080/mcp" {
+		t.Fatalf("status before available: %+v endpoint=%q", cond, got.Status.Endpoint)
+	}
+
+	// The Deployment becomes available: the next reconcile reports Ready.
+	dep.Status.AvailableReplicas = 1
+	if err := c.Status().Update(ctx, &dep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Get(ctx, req.NamespacedName, &got)
+	cond = meta.FindStatusCondition(got.Status.Conditions, v1.ConditionReady)
+	if cond.Status != metav1.ConditionTrue || cond.Reason != v1.ReasonGatewayAvailable || got.Status.AvailableReplicas != 1 {
+		t.Fatalf("status after available: %+v", cond)
+	}
+}
+
+func TestGenericUpstreamUsesTokenEnv(t *testing.T) {
+	up := &v1.MCPUpstream{
+		ObjectMeta: metav1.ObjectMeta{Name: "fake", Namespace: "demo", UID: "u2"},
+		Spec:       v1.MCPUpstreamSpec{URL: "http://fakemcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"}},
+	}
+	c := newClient(t, up)
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "fake", Namespace: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	var dep appsv1.Deployment
+	_ = c.Get(context.Background(), types.NamespacedName{Name: "writ-gw-fake", Namespace: "demo"}, &dep)
+	ctr := dep.Spec.Template.Spec.Containers[0]
+	if !slices.Contains(ctr.Args, "-upstream-token-env=WRIT_UPSTREAM_TOKEN") || ctr.Env[0].Name != "WRIT_UPSTREAM_TOKEN" || slices.ContainsFunc(ctr.Args, func(a string) bool { return strings.HasPrefix(a, "-upstream-preset") }) {
+		t.Fatalf("generic upstream args/env: %v %+v", ctr.Args, ctr.Env)
+	}
+}

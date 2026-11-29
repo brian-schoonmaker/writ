@@ -1,0 +1,9 @@
+# Writ on Kubernetes: CRDs and the controller. Apply with: kubectl apply -k deploy/k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - crds/writ.dev_writpolicies.yaml
+  - crds/writ.dev_mcpupstreams.yaml
+  - controller/namespace.yaml
+  - controller/rbac.yaml
+  - controller/deployment.yaml

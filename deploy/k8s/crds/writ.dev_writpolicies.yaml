@@ -1,0 +1,102 @@
+# Maintained by hand; api/v1alpha1/crd_test.go checks it against the Go types.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: writpolicies.writ.dev
+spec:
+  group: writ.dev
+  scope: Cluster
+  names:
+    kind: WritPolicy
+    listKind: WritPolicyList
+    plural: writpolicies
+    singular: writpolicy
+    shortNames: [wpol]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Ready
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+        - name: Reason
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Ready")].reason
+        - name: Revision
+          type: string
+          jsonPath: .status.bundleRevision
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          description: >-
+            The cluster's agent policy. The controller combines it with Writ's
+            Rego rules into an OPA bundle that every gateway loads. Only the
+            object named "default" is served.
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              properties:
+                allowAnonymous:
+                  description: Allow calls without a Writ agent token (default false).
+                  type: boolean
+                defaultMode:
+                  description: Mode for upstreams not listed in upstreams.
+                  type: string
+                  enum: [readwrite, readonly]
+                  default: readwrite
+                upstreams:
+                  description: Settings per upstream, keyed by MCPUpstream name.
+                  type: object
+                  additionalProperties:
+                    type: object
+                    properties:
+                      mode:
+                        type: string
+                        enum: [readwrite, readonly]
+                      environments:
+                        description: Opaque environment ID → name, e.g. evm-… → production.
+                        type: object
+                        additionalProperties: {type: string}
+                      protectedEnvironments:
+                        description: Environment names (or IDs) where destructive tools are denied or need approval.
+                        type: array
+                        items: {type: string}
+                      protectedAction:
+                        type: string
+                        enum: [deny, approve]
+                      approvalTimeoutSeconds:
+                        type: integer
+                        format: int32
+                        minimum: 1
+                        maximum: 3600
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                  format: int64
+                bundleRevision:
+                  type: string
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status, lastTransitionTime, reason, message]
+                    properties:
+                      type: {type: string}
+                      status: {type: string, enum: ["True", "False", "Unknown"]}
+                      observedGeneration: {type: integer, format: int64}
+                      lastTransitionTime: {type: string, format: date-time}
+                      reason: {type: string}
+                      message: {type: string}

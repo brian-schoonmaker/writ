@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -24,12 +25,27 @@ var BundleRoots = []string{"writ", "system"}
 // revision is a hash of the contents.
 func BuildBundle(dir string) (tarball []byte, revision string, err error) {
 	dir = filepath.Clean(dir) // a "//" in the path would leak into data paths
-	loader := bundle.NewDirectoryLoader(dir).WithFilter(func(_ string, info fs.FileInfo, _ int) bool {
-		return !info.IsDir() && strings.HasSuffix(info.Name(), "_test.rego")
+	tarball, revision, err = BuildBundleFS(os.DirFS(dir))
+	if err != nil {
+		return nil, "", fmt.Errorf("policies in %s: %w", dir, err)
+	}
+	return tarball, revision, nil
+}
+
+// BuildBundleFS is BuildBundle for any file system, e.g. embedded policies
+// with generated data (the Kubernetes controller).
+func BuildBundleFS(fsys fs.FS) (tarball []byte, revision string, err error) {
+	loader, err := bundle.NewFSLoader(fsys)
+	if err != nil {
+		return nil, "", err
+	}
+	loader = loader.WithFilter(func(_ string, info fs.FileInfo, _ int) bool {
+		name := info.Name()
+		return !info.IsDir() && (strings.HasSuffix(name, "_test.rego") || strings.HasSuffix(name, ".go"))
 	})
 	b, err := bundle.NewCustomReader(loader).Read()
 	if err != nil {
-		return nil, "", fmt.Errorf("read policies in %s: %w", dir, err)
+		return nil, "", fmt.Errorf("read policies: %w", err)
 	}
 
 	modules := make(map[string]*ast.Module, len(b.Modules))
@@ -38,7 +54,7 @@ func BuildBundle(dir string) (tarball []byte, revision string, err error) {
 	}
 	c := ast.NewCompiler()
 	if c.Compile(modules); c.Failed() {
-		return nil, "", fmt.Errorf("compile policies in %s: %w", dir, c.Errors)
+		return nil, "", fmt.Errorf("compile policies: %w", c.Errors)
 	}
 
 	roots := BundleRoots

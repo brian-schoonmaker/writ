@@ -1,0 +1,212 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
+)
+
+// Gateway pod ports. The admin listener binds to the pod's loopback only:
+// operators reach it with `kubectl port-forward` (which needs RBAC on
+// pods/portforward), never through the Service.
+const (
+	gatewayMCPPort   = 8080
+	gatewayAdminPort = 9090
+)
+
+// UpstreamReconciler runs a Writ gateway (ConfigMap, Deployment, Service) for
+// each MCPUpstream. The objects are owned by the MCPUpstream, so deleting it
+// deletes them.
+type UpstreamReconciler struct {
+	client.Client
+	// Image is the gateway image, e.g. writ:dev.
+	Image string
+	// BundleURL is where gateways fetch the policy bundle (this controller's
+	// bundle service), e.g. http://writ-controller.writ-system.svc:8181.
+	BundleURL string
+}
+
+// Reconcile implements reconcile.Reconciler.
+func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var up v1.MCPUpstream
+	if err := r.Get(ctx, req.NamespacedName, &up); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	name := GatewayName(up.Name)
+
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
+		cm.Labels = labels(up.Name)
+		cm.Data = map[string]string{"opa.yaml": OPAConfig(r.BundleURL)}
+		return controllerutil.SetControllerReference(&up, cm, r.Scheme())
+	}); err != nil {
+		return ctrl.Result{}, fmt.Errorf("configmap: %w", err)
+	}
+
+	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
+		r.mutateDeployment(&up, dep)
+		return controllerutil.SetControllerReference(&up, dep, r.Scheme())
+	}); err != nil {
+		return ctrl.Result{}, fmt.Errorf("deployment: %w", err)
+	}
+
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
+		svc.Labels = labels(up.Name)
+		svc.Spec.Selector = selector(up.Name)
+		svc.Spec.Ports = []corev1.ServicePort{{
+			Name: "mcp", Port: gatewayMCPPort, TargetPort: intstr.FromString("mcp"), Protocol: corev1.ProtocolTCP,
+		}}
+		return controllerutil.SetControllerReference(&up, svc, r.Scheme())
+	}); err != nil {
+		return ctrl.Result{}, fmt.Errorf("service: %w", err)
+	}
+
+	// Status follows the Deployment.
+	up.Status.ObservedGeneration = up.Generation
+	up.Status.Endpoint = fmt.Sprintf("http://%s.%s.svc:%d/mcp", name, up.Namespace, gatewayMCPPort)
+	up.Status.AvailableReplicas = dep.Status.AvailableReplicas
+	cond := metav1.Condition{
+		Type: v1.ConditionReady, Status: metav1.ConditionFalse, Reason: v1.ReasonGatewayProgressing,
+		Message: "waiting for the gateway to load its policy bundle and reach the upstream", ObservedGeneration: up.Generation,
+	}
+	if dep.Status.AvailableReplicas > 0 {
+		cond.Status, cond.Reason = metav1.ConditionTrue, v1.ReasonGatewayAvailable
+		cond.Message = fmt.Sprintf("%d gateway replica(s) available", dep.Status.AvailableReplicas)
+	}
+	meta.SetStatusCondition(&up.Status.Conditions, cond)
+	return ctrl.Result{}, r.Status().Update(ctx, &up)
+}
+
+// GatewayName is the name of the objects the controller creates for an
+// MCPUpstream.
+func GatewayName(upstream string) string { return "writ-gw-" + upstream }
+
+// OPAConfig is the gateways' OPA configuration: the same format as
+// deploy/opa/docker.yaml, pointing at the controller's bundle service.
+func OPAConfig(bundleURL string) string {
+	return fmt.Sprintf(`services:
+  policy:
+    url: %s
+bundles:
+  writ:
+    service: policy
+    resource: bundle.tar.gz
+    polling:
+      min_delay_seconds: 1
+      max_delay_seconds: 2
+`, bundleURL)
+}
+
+func labels(upstream string) map[string]string {
+	return map[string]string{
+		"app.kubernetes.io/name":       "writ-gateway",
+		"app.kubernetes.io/instance":   upstream,
+		"app.kubernetes.io/managed-by": "writ-controller",
+	}
+}
+
+func selector(upstream string) map[string]string {
+	return map[string]string{"app.kubernetes.io/name": "writ-gateway", "app.kubernetes.io/instance": upstream}
+}
+
+func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.Deployment) {
+	replicas := int32(1)
+	if up.Spec.Replicas != nil {
+		replicas = *up.Spec.Replicas
+	}
+	args := []string{
+		"serve",
+		fmt.Sprintf("-listen=:%d", gatewayMCPPort),
+		"-upstream-name=" + up.Name,
+		fmt.Sprintf("-admin-listen=127.0.0.1:%d", gatewayAdminPort),
+		"-audit-db=/data/audit.db",
+		"-identity-dir=/data",
+		"-policy-config=/etc/writ/opa.yaml",
+	}
+	var env []corev1.EnvVar
+	if up.Spec.Preset != "" {
+		args = append(args, "-upstream-preset="+up.Spec.Preset)
+	}
+	if up.Spec.URL != "" {
+		args = append(args, "-upstream-url="+up.Spec.URL)
+	}
+	if ref := up.Spec.CredentialsSecretRef; ref != nil {
+		envName := "WRIT_UPSTREAM_TOKEN"
+		if up.Spec.Preset == "render" {
+			envName = "RENDER_API_KEY"
+		} else {
+			args = append(args, "-upstream-token-env="+envName)
+		}
+		env = append(env, corev1.EnvVar{Name: envName, ValueFrom: &corev1.EnvVarSource{
+			SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: ref.Name}, Key: ref.Key},
+		}})
+	}
+
+	noEscalation, readOnly, nonRoot := false, true, true
+	dep.Labels = labels(up.Name)
+	dep.Spec.Replicas = &replicas
+	dep.Spec.Selector = &metav1.LabelSelector{MatchLabels: selector(up.Name)}
+	dep.Spec.Template.Labels = labels(up.Name)
+	dep.Spec.Template.Spec = corev1.PodSpec{
+		SecurityContext: &corev1.PodSecurityContext{
+			RunAsNonRoot:   &nonRoot,
+			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+		},
+		Containers: []corev1.Container{{
+			Name:            "gateway",
+			Image:           r.Image,
+			ImagePullPolicy: corev1.PullIfNotPresent,
+			Command:         []string{"writ"},
+			Args:            args,
+			Env:             env,
+			Ports:           []corev1.ContainerPort{{Name: "mcp", ContainerPort: gatewayMCPPort, Protocol: corev1.ProtocolTCP}},
+			ReadinessProbe: &corev1.Probe{
+				ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromString("mcp")}},
+				PeriodSeconds: 2,
+			},
+			SecurityContext: &corev1.SecurityContext{
+				AllowPrivilegeEscalation: &noEscalation,
+				ReadOnlyRootFilesystem:   &readOnly,
+				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+			},
+			Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("64Mi"),
+			}},
+			VolumeMounts: []corev1.VolumeMount{
+				{Name: "data", MountPath: "/data"},
+				{Name: "config", MountPath: "/etc/writ", ReadOnly: true},
+			},
+		}},
+		Volumes: []corev1.Volume{
+			{Name: "data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+			{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: GatewayName(up.Name)},
+			}}},
+		},
+	}
+}
+
+// SetupWithManager registers the reconciler; changes to the objects it owns
+// (e.g. the Deployment becoming available) re-trigger it.
+func (r *UpstreamReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&v1.MCPUpstream{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&corev1.Service{}).
+		Owns(&corev1.ConfigMap{}).
+		Named("mcpupstream").
+		Complete(r)
+}

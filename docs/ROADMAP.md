@@ -43,7 +43,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 6 ✅ | Human approval (`writ approve`, admin web page) | offline | Production deploy waits → approve → proceeds; deny shows approver + comment; timeout denies; audit records approver |
 | 7 ✅ | Agent identity: short-lived Writ tokens (RFC 8693 delegation, scopes) | offline | Read-scoped token can't deploy; bad/foreign/revoked tokens → 401; session reuse → 403; audit shows `agent for person`; anonymous access is a policy switch |
 | 8 ✅ | Second real upstream (official filesystem MCP server, stdio) | offline | Same policy, scopes, read-only mode, and audit with a config-only change (no Go code); server pinned via lockfile |
-| 9 | K8s controller: `MCPUpstream`, `WritPolicy` CRDs | offline (kind) | `kubectl apply` a policy → next call obeys it; status conditions |
+| 9 ✅ | K8s controller: `WritPolicy`, `MCPUpstream` CRDs | offline (kind) | `kubectl patch` a WritPolicy → gateway enforces it in ~2s; status shows Ready + revision; MCPUpstream → hardened gateway, garbage-collected on delete |
 | 10 | K8s: `AccessRequest` approvals + ServiceAccount token exchange (RFC 8693) | offline (kind) | Secretless pod gets a token; `kubectl` approval unblocks a call |
 | 11 | Least-privilege report (local; org-wide analysis is commercial) | offline | Report: "agent X can write, only read in 14 days" + suggested policy |
 | 12 | Short-lived upstream credentials | free account (OIDC: paid, optional) | Rotation happens; old credential dies; agent unaffected |
@@ -77,3 +77,4 @@ Each slice has:
 | 6 | [06-approval.md](slices/06-approval.md) | [slice-06.sh](../scripts/validate/slice-06.sh) |
 | 7 | [07-agent-identity.md](slices/07-agent-identity.md) | [slice-07.sh](../scripts/validate/slice-07.sh) |
 | 8 | [08-second-upstream.md](slices/08-second-upstream.md) | [slice-08.sh](../scripts/validate/slice-08.sh) |
+| 9 | [09-kubernetes-controller.md](slices/09-kubernetes-controller.md) | [slice-09.sh](../scripts/validate/slice-09.sh) |

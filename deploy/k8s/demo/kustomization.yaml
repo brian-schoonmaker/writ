@@ -1,0 +1,9 @@
+# Demo: the Render simulator behind a Writ gateway, plus the cluster policy.
+# Apply after deploy/k8s with: kubectl apply -k deploy/k8s/demo
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - rendersim.yaml
+  - mcpupstream-render.yaml
+  - writpolicy.yaml

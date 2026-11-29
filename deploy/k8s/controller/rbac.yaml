@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: writ-controller
+  namespace: writ-system
+---
+# Least privilege: Writ's own resources, and the gateway objects it owns.
+# No access to Secrets: gateway pods reference them, the controller never
+# reads them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: writ-controller
+rules:
+  - apiGroups: [writ.dev]
+    resources: [writpolicies, mcpupstreams]
+    verbs: [get, list, watch]
+  - apiGroups: [writ.dev]
+    resources: [writpolicies/status, mcpupstreams/status]
+    verbs: [get, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [services, configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: writ-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: writ-controller
+subjects:
+  - kind: ServiceAccount
+    name: writ-controller
+    namespace: writ-system
+---
+# Leader election (only used with --leader-elect and more than one replica).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: writ-controller-leader-election
+  namespace: writ-system
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: writ-controller-leader-election
+  namespace: writ-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: writ-controller-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: writ-controller
+    namespace: writ-system

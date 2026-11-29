@@ -1,0 +1,18 @@
+# The cluster's agent policy. The controller compiles it with Writ's Rego
+# into the bundle every gateway enforces. Edit and re-apply; gateways pick up
+# the change within seconds.
+apiVersion: writ.dev/v1alpha1
+kind: WritPolicy
+metadata:
+  name: default
+spec:
+  # Demo only: lets curl call without a token. Production should leave this false.
+  allowAnonymous: true
+  upstreams:
+    render:
+      mode: readwrite
+      environments:
+        evm-sim-staging: staging
+        evm-sim-production: production
+      protectedEnvironments: [production]
+      protectedAction: deny

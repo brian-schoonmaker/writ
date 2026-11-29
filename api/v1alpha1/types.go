@@ -1,0 +1,118 @@
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// Condition type and reasons.
+const (
+	ConditionReady = "Ready"
+
+	ReasonCompiled           = "Compiled"
+	ReasonCompileFailed      = "CompileFailed"
+	ReasonNotDefault         = "NotDefault"
+	ReasonGatewayAvailable   = "GatewayAvailable"
+	ReasonGatewayProgressing = "GatewayProgressing"
+)
+
+// DefaultPolicyName is the only WritPolicy the controller serves.
+const DefaultPolicyName = "default"
+
+// UpstreamPolicy is per-upstream policy settings. It mirrors the "upstreams"
+// entries of policies/writ/data.json.
+type UpstreamPolicy struct {
+	// Mode is readwrite (default) or readonly.
+	Mode string `json:"mode,omitempty"`
+	// Environments maps opaque environment IDs (e.g. Render's evm-…) to names.
+	Environments map[string]string `json:"environments,omitempty"`
+	// ProtectedEnvironments lists environment names (or IDs) where destructive
+	// tools are denied or need approval.
+	ProtectedEnvironments []string `json:"protectedEnvironments,omitempty"`
+	// ProtectedAction is deny (default) or approve.
+	ProtectedAction string `json:"protectedAction,omitempty"`
+	// ApprovalTimeoutSeconds is how long a call waits for approval (1–3600).
+	ApprovalTimeoutSeconds *int32 `json:"approvalTimeoutSeconds,omitempty"`
+}
+
+// WritPolicySpec is the policy data every gateway in the cluster enforces,
+// combined with Writ's Rego rules into an OPA bundle by the controller.
+type WritPolicySpec struct {
+	// AllowAnonymous allows calls without a Writ agent token. Defaults to
+	// false: clusters should require identity.
+	AllowAnonymous bool `json:"allowAnonymous,omitempty"`
+	// DefaultMode applies to upstreams not listed in Upstreams.
+	DefaultMode string `json:"defaultMode,omitempty"`
+	// Upstreams holds settings per upstream, keyed by MCPUpstream name.
+	Upstreams map[string]UpstreamPolicy `json:"upstreams,omitempty"`
+}
+
+// WritPolicyStatus reports whether the policy compiled and is being served.
+type WritPolicyStatus struct {
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// BundleRevision is the revision of the bundle gateways are served.
+	BundleRevision string             `json:"bundleRevision,omitempty"`
+	Conditions     []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// WritPolicy is the cluster's agent policy. Only the object named "default"
+// is served; any other is reported as not in effect.
+type WritPolicy struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   WritPolicySpec   `json:"spec,omitempty"`
+	Status WritPolicyStatus `json:"status,omitempty"`
+}
+
+// WritPolicyList is a list of WritPolicy.
+type WritPolicyList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []WritPolicy `json:"items"`
+}
+
+// SecretKeyRef names a key in a Secret in the MCPUpstream's namespace.
+type SecretKeyRef struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
+}
+
+// MCPUpstreamSpec describes an MCP server to put behind a Writ gateway.
+type MCPUpstreamSpec struct {
+	// URL is the upstream's streamable HTTP endpoint. Optional with the
+	// render preset (defaults to https://mcp.render.com/mcp).
+	URL string `json:"url,omitempty"`
+	// Preset selects an adapter: "" (generic) or "render".
+	Preset string `json:"preset,omitempty"`
+	// CredentialsSecretRef is the upstream credential the gateway sends as a
+	// bearer token. Agents never see it.
+	CredentialsSecretRef *SecretKeyRef `json:"credentialsSecretRef,omitempty"`
+	// Replicas of the gateway Deployment (default 1).
+	Replicas *int32 `json:"replicas,omitempty"`
+}
+
+// MCPUpstreamStatus reports the gateway the controller runs for it.
+type MCPUpstreamStatus struct {
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// Endpoint is the in-cluster MCP URL agents connect to.
+	Endpoint          string             `json:"endpoint,omitempty"`
+	AvailableReplicas int32              `json:"availableReplicas,omitempty"`
+	Conditions        []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// MCPUpstream is an MCP server that agents reach through a Writ gateway. The
+// controller runs a gateway Deployment and Service for each one.
+type MCPUpstream struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   MCPUpstreamSpec   `json:"spec,omitempty"`
+	Status MCPUpstreamStatus `json:"status,omitempty"`
+}
+
+// MCPUpstreamList is a list of MCPUpstream.
+type MCPUpstreamList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []MCPUpstream `json:"items"`
+}

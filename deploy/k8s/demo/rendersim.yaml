@@ -1,0 +1,49 @@
+# The offline Render MCP simulator and the key it requires. The key only
+# unlocks the simulator, so it's fine in Git; a real Render key belongs in a
+# Secret created out of band.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: render-api-key
+  namespace: writ-demo
+stringData:
+  key: rnd_sim_demo_key_not_a_secret
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rendersim
+  namespace: writ-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: rendersim}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: rendersim}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: rendersim
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command: [rendersim, -http, ":8091"]
+          env:
+            - name: RENDERSIM_API_KEY
+              valueFrom: {secretKeyRef: {name: render-api-key, key: key}}
+          ports: [{name: mcp, containerPort: 8091}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rendersim
+  namespace: writ-demo
+spec:
+  selector: {app.kubernetes.io/name: rendersim}
+  ports: [{name: mcp, port: 8091, targetPort: mcp}]

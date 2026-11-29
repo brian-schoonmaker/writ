@@ -1,0 +1,13 @@
+# The controller turns this into a gateway Deployment and Service
+# (writ-gw-render) in the same namespace.
+apiVersion: writ.dev/v1alpha1
+kind: MCPUpstream
+metadata:
+  name: render
+  namespace: writ-demo
+spec:
+  preset: render
+  url: http://rendersim.writ-demo.svc:8091/mcp
+  credentialsSecretRef:
+    name: render-api-key
+    key: key

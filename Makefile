@@ -5,6 +5,11 @@ GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' go.mod)
 INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
 ADMIN ?= http://localhost:9791
+# Local Kubernetes (kind). The cluster gets its own kubeconfig so your
+# ~/.kube/config and current context are never touched.
+KIND_CLUSTER := writ
+KUBECONFIG_WRIT := $(CURDIR)/.writ/kubeconfig
+KUBECTL := kubectl --kubeconfig $(KUBECONFIG_WRIT)
 # Render MCP server commit the tool catalog is generated from.
 RENDER_MCP_COMMIT := eca26c531265
 # Servers make start waits for. The gateway answers /healthz only once it has
@@ -13,7 +18,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:8091/mcp http://localhost:8791/healthz \
               http://localhost:8793/healthz
 
-.PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real gateway inspect clean
+.PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -89,6 +94,30 @@ policy-test: ## Run the Rego policy tests in policies/
 policy-build: ## Build policies/ into .writ/policy-bundle.tar.gz
 	@mkdir -p .writ
 	go run ./cmd/writ policy build -out .writ/policy-bundle.tar.gz
+
+kind-up: ## Create the "writ" kind cluster, load writ:dev, deploy the controller and the demo
+	@mkdir -p .writ
+	@kind get clusters 2>/dev/null | grep -qx $(KIND_CLUSTER) || kind create cluster --name $(KIND_CLUSTER) --kubeconfig $(KUBECONFIG_WRIT) --wait 120s
+	@kind export kubeconfig --name $(KIND_CLUSTER) --kubeconfig $(KUBECONFIG_WRIT) >/dev/null
+	docker build -q -t writ:dev . >/dev/null
+	kind load docker-image writ:dev --name $(KIND_CLUSTER)
+	$(KUBECTL) apply -k deploy/k8s
+	@# Same tag, new image: restart so pods pick it up.
+	$(KUBECTL) -n writ-system rollout restart deploy/writ-controller >/dev/null
+	$(KUBECTL) -n writ-system rollout status deploy/writ-controller --timeout=120s
+	$(KUBECTL) apply -k deploy/k8s/demo
+	$(KUBECTL) -n writ-demo rollout restart deploy/rendersim >/dev/null
+	$(KUBECTL) -n writ-demo rollout status deploy/rendersim --timeout=120s
+	@for i in $$(seq 1 60); do $(KUBECTL) -n writ-demo get deploy/writ-gw-render >/dev/null 2>&1 && break; sleep 1; done
+	$(KUBECTL) -n writ-demo rollout restart deploy/writ-gw-render >/dev/null
+	$(KUBECTL) -n writ-demo rollout status deploy/writ-gw-render --timeout=120s
+	@echo; echo "Ready. Use: kubectl --kubeconfig .writ/kubeconfig get mcpupstreams,writpolicies -A"
+
+kind-down: ## Delete the "writ" kind cluster
+	kind delete cluster --name $(KIND_CLUSTER) --kubeconfig $(KUBECONFIG_WRIT)
+
+kind-forward: ## Port-forward the demo gateway: MCP on :8794, admin on :9794 (Ctrl-C to stop)
+	$(KUBECTL) -n writ-demo port-forward deploy/writ-gw-render 8794:8080 9794:9090
 
 render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=main for latest)
 	bash scripts/render-catalog.sh $(RENDER_MCP_COMMIT)

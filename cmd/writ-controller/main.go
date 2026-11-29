@@ -1,0 +1,112 @@
+// Command writ-controller runs Writ on Kubernetes: it serves the policy
+// bundle built from the WritPolicy named "default", and runs a gateway for
+// each MCPUpstream.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
+	"github.com/brian-schoonmaker/writ/internal/controller"
+)
+
+func main() {
+	gatewayImage := flag.String("gateway-image", "writ:dev", "image for gateway Deployments")
+	bundleURL := flag.String("bundle-url", "http://writ-controller.writ-system.svc:8181", "URL gateways fetch the policy bundle from (this controller's bundle service)")
+	bundleAddr := flag.String("bundle-listen", ":8181", "serve the policy bundle here")
+	probeAddr := flag.String("health-probe-listen", ":8081", "liveness/readiness probes")
+	leaderElect := flag.Bool("leader-elect", false, "enable leader election (for more than one replica)")
+	opts := zap.Options{}
+	opts.BindFlags(flag.CommandLine)
+	flag.Parse()
+	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	log := ctrl.Log.WithName("writ-controller")
+
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	if err := v1.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+
+	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: *probeAddr,
+		LeaderElection:         *leaderElect,
+		LeaderElectionID:       "writ-controller.writ.dev",
+	})
+	if err != nil {
+		log.Error(err, "create manager")
+		os.Exit(1)
+	}
+
+	store := &controller.BundleStore{}
+	policies := &controller.PolicyReconciler{Client: mgr.GetClient(), Store: store}
+	if err := policies.ServeDefault(); err != nil {
+		log.Error(err, "build default policy bundle")
+		os.Exit(1)
+	}
+	if err := policies.SetupWithManager(mgr); err != nil {
+		log.Error(err, "setup WritPolicy controller")
+		os.Exit(1)
+	}
+	upstreams := &controller.UpstreamReconciler{Client: mgr.GetClient(), Image: *gatewayImage, BundleURL: *bundleURL}
+	if err := upstreams.SetupWithManager(mgr); err != nil {
+		log.Error(err, "setup MCPUpstream controller")
+		os.Exit(1)
+	}
+	if err := mgr.Add(bundleServer{addr: *bundleAddr, store: store}); err != nil {
+		log.Error(err, "add bundle server")
+		os.Exit(1)
+	}
+	_ = mgr.AddHealthzCheck("healthz", healthz.Ping)
+	_ = mgr.AddReadyzCheck("readyz", healthz.Ping)
+
+	log.Info("starting", "gatewayImage", *gatewayImage, "bundleURL", *bundleURL)
+	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+		log.Error(err, "manager stopped")
+		os.Exit(1)
+	}
+}
+
+// bundleServer serves the policy bundle on every replica, not just the
+// leader, so gateways can poll any of them.
+type bundleServer struct {
+	addr  string
+	store *controller.BundleStore
+}
+
+func (b bundleServer) NeedLeaderElection() bool { return false }
+
+func (b bundleServer) Start(ctx context.Context) error {
+	ln, err := net.Listen("tcp", b.addr)
+	if err != nil {
+		return err
+	}
+	hs := &http.Server{Handler: b.store, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = hs.Shutdown(shutdownCtx)
+	}()
+	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

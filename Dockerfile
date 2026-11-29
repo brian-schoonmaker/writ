@@ -16,4 +16,5 @@ COPY --from=build /out/ /usr/local/bin/
 # Writable state (the audit log). Owned by the distroless nonroot user, so a
 # named volume mounted here inherits that ownership.
 COPY --from=build --chown=65532:65532 /data /data
-USER nonroot:nonroot
+# Numeric so Kubernetes can verify runAsNonRoot (65532 is distroless "nonroot").
+USER 65532:65532
