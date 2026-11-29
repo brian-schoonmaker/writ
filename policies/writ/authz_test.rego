@@ -16,6 +16,16 @@ readonly_render := {"render": {"mode": "readonly"}}
 
 chaos_render := {"render": {"mode": "chaos"}}
 
+render_envs := {"render": {
+	"mode": "readwrite",
+	"environments": {"evm-stg": "staging", "evm-prd": "production"},
+	"protected_environments": ["production"],
+}}
+
+service(id, env) := {"type": "service", "id": id, "name": id, "environmentId": env, "resolved": true}
+
+on(tool, class, resources) := object.union(call("render", tool, class), {"resources": resources})
+
 test_read_allowed if {
 	authz.decision.allow with input as call("render", "list_services", "read")
 }
@@ -65,4 +75,57 @@ test_reasons_accumulate if {
 	d := authz.decision with input as call("render", "mystery", "unknown")
 		with data.writ.upstreams as chaos_render
 	count(d.reasons) == 2
+}
+
+test_destructive_in_protected_environment_denied if {
+	d := authz.decision with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as render_envs
+	not d.allow
+	d.reasons == [`service srv-prd (srv-prd) is in protected environment "production"; trigger_deploy is destructive`]
+}
+
+test_destructive_in_unprotected_environment_allowed if {
+	authz.decision.allow with input as on("trigger_deploy", "destructive", [service("srv-stg", "evm-stg")])
+		with data.writ.upstreams as render_envs
+}
+
+test_reads_in_protected_environment_allowed if {
+	authz.decision.allow with input as on("list_deploys", "read", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as render_envs
+}
+
+test_writes_in_protected_environment_allowed if {
+	# Only destructive tools are blocked, like Render's protected environments.
+	authz.decision.allow with input as on("update_cron_job", "write", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as render_envs
+}
+
+test_service_outside_any_environment_allowed if {
+	authz.decision.allow with input as on("trigger_deploy", "destructive", [service("srv-x", "")])
+		with data.writ.upstreams as render_envs
+}
+
+test_unmapped_environment_id_matches_by_id if {
+	envs := {"render": {"protected_environments": ["evm-raw"]}}
+	not authz.decision.allow with input as on("trigger_deploy", "destructive", [service("srv-x", "evm-raw")])
+		with data.writ.upstreams as envs
+}
+
+test_unresolved_target_denied_for_changes if {
+	r := {"type": "service", "id": "srv-gone", "resolved": false, "error": "not found"}
+	d := authz.decision with input as on("trigger_deploy", "destructive", [r])
+		with data.writ.upstreams as render_envs
+	not d.allow
+	d.reasons == ["could not determine the environment of service srv-gone (not found); trigger_deploy is not allowed on an unknown target"]
+}
+
+test_unresolved_target_allowed_for_reads if {
+	r := {"type": "service", "id": "srv-gone", "resolved": false, "error": "not found"}
+	authz.decision.allow with input as on("get_service", "read", [r])
+		with data.writ.upstreams as render_envs
+}
+
+test_no_protected_environments_configured if {
+	authz.decision.allow with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+		with data.writ.upstreams as {"render": {"mode": "readwrite"}}
 }

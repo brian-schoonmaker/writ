@@ -124,6 +124,7 @@ func policyEval(args []string) error {
 	tool := fs.String("tool", "", "tool name (required)")
 	class := fs.String("class", "", "tool class: read, write, destructive, unknown (required)")
 	argsJSON := fs.String("args", "{}", "tool arguments as a JSON object")
+	resourcesJSON := fs.String("resources", "[]", `resolved targets as a JSON array, e.g. [{"type":"service","id":"srv-1","environmentId":"evm-1","resolved":true}]`)
 	_ = fs.Parse(args)
 	if *tool == "" || *class == "" {
 		return errors.New("-tool and -class are required")
@@ -132,6 +133,9 @@ func policyEval(args []string) error {
 	in := policy.Input{Upstream: *upstreamName, Tool: policy.ToolInput{Name: *tool, Class: policy.Class(*class)}, Client: "writ-policy-eval"}
 	if err := json.Unmarshal([]byte(*argsJSON), &in.Args); err != nil {
 		return fmt.Errorf("-args must be a JSON object: %w", err)
+	}
+	if err := json.Unmarshal([]byte(*resourcesJSON), &in.Resources); err != nil {
+		return fmt.Errorf("-resources must be a JSON array: %w", err)
 	}
 
 	tarball, _, err := policy.BuildBundle(*dir)

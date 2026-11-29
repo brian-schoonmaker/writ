@@ -36,14 +36,16 @@ const (
 
 // Event is one tool call.
 type Event struct {
-	ID         int64           `json:"id"`
-	Time       time.Time       `json:"time"`
-	Upstream   string          `json:"upstream"`
-	Session    string          `json:"session"`
-	Client     string          `json:"client"`
-	Tool       string          `json:"tool"`
-	Class      string          `json:"class,omitempty"`
-	Args       json.RawMessage `json:"args"`
+	ID       int64           `json:"id"`
+	Time     time.Time       `json:"time"`
+	Upstream string          `json:"upstream"`
+	Session  string          `json:"session"`
+	Client   string          `json:"client"`
+	Tool     string          `json:"tool"`
+	Class    string          `json:"class,omitempty"`
+	Args     json.RawMessage `json:"args"`
+	// Resources are the resolved targets the policy considered.
+	Resources  json.RawMessage `json:"resources,omitempty"`
 	Outcome    Outcome         `json:"outcome"`
 	Error      string          `json:"error,omitempty"`
 	DurationMS int64           `json:"durationMs"`
@@ -103,6 +105,13 @@ func SetOutcome(ctx context.Context, o Outcome, errText string) {
 func SetClass(ctx context.Context, class string) {
 	if ev := FromContext(ctx); ev != nil {
 		ev.Class = class
+	}
+}
+
+// SetResources records the resources the policy considered for the call in ctx.
+func SetResources(ctx context.Context, resources json.RawMessage) {
+	if ev := FromContext(ctx); ev != nil {
+		ev.Resources = resources
 	}
 }
 

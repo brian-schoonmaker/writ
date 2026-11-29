@@ -19,11 +19,12 @@ const DecisionPath = "/writ/authz/decision"
 
 // Input is what a policy sees for one tool call.
 type Input struct {
-	Upstream string         `json:"upstream"`
-	Tool     ToolInput      `json:"tool"`
-	Args     map[string]any `json:"args"`
-	Client   string         `json:"client"`
-	Session  string         `json:"session"`
+	Upstream  string         `json:"upstream"`
+	Tool      ToolInput      `json:"tool"`
+	Args      map[string]any `json:"args"`
+	Resources []Resource     `json:"resources"`
+	Client    string         `json:"client"`
+	Session   string         `json:"session"`
 }
 
 // ToolInput describes the called tool.

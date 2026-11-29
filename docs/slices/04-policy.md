@@ -56,7 +56,8 @@ Run these from `~/repos/writ`. Each block is safe to paste as-is.
 make build && ./bin/writ policy test
 ```
 
-Expected: ten `PASS` lines and `10/10 policy tests passed`.
+Expected: every line `PASS` and `N/N policy tests passed` (10 tests as of slice 4;
+later slices add more).
 
 ### 2. Ask the policy a what-if question
 

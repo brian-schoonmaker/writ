@@ -30,11 +30,12 @@ const Version = "0.1.0"
 
 // Gateway mirrors one upstream's tools and forwards calls to it.
 type Gateway struct {
-	up      upstream.Upstream
-	log     *slog.Logger
-	server  *mcp.Server
-	profile policy.Profile
-	engine  policy.Engine // nil: no policy, every call is forwarded
+	up       upstream.Upstream
+	log      *slog.Logger
+	server   *mcp.Server
+	profile  policy.Profile
+	resolver policy.Resolver // nil: calls carry no resources
+	engine   policy.Engine   // nil: no policy, every call is forwarded
 
 	mu      sync.Mutex
 	session *mcp.ClientSession      // nil until connected, and after a failure
@@ -55,6 +56,10 @@ func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 // SetProfile sets how the upstream's tools are classified. The default reads
 // MCP annotations. Call it before Sync.
 func (g *Gateway) SetProfile(p policy.Profile) { g.profile = p }
+
+// SetResolver sets how the resources a call acts on are found and described
+// for policy. Call it before serving.
+func (g *Gateway) SetResolver(r policy.Resolver) { g.resolver = r }
 
 // EnablePolicy makes e decide every call before it is forwarded. Call it
 // before serving.
@@ -187,13 +192,20 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 		return nil
 	}
 	in := policy.Input{
-		Upstream: g.up.Name(),
-		Tool:     policy.ToolInput{Name: name, Class: class},
-		Args:     map[string]any{},
+		Upstream:  g.up.Name(),
+		Tool:      policy.ToolInput{Name: name, Class: class},
+		Args:      map[string]any{},
+		Resources: []policy.Resource{},
 	}
 	if len(req.Params.Arguments) > 0 {
 		if err := json.Unmarshal(req.Params.Arguments, &in.Args); err != nil {
 			return g.deny(ctx, name, nil, "arguments must be a JSON object")
+		}
+	}
+	if g.resolver != nil {
+		in.Resources = g.resolver.Resolve(ctx, name, in.Args, g.internalCall)
+		if b, err := json.Marshal(in.Resources); err == nil && len(in.Resources) > 0 {
+			audit.SetResources(ctx, b)
 		}
 	}
 	if ss := req.Session; ss != nil {
@@ -217,6 +229,18 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 		return g.deny(ctx, name, reasons, "")
 	}
 	return nil
+}
+
+// internalCall calls an upstream tool for the gateway itself, e.g. to look up
+// a resource's environment. It skips policy and the agent audit trail.
+func (g *Gateway) internalCall(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error) {
+	params := &mcp.CallToolParams{Name: tool, Arguments: args}
+	res, err := g.forward(ctx, params)
+	if err != nil && notDelivered(err) {
+		res, err = g.forward(ctx, params)
+	}
+	g.log.Debug("internal call", "tool", tool, "error", err)
+	return res, err
 }
 
 func (g *Gateway) deny(ctx context.Context, name string, reasons []string, internal string) *mcp.CallToolResult {

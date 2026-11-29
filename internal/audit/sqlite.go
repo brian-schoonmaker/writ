@@ -33,6 +33,7 @@ var migrations = []struct{ column, ddl string }{
 	{"class", `ALTER TABLE events ADD COLUMN class TEXT NOT NULL DEFAULT ''`},
 	{"decision_id", `ALTER TABLE events ADD COLUMN decision_id TEXT NOT NULL DEFAULT ''`},
 	{"policy_revision", `ALTER TABLE events ADD COLUMN policy_revision TEXT NOT NULL DEFAULT ''`},
+	{"resources", `ALTER TABLE events ADD COLUMN resources TEXT NOT NULL DEFAULT ''`},
 }
 
 // SQLite is a Log backed by a SQLite file.
@@ -95,10 +96,10 @@ func (s *SQLite) Begin(ctx context.Context, ev *Event) error {
 		ev.Outcome = Started
 	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO events (time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO events (time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision, resources)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ev.Time.UTC().Format(time.RFC3339Nano), ev.Upstream, ev.Session, ev.Client, ev.Tool, ev.Class,
-		string(ev.Args), string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision)
+		string(ev.Args), string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision, string(ev.Resources))
 	if err != nil {
 		return fmt.Errorf("record audit event: %w", err)
 	}
@@ -109,8 +110,8 @@ func (s *SQLite) Begin(ctx context.Context, ev *Event) error {
 // Finish implements Log.
 func (s *SQLite) Finish(ctx context.Context, ev *Event) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE events SET class = ?, outcome = ?, error = ?, duration_ms = ?, decision_id = ?, policy_revision = ? WHERE id = ?`,
-		ev.Class, string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision, ev.ID)
+		`UPDATE events SET class = ?, outcome = ?, error = ?, duration_ms = ?, decision_id = ?, policy_revision = ?, resources = ? WHERE id = ?`,
+		ev.Class, string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision, string(ev.Resources), ev.ID)
 	if err != nil {
 		return fmt.Errorf("finish audit event %d: %w", ev.ID, err)
 	}
@@ -141,7 +142,7 @@ func (s *SQLite) List(ctx context.Context, q Query) ([]Event, error) {
 	args = append(args, limit)
 
 	// Only constant fragments are concatenated; every value is a placeholder.
-	query := `SELECT id, time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision` + //nolint:gosec // constant fragments only
+	query := `SELECT id, time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision, resources` + //nolint:gosec // constant fragments only
 		` FROM events ` + where + ` ORDER BY id ` + order + ` LIMIT ?`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -152,13 +153,16 @@ func (s *SQLite) List(ctx context.Context, q Query) ([]Event, error) {
 	var out []Event
 	for rows.Next() {
 		var ev Event
-		var ts, argsText, outcome string
+		var ts, argsText, outcome, resources string
 		if err := rows.Scan(&ev.ID, &ts, &ev.Upstream, &ev.Session, &ev.Client, &ev.Tool, &ev.Class,
-			&argsText, &outcome, &ev.Error, &ev.DurationMS, &ev.DecisionID, &ev.PolicyRevision); err != nil {
+			&argsText, &outcome, &ev.Error, &ev.DurationMS, &ev.DecisionID, &ev.PolicyRevision, &resources); err != nil {
 			return nil, err
 		}
 		ev.Time, _ = time.Parse(time.RFC3339Nano, ts)
 		ev.Args = []byte(argsText)
+		if resources != "" {
+			ev.Resources = []byte(resources)
+		}
 		ev.Outcome = Outcome(outcome)
 		out = append(out, ev)
 	}

@@ -39,7 +39,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 2 ✅ | Render adapter + Render simulator | offline / free account | Agent with no key uses all 53 Render tools via the gateway (simulator offline; `make render-real` for mcp.render.com) |
 | 3 ✅ | Audit log (`writ audit tail`) | offline | Every call recorded (incl. unknown tools) with client, session, redacted args, outcome; fail-closed; readable via curl and `writ audit tail` |
 | 4 ✅ | Tool classes + policy (embedded OPA, bundles) | offline | Unclassified tools denied; switching Render to read-only in `policies/` denies `trigger_deploy` within ~2s, no restart |
-| 5 | Resource-aware Rego policies | offline | Staging deploy allowed, prod denied; Rego tests |
+| 5 ✅ | Resource-aware Rego policies (protected environments) | offline | Staging deploy allowed, production deploy denied with service + environment named; unknown targets denied; Rego tests |
 | 6 | Human approval (`writ approve`, minimal web UI) | offline | Prod deploy blocks → approve → proceeds; audit records approver |
 | 7 | Agent identity: short-lived Writ tokens | offline | Expired/revoked tokens rejected; audit shows agent + on-behalf-of |
 | 8 | Second real upstream (filesystem or GitHub MCP) | offline / free account | Same policy and audit, config-only change |
@@ -73,3 +73,4 @@ Each slice has:
 | 2 | [02-render-adapter.md](slices/02-render-adapter.md) | [slice-02.sh](../scripts/validate/slice-02.sh) |
 | 3 | [03-audit-log.md](slices/03-audit-log.md) | [slice-03.sh](../scripts/validate/slice-03.sh) |
 | 4 | [04-policy.md](slices/04-policy.md) | [slice-04.sh](../scripts/validate/slice-04.sh) |
+| 5 | [05-resource-policy.md](slices/05-resource-policy.md) | [slice-05.sh](../scripts/validate/slice-05.sh) |

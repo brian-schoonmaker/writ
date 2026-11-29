@@ -63,7 +63,9 @@ make stop     # stop and remove the containers
 
 Every tool call is decided by policy (OPA, loaded as a bundle from the
 `policy` service) before it is forwarded. Edit `policies/writ/data.json` to put
-an upstream in read-only mode; gateways pick it up within seconds. Test and
+an upstream in read-only mode or change which environments are protected
+(production is, by default: agents can deploy to staging but not
+production); gateways pick it up within seconds. Test and
 inspect policy with `writ policy test` and `writ policy eval`.
 
 Every tool call through a gateway is recorded. Follow it with `make audit`, or

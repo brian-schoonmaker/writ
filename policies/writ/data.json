@@ -5,7 +5,14 @@
       "mode": "readwrite"
     },
     "render": {
-      "mode": "readwrite"
+      "mode": "readwrite",
+      "environments": {
+        "evm-sim-staging": "staging",
+        "evm-sim-production": "production"
+      },
+      "protected_environments": [
+        "production"
+      ]
     }
   }
 }

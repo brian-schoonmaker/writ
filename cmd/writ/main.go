@@ -101,6 +101,7 @@ func serve(args []string) error {
 	defer func() { _ = gw.Close() }()
 	if *upPreset == "render" {
 		gw.SetProfile(render.Profile())
+		gw.SetResolver(render.NewResolver(30 * time.Second))
 	}
 
 	var auditLog audit.Log

@@ -56,7 +56,8 @@ expect_ok "go build" "go build -o bin/ ./cmd/..."
 step "writ policy test runs the Rego unit tests"
 out=$(run "./bin/writ policy test")
 printf '%s\n' "$out" | tail -n 1 | sed 's/^/     /'
-expect_contains "all policy tests pass" "10/10 policy tests passed" "$out"
+total=$(printf '%s\n' "$out" | sed -n 's|^\([0-9]*\)/\([0-9]*\) policy tests passed$|\1 \2|p')
+expect_eq "all policy tests pass" yes "$(set -- $total; [ -n "${1:-}" ] && [ "$1" = "$2" ] && echo yes || echo no)"
 
 step "writ policy eval answers what-if questions"
 out=$(run "./bin/writ policy eval -upstream render -tool trigger_deploy -class destructive")
