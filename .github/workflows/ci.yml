@@ -18,8 +18,8 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
-      - name: Validate slice 0
-        run: SKIP_GO_TEST=1 make validate SLICE=0
+      - name: Validate all slices
+        run: SKIP_GO_TEST=1 make validate-all
       - name: Server logs
         if: failure()
         run: docker compose logs

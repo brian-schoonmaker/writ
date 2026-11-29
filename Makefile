@@ -2,9 +2,11 @@ GOLANGCI_LINT_VERSION := v2.14.0
 # MCP Inspector is optional and requires Node.js 22+.
 INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
-FAKEMCP_URL := http://localhost:8090/mcp
+# Servers make start waits for. The gateway answers /healthz only once it has
+# synced the upstream's tools.
+READY_URLS := http://localhost:8090/mcp http://localhost:8790/healthz
 
-.PHONY: help build test lint fmt tidy start stop restart status logs validate validate-all fake fake-http probe inspect clean
+.PHONY: help build test lint fmt tidy start stop restart status logs validate validate-all fake fake-http probe gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -26,12 +28,14 @@ tidy: ## Tidy go.mod/go.sum
 
 start: ## Build and start the servers in Docker, then wait until they answer
 	$(COMPOSE) up -d --build
-	@printf 'waiting for %s ' $(FAKEMCP_URL); \
-	for i in $$(seq 1 40); do \
-		if curl -s -o /dev/null $(FAKEMCP_URL); then echo ok; exit 0; fi; \
-		printf .; sleep 0.25; \
-	done; \
-	echo; echo 'fakemcp did not become ready; see: make logs' >&2; exit 1
+	@for url in $(READY_URLS); do \
+		printf 'waiting for %s ' $$url; \
+		for i in $$(seq 1 80); do \
+			if curl -s -o /dev/null $$url; then echo ok; continue 2; fi; \
+			printf .; sleep 0.25; \
+		done; \
+		echo; echo "$$url did not become ready; see: make logs" >&2; exit 1; \
+	done
 
 stop: ## Stop and remove the Docker servers
 	$(COMPOSE) down
@@ -59,6 +63,9 @@ fake-http: ## Run the fake upstream locally over HTTP on :8090 (no Docker)
 
 probe: build ## List the fake upstream's tools with mcpprobe
 	./bin/mcpprobe -cmd ./bin/fakemcp tools
+
+gateway: build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
+	./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp -v
 
 inspect: build ## Open MCP Inspector's web UI against the fake upstream (Node 22+)
 	$(INSPECTOR) ./bin/fakemcp

@@ -1,6 +1,6 @@
 # 2. Upstream adapters as a composable seam
 
-Date: 2026-11-28 · Status: accepted (interfaces land in slices 1–2)
+Date: 2026-11-28 · Status: accepted · `Upstream` landed in slice 1 (`internal/upstream`); `Profile` and `CredentialSource` land in slices 2–4
 
 ## Context
 

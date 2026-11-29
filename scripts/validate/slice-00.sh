@@ -45,15 +45,7 @@ expect_eq "exit code is 1" 1 "$code"
 expect_contains "error says not found" 'not found' "$out"
 
 step "make start brings up the Docker servers"
-owner=$(port_owner 8090)
-case "$owner" in
-"" | com.docke* | docker*) ;;
-*)
-	fail "port 8090 is free for Docker" "held by $owner; stop it (e.g. Ctrl-C a 'make fake-http') and re-run"
-	summary
-	exit 1
-	;;
-esac
+require_ports_free
 out=$(run "make start")
 printf '%s\n' "$out" | tail -n 1 | sed 's/^/     /'
 expect_contains "server answered" "$MCP_URL ok" "$out"

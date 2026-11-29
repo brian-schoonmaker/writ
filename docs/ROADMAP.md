@@ -34,8 +34,8 @@ profile from MCP tool annotations and treats anything unannotated as
 
 | # | Slice | Cost | Human validation |
 |---|---|---|---|
-| 0 | Skeleton: module, CI, lint, fake upstream, `mcpprobe` | offline | `make test` green; `make probe` lists 5 tools with expected hints |
-| 1 | Pass-through proxy (generic adapter) | offline | `mcpprobe` against the gateway shows the fake upstream's tools; calls round-trip |
+| 0 ✅ | Skeleton: module, CI, lint, fake upstream, `mcpprobe` | offline | `make test` green; `make probe` lists 5 tools with expected hints |
+| 1 ✅ | Pass-through proxy (generic adapter) | offline | Gateway on :8790 mirrors the upstream's tools exactly; calls, errors, and an upstream restart pass through |
 | 2 | Render adapter + Render simulator | offline / free account | Simulator: Render tool names served offline. Real: `list_services` via the gateway, no key in the agent config |
 | 3 | Audit log (`writ audit tail`) | offline | Three calls produce three accurate, redacted entries |
 | 4 | Tool classes + static policy | offline | In read-only mode `trigger_deploy` is denied with a reason the agent repeats |
@@ -69,3 +69,4 @@ Each slice has:
 | Slice | Doc | Script |
 |---|---|---|
 | 0 | [00-skeleton.md](slices/00-skeleton.md) | [slice-00.sh](../scripts/validate/slice-00.sh) |
+| 1 | [01-pass-through-proxy.md](slices/01-pass-through-proxy.md) | [slice-01.sh](../scripts/validate/slice-01.sh) |

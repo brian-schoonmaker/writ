@@ -79,13 +79,16 @@ require() {
 
 MCP_HEADERS="-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream'"
 
-# mcp_init: open a session against $MCP_URL and set SID. Prints both curls.
+# mcp_init: open a session against $MCP_URL. Sets SID, and INIT_RESP to the
+# initialize result. Prints both curls.
 mcp_init() {
 	local body='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"'"$MCP_PROTOCOL"'","capabilities":{},"clientInfo":{"name":"validate","version":"0"}}}'
-	show "curl -s -D - -o /dev/null $MCP_URL $MCP_HEADERS -d '$body'"
-	SID=$(eval "curl -s -D - -o /dev/null $MCP_URL $MCP_HEADERS -d '$body'" |
-		awk 'tolower($1)=="mcp-session-id:" {print $2}' | tr -d '\r')
-	printf '     SID=%s\n' "$SID"
+	show "curl -s -i $MCP_URL $MCP_HEADERS -d '$body'"
+	local raw
+	raw=$(eval "curl -s -i $MCP_URL $MCP_HEADERS -d '$body'")
+	SID=$(printf '%s\n' "$raw" | awk 'tolower($1)=="mcp-session-id:" {print $2}' | tr -d '\r')
+	INIT_RESP=$(printf '%s\n' "$raw" | tail -n 1)
+	printf '     %s\n     SID=%s\n' "$(printf '%s' "$INIT_RESP" | cut -c1-200)" "$SID"
 
 	local note_body='{"jsonrpc":"2.0","method":"notifications/initialized"}'
 	show "curl -s -o /dev/null -w '%{http_code}' $MCP_URL $MCP_HEADERS -H 'Mcp-Session-Id: $SID' -d '$note_body'"
@@ -115,6 +118,27 @@ mcp_tool() {
 
 # port_owner PORT: print what is listening on PORT, if anything.
 port_owner() { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1" (pid "$2")"}'; }
+
+# Ports the Docker servers publish (see docker-compose.yml).
+SERVER_PORTS="8090 8790"
+
+# require_ports_free [PORT...]: stop early, naming the culprit, if a non-Docker
+# process holds a port the Docker servers need.
+require_ports_free() {
+	local p owner
+	for p in ${*:-$SERVER_PORTS}; do
+		owner=$(port_owner "$p")
+		case "$owner" in
+		"" | com.docke* | docker*) ;;
+		*)
+			fail "port $p is free for Docker" "held by $owner; stop it and re-run"
+			summary
+			exit 1
+			;;
+		esac
+	done
+	pass "ports ${*:-$SERVER_PORTS} are free for Docker"
+}
 
 summary() {
 	printf '\n%s' "$B"

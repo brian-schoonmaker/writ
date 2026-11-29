@@ -52,13 +52,17 @@ make logs     # follow logs (Ctrl-C to exit)
 make stop     # stop and remove the containers
 ```
 
-| Server | URL |
-|---|---|
-| fake upstream | http://localhost:8090/mcp |
+| Server | URL | What it is |
+|---|---|---|
+| gateway | http://localhost:8790/mcp | Writ; agents connect here |
+| fake upstream | http://localhost:8090/mcp | Offline stand-in for a real MCP server |
 
 ```sh
-./bin/mcpprobe -url http://localhost:8090/mcp call list_items
+./bin/mcpprobe -url http://localhost:8790/mcp call list_items   # through Writ
 ```
+
+Point an MCP client at the gateway, e.g. Claude Code:
+`claude mcp add --transport http writ-local http://localhost:8790/mcp`.
 
 `make fake-http` runs the same server without Docker. Either way the fake
 upstream keeps data in memory, so a restart resets it to `alpha` and `beta`.
@@ -69,6 +73,9 @@ With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 ## Layout
 
 ```
+cmd/writ              the gateway (writ serve)
+internal/gateway      mirrors upstream tools and forwards calls
+internal/upstream     upstream adapters: HTTP and stdio (any MCP server)
 Dockerfile            one image with every binary
 docker-compose.yml    the servers `make start` runs
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)

@@ -15,8 +15,11 @@ the server returned.
 ## Start the server
 
 ```sh
-make start    # fake upstream at http://localhost:8090/mcp (make stop when done)
+make start    # gateway at :8790, fake upstream at :8090 (make stop when done)
 ```
+
+The examples use the fake upstream. Set `URL=http://localhost:8790/mcp` to
+talk to the Writ gateway instead; the requests are identical.
 
 ## Setup (once per shell)
 

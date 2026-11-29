@@ -1,10 +1,27 @@
 name: writ
 
 services:
+  # Offline stand-in for a real upstream MCP server.
   fakemcp:
     build: .
     image: writ:dev
     command: ["fakemcp", "-http", ":8090"]
     ports:
       - "8090:8090"
+    restart: unless-stopped
+
+  # The Writ gateway. Agents connect here; it forwards to the upstream.
+  gateway:
+    image: writ:dev
+    command:
+      - writ
+      - serve
+      - -listen=:8790
+      - -upstream-name=fake
+      - -upstream-url=http://fakemcp:8090/mcp
+      - -v
+    ports:
+      - "8790:8790"
+    depends_on:
+      - fakemcp
     restart: unless-stopped
