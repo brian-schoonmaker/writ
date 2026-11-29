@@ -31,6 +31,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/k8sapi"
+	"github.com/brian-schoonmaker/writ/internal/k8sapprove"
 	"github.com/brian-schoonmaker/writ/internal/k8sauth"
 	"github.com/brian-schoonmaker/writ/internal/notify"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
@@ -47,6 +48,7 @@ commands:
   policy     test, build, serve, and evaluate policy bundles
   token      issue, list, and revoke agent tokens
   approvals  list calls waiting for approval
+  approvals-site  serve the approvals site for every gateway in a Kubernetes cluster
   approve    approve a waiting call (writ approve <id>)
   deny       deny a waiting call (writ deny <id>)
   version  print the version
@@ -69,6 +71,8 @@ func main() {
 		err = policyCmd(os.Args[2:])
 	case "token":
 		err = tokenCmd(os.Args[2:])
+	case "approvals-site":
+		err = approvalsSite(os.Args[2:])
 	case "approvals":
 		err = approvalsCmd(os.Args[2:])
 	case "approve":
@@ -110,6 +114,7 @@ func serve(args []string) error {
 	oidcClientID := fs.String("oidc-client-id", "writ", "OAuth client ID registered with the OIDC issuer")
 	oidcSecretEnv := fs.String("oidc-client-secret-env", "WRIT_OIDC_CLIENT_SECRET", "environment variable holding the OAuth client secret")
 	oidcBackchannel := fs.String("oidc-backchannel", "", "reach the issuer at this base URL for server-to-server calls when it differs from what browsers use (e.g. http://idp:8796 in Docker)")
+	k8sApprovals := fs.Bool("k8s-approvals", false, "store approval requests as Kubernetes AccessRequests in the pod's namespace, decided on the cluster's approvals site (in a pod)")
 	webhookEnv := fs.String("approvals-webhook-env", "", "post approval requests and decisions to the Slack-compatible incoming webhook URL in this environment variable")
 	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
 	verbose := fs.Bool("v", false, "log every forwarded call")
@@ -166,7 +171,21 @@ func serve(args []string) error {
 	// Approvals are resolved on the approvals site or through the admin API;
 	// with neither, calls that need approval are denied.
 	var approvals *approval.Store
-	if *adminListen != "" || *approvalsListen != "" {
+	switch {
+	case *k8sApprovals && (*approvalsListen != "" || *webhookEnv != ""):
+		return errors.New("-k8s-approvals: the cluster's approvals site (writ approvals-site) serves the site and sends notifications; drop -approvals-listen and -approvals-webhook-env")
+	case *k8sApprovals:
+		kube, err := k8sapi.InCluster()
+		if err != nil {
+			return err
+		}
+		queue := k8sapprove.NewQueue(kube)
+		// On SIGTERM, end waiting calls first so their AccessRequests say
+		// Canceled and the HTTP server can drain.
+		go func() { <-ctx.Done(); queue.Close() }()
+		gw.EnableApprovals(queue, *approvalTimeout, *approvalMax)
+		log.Info("approval requests stored as AccessRequests", "namespace", kube.Namespace)
+	case *adminListen != "" || *approvalsListen != "":
 		approvals = approval.NewStore()
 	}
 	if *adminListen != "" {
@@ -223,13 +242,23 @@ func serve(args []string) error {
 		var queue approval.Queue = approvals
 		var link func(string) string
 		if *approvalsListen != "" {
-			site, err := startApprovals(ctx, approvalsFlags{
+			site, err := newApprovalsSite(approvalsFlags{
 				listen: *approvalsListen, url: *approvalsURL, issuer: *oidcIssuer, clientID: *oidcClientID,
 				secretEnv: *oidcSecretEnv, backchannel: *oidcBackchannel,
-			}, approvals, opa, log)
+			}, approvalweb.Memory{S: approvals}, opa, log)
 			if err != nil {
 				return err
 			}
+			ln, err := net.Listen("tcp", *approvalsListen)
+			if err != nil {
+				return err
+			}
+			log.Info("serving the approvals site", "addr", *approvalsListen, "url", site.BaseURL.String(), "oidc_issuer", *oidcIssuer)
+			go func() {
+				if err := serveUntilDone(ctx, ln, site.Handler()); err != nil {
+					log.Error("approvals site stopped", "error", err)
+				}
+			}()
 			link = site.Link
 		}
 		if *webhookEnv != "" {
@@ -405,34 +434,34 @@ type approvalsFlags struct {
 	listen, url, issuer, clientID, secretEnv, backchannel string
 }
 
-// startApprovals serves the approvals site in the background.
-func startApprovals(ctx context.Context, f approvalsFlags, store *approval.Store, opa *policy.OPA, log *slog.Logger) (*approvalweb.Server, error) {
+// newApprovalsSite configures the approvals site.
+func newApprovalsSite(f approvalsFlags, store approvalweb.Store, opa *policy.OPA, log *slog.Logger) (*approvalweb.Server, error) {
 	if opa == nil {
-		return nil, errors.New("-approvals-listen needs -policy-config: policy decides who may approve")
+		return nil, errors.New("the approvals site needs -policy-config: policy decides who may approve")
 	}
 	if f.issuer == "" {
-		return nil, errors.New("-approvals-listen needs -oidc-issuer: approvers sign in with SSO")
+		return nil, errors.New("the approvals site needs -oidc-issuer: approvers sign in with SSO")
 	}
 	secret := os.Getenv(f.secretEnv)
 	if secret == "" {
-		return nil, fmt.Errorf("-approvals-listen: the OIDC client secret variable %s is not set", f.secretEnv)
+		return nil, fmt.Errorf("the approvals site: the OIDC client secret variable %s is not set", f.secretEnv)
 	}
 	if f.url == "" {
 		_, port, err := net.SplitHostPort(f.listen)
 		if err != nil {
-			return nil, fmt.Errorf("-approvals-listen %q: %w", f.listen, err)
+			return nil, fmt.Errorf("approvals listen address %q: %w", f.listen, err)
 		}
 		f.url = "http://localhost:" + port
 	}
 	base, err := url.Parse(strings.TrimRight(f.url, "/"))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return nil, fmt.Errorf("-approvals-url %q must be an http(s) URL", f.url)
+		return nil, fmt.Errorf("approvals URL %q must be an http(s) URL", f.url)
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	site := &approvalweb.Server{
+	return &approvalweb.Server{
 		BaseURL: base,
 		Issuer:  f.issuer,
 		Login: &oidc.Provider{
@@ -443,16 +472,60 @@ func startApprovals(ctx context.Context, f approvalsFlags, store *approval.Store
 		Policy: opa,
 		Key:    key,
 		Log:    log,
+	}, nil
+}
+
+// approvalsSite runs the approvals site on its own, over the cluster's
+// AccessRequests (writ approvals-site, in a pod).
+func approvalsSite(args []string) error {
+	fs := flag.NewFlagSet("approvals-site", flag.ExitOnError)
+	listen := fs.String("listen", ":8795", "listen address")
+	siteURL := fs.String("url", "", "the site's public URL (links, OIDC redirect base)")
+	issuer := fs.String("oidc-issuer", "", "OpenID Connect issuer approvers sign in with")
+	clientID := fs.String("oidc-client-id", "writ", "OAuth client ID")
+	secretEnv := fs.String("oidc-client-secret-env", "WRIT_OIDC_CLIENT_SECRET", "environment variable holding the OAuth client secret")
+	backchannel := fs.String("oidc-backchannel", "", "reach the issuer at this base URL for server-to-server calls")
+	policyConfig := fs.String("policy-config", "", "OPA configuration naming the policy bundle (decides who may approve)")
+	webhookEnv := fs.String("webhook-env", "", "post requests and decisions to the Slack-compatible webhook URL in this environment variable")
+	_ = fs.Parse(args)
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *policyConfig == "" {
+		return errors.New("-policy-config is required: policy decides who may approve")
 	}
-	ln, err := net.Listen("tcp", f.listen)
+	cfg, err := policy.LoadOPAConfig(*policyConfig)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	log.Info("serving the approvals site", "addr", f.listen, "url", base.String(), "oidc_issuer", f.issuer)
-	go func() {
-		if err := serveUntilDone(ctx, ln, site.Handler()); err != nil {
-			log.Error("approvals site stopped", "error", err)
-		}
-	}()
-	return site, nil
+	readyCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	opa, err := policy.NewOPA(readyCtx, cfg, "writ-approvals")
+	if err != nil {
+		return err
+	}
+	defer opa.Close(context.WithoutCancel(ctx))
+
+	kube, err := k8sapi.InCluster()
+	if err != nil {
+		return err
+	}
+	store := &k8sapprove.Store{API: kube}
+	site, err := newApprovalsSite(approvalsFlags{listen: *listen, url: *siteURL, issuer: *issuer, clientID: *clientID, secretEnv: *secretEnv, backchannel: *backchannel}, store, opa, log)
+	if err != nil {
+		return err
+	}
+	if hook := os.Getenv(*webhookEnv); *webhookEnv != "" && hook == "" {
+		log.Info("approval notifications disabled: webhook variable is empty", "webhook_env", *webhookEnv)
+	} else if *webhookEnv != "" {
+		go (&approval.Poller{List: store.List, Notifier: &notify.Webhook{URL: hook}, Link: site.Link, Log: log}).Run(ctx)
+		log.Info("approval notifications enabled", "webhook_env", *webhookEnv)
+	}
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return err
+	}
+	log.Info("serving the approvals site for the cluster's AccessRequests", "addr", *listen, "url", site.BaseURL.String(), "oidc_issuer", *issuer)
+	return serveUntilDone(ctx, ln, site.Handler())
 }

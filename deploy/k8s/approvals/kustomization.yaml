@@ -1,0 +1,11 @@
+# The approvals site for the whole cluster: approvers sign in with SSO and
+# decide AccessRequests from every gateway. Needs, in writ-system:
+#   ConfigMap writ-approvals: url, oidcIssuer, oidcClientId, oidcBackchannel (may be "")
+#   Secret    writ-approvals: oidcClientSecret, webhookURL (may be "")
+# (deploy/k8s/demo/approvals-config.yaml has offline demo values.)
+# Apply after deploy/k8s with: kubectl apply -k deploy/k8s/approvals
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rbac.yaml
+  - deployment.yaml

@@ -10,6 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -63,8 +64,9 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 
 	// The gateway's own identity rather than the namespace's default
-	// ServiceAccount. It needs no RBAC: token exchange verifies agents with
-	// service account issuer discovery, which every ServiceAccount may read.
+	// ServiceAccount. Token exchange needs no RBAC (service account issuer
+	// discovery is readable by every ServiceAccount); approvals need the
+	// writ-gateway role below, in this namespace only.
 	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
 		sa.Labels = labels(up.Name)
@@ -73,12 +75,30 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, fmt.Errorf("serviceaccount: %w", err)
 	}
 
+	// AccessRequests in this namespace only: create, read, and mark them
+	// Pending/Expired/Canceled. Approving is reserved for the approvals site
+	// by the writ-accessrequests admission policy.
+	rb := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, rb, func() error {
+		rb.Labels = labels(up.Name)
+		rb.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: GatewayClusterRole}
+		rb.Subjects = []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: name, Namespace: up.Namespace}}
+		return controllerutil.SetControllerReference(&up, rb, r.Scheme())
+	}); err != nil {
+		return ctrl.Result{}, fmt.Errorf("rolebinding: %w", err)
+	}
+
 	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
 		r.mutateDeployment(&up, dep)
 		// The gateway reads its config at startup: a new hash rolls the pods
 		// when grants or the OPA config change.
-		dep.Spec.Template.Annotations = map[string]string{ConfigHashAnnotation: configHash(cm.Data)}
+		// Set, don't replace: other annotations (e.g. kubectl rollout
+		// restart's restartedAt) must survive reconciles.
+		if dep.Spec.Template.Annotations == nil {
+			dep.Spec.Template.Annotations = map[string]string{}
+		}
+		dep.Spec.Template.Annotations[ConfigHashAnnotation] = configHash(cm.Data)
 		return controllerutil.SetControllerReference(&up, dep, r.Scheme())
 	}); err != nil {
 		return ctrl.Result{}, fmt.Errorf("deployment: %w", err)
@@ -114,6 +134,10 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	meta.SetStatusCondition(&up.Status.Conditions, cond)
 	return ctrl.Result{}, r.Status().Update(ctx, &up)
 }
+
+// GatewayClusterRole is bound in each gateway's namespace
+// (deploy/k8s/controller/rbac.yaml).
+const GatewayClusterRole = "writ-gateway"
 
 // ConfigHashAnnotation on the gateway pod template changes whenever the
 // generated configuration does.
@@ -192,6 +216,7 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 		"-audit-db=/data/audit.db",
 		"-identity-dir=/data",
 		"-policy-config=/etc/writ/opa.yaml",
+		"-k8s-approvals",
 	}
 	if len(up.Spec.ServiceAccountGrants) > 0 {
 		args = append(args, "-k8s-token-exchange=/etc/writ/grants.json")
@@ -269,6 +294,7 @@ func (r *UpstreamReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ConfigMap{}).
 		Owns(&corev1.ServiceAccount{}).
+		Owns(&rbacv1.RoleBinding{}).
 		Named("mcpupstream").
 		Complete(r)
 }

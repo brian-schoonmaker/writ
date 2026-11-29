@@ -1,0 +1,25 @@
+# Offline demo configuration for the approvals site (deploy/k8s/approvals):
+# the dev IdP and inbox below, reached by browsers through
+# `make kind-forward` (site :8795, IdP :8796, inbox :8797). With a real IdP,
+# set its issuer, your client ID and secret, and a Slack webhook URL.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: writ-approvals
+  namespace: writ-system
+data:
+  url: http://localhost:8795
+  oidcIssuer: http://localhost:8796
+  oidcClientId: writ
+  # The site reaches the IdP inside the cluster; browsers use localhost.
+  oidcBackchannel: http://writ-idp.writ-demo.svc:8796
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: writ-approvals
+  namespace: writ-system
+stringData:
+  # Only works with the dev IdP below.
+  oidcClientSecret: dev_oidc_secret_not_a_secret
+  webhookURL: http://writ-inbox.writ-demo.svc:8797/hook

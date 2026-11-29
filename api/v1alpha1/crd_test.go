@@ -120,6 +120,7 @@ func compare(t *testing.T, where string, typ reflect.Type, s map[string]any) {
 func TestCRDsMatchGoTypes(t *testing.T) {
 	compare(t, "", reflect.TypeFor[v1.WritPolicy](), schemaOf(t, "../../deploy/k8s/crds/writ.dev_writpolicies.yaml"))
 	compare(t, "", reflect.TypeFor[v1.MCPUpstream](), schemaOf(t, "../../deploy/k8s/crds/writ.dev_mcpupstreams.yaml"))
+	compare(t, "", reflect.TypeFor[v1.AccessRequest](), schemaOf(t, "../../deploy/k8s/crds/writ.dev_accessrequests.yaml"))
 }
 
 func TestDeepCopyIsDeep(t *testing.T) {

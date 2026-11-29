@@ -1,0 +1,87 @@
+# DEVELOPMENT ONLY: an offline OpenID Connect provider (sign in by clicking
+# a user) and a webhook inbox standing in for Slack.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: writ-dev-idp
+  namespace: writ-demo
+stringData:
+  clientSecret: dev_oidc_secret_not_a_secret
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writ-idp
+  namespace: writ-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: writ-idp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: writ-idp}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: idp
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command: [writ-dev, idp, -listen=:8796, -issuer=http://localhost:8796, -redirect=http://localhost:8795/callback,
+                    "-users=alice@example.com,bob@example.com,mallory@example.net"]
+          env:
+            - name: WRIT_DEV_OIDC_SECRET
+              valueFrom: {secretKeyRef: {name: writ-dev-idp, key: clientSecret}}
+          ports: [{name: http, containerPort: 8796}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: writ-idp
+  namespace: writ-demo
+spec:
+  selector: {app.kubernetes.io/name: writ-idp}
+  ports: [{name: http, port: 8796, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writ-inbox
+  namespace: writ-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: writ-inbox}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: writ-inbox}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: inbox
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command: [writ-dev, inbox, -listen=:8797]
+          ports: [{name: http, containerPort: 8797}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: writ-inbox
+  namespace: writ-demo
+spec:
+  selector: {app.kubernetes.io/name: writ-inbox}
+  ports: [{name: http, port: 8797, targetPort: http}]

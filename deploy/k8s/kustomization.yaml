@@ -4,6 +4,8 @@ kind: Kustomization
 resources:
   - crds/writ.dev_writpolicies.yaml
   - crds/writ.dev_mcpupstreams.yaml
+  - crds/writ.dev_accessrequests.yaml
   - controller/namespace.yaml
   - controller/rbac.yaml
   - controller/deployment.yaml
+  - controller/accessrequest-policy.yaml

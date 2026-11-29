@@ -76,7 +76,7 @@ logs: ## Follow the Docker servers' logs (Ctrl-C to exit)
 
 SLICE ?= 0
 validate: ## Run one slice's validation script: make validate SLICE=0
-	@bash scripts/validate/slice-$$(printf '%02d' $(SLICE)).sh
+	@s=$(SLICE); case $$s in *[!0-9]*) ;; *) s=$$(printf '%02d' $$s) ;; esac; bash scripts/validate/slice-$$s.sh
 
 validate-all: ## Run every slice's validation script in order
 	@set -e; for s in scripts/validate/slice-*.sh; do bash "$$s"; done
@@ -113,13 +113,21 @@ kind-up: ## Create the "writ" kind cluster, load writ:dev, deploy the controller
 	@for i in $$(seq 1 60); do $(KUBECTL) -n writ-demo get deploy/writ-gw-render >/dev/null 2>&1 && break; sleep 1; done
 	$(KUBECTL) -n writ-demo rollout restart deploy/writ-gw-render >/dev/null
 	$(KUBECTL) -n writ-demo rollout status deploy/writ-gw-render --timeout=120s
+	$(KUBECTL) apply -k deploy/k8s/approvals
+	$(KUBECTL) -n writ-system rollout restart deploy/writ-approvals >/dev/null
+	$(KUBECTL) -n writ-system rollout status deploy/writ-approvals --timeout=120s
 	@echo; echo "Ready. Use: kubectl --kubeconfig .writ/kubeconfig get mcpupstreams,writpolicies -A"
 
 kind-down: ## Delete the "writ" kind cluster
 	kind delete cluster --name $(KIND_CLUSTER) --kubeconfig $(KUBECONFIG_WRIT)
 
-kind-forward: ## Port-forward the demo gateway: MCP on :8794, admin on :9794 (Ctrl-C to stop)
-	$(KUBECTL) -n writ-demo port-forward deploy/writ-gw-render 8794:8080 9794:9090
+kind-forward: ## Port-forward the demo: gateway :8794 (admin :9794), approvals site :8795, dev IdP :8796, inbox :8797 (Ctrl-C to stop)
+	@trap 'kill 0' INT TERM EXIT; \
+	$(KUBECTL) -n writ-demo port-forward deploy/writ-gw-render 8794:8080 9794:9090 & \
+	$(KUBECTL) -n writ-system port-forward svc/writ-approvals 8795:8795 & \
+	$(KUBECTL) -n writ-demo port-forward svc/writ-idp 8796:8796 & \
+	$(KUBECTL) -n writ-demo port-forward svc/writ-inbox 8797:8797 & \
+	wait
 
 render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=main for latest)
 	bash scripts/render-catalog.sh $(RENDER_MCP_COMMIT)

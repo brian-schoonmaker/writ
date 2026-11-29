@@ -15,6 +15,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -313,8 +314,15 @@ func TestUpstreamIdentityAndGrants(t *testing.T) {
 	var dep appsv1.Deployment
 	_ = c.Get(ctx, key, &dep)
 	spec := dep.Spec.Template.Spec
-	if spec.ServiceAccountName != "writ-gw-render" || !slices.Contains(spec.Containers[0].Args, "-k8s-token-exchange=/etc/writ/grants.json") {
+	if spec.ServiceAccountName != "writ-gw-render" || !slices.Contains(spec.Containers[0].Args, "-k8s-token-exchange=/etc/writ/grants.json") ||
+		!slices.Contains(spec.Containers[0].Args, "-k8s-approvals") {
 		t.Fatalf("pod spec: sa=%q args=%v", spec.ServiceAccountName, spec.Containers[0].Args)
+	}
+	// AccessRequests: the namespaced binding to the fixed gateway role.
+	var rb rbacv1.RoleBinding
+	if err := c.Get(ctx, key, &rb); err != nil || rb.RoleRef.Kind != "ClusterRole" || rb.RoleRef.Name != controller.GatewayClusterRole ||
+		len(rb.Subjects) != 1 || rb.Subjects[0].Name != "writ-gw-render" || rb.Subjects[0].Namespace != "demo" || rb.OwnerReferences[0].Name != "render" {
+		t.Fatalf("rolebinding: %v %+v", err, rb)
 	}
 }
 
@@ -347,5 +355,19 @@ func TestConfigChangeRollsGateway(t *testing.T) {
 	}
 	if h2 := hash(); h2 == h1 {
 		t.Fatal("changing grants must change the pod template hash")
+	}
+
+	// kubectl rollout restart's annotation survives the next reconcile.
+	var dep appsv1.Deployment
+	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
+	_ = c.Get(ctx, key, &dep)
+	dep.Spec.Template.Annotations["kubectl.kubernetes.io/restartedAt"] = "2026-11-29T00:00:00Z"
+	if err := c.Update(ctx, &dep); err != nil {
+		t.Fatal(err)
+	}
+	hash()
+	_ = c.Get(ctx, key, &dep)
+	if dep.Spec.Template.Annotations["kubectl.kubernetes.io/restartedAt"] == "" {
+		t.Fatal("reconcile undid kubectl rollout restart")
 	}
 }

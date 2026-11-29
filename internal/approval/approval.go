@@ -46,6 +46,8 @@ type Request struct {
 	Reasons   []string        `json:"reasons"`
 	Client    string          `json:"client"`
 	Session   string          `json:"session"`
+	// Namespace is set for requests stored as Kubernetes AccessRequests.
+	Namespace string `json:"namespace,omitempty"`
 	// Agent and OnBehalfOf come from the caller's verified token, if any.
 	Agent      string `json:"agent,omitempty"`
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`

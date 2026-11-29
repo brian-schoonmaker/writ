@@ -132,3 +132,55 @@ type ServiceAccountGrant struct {
 	ServiceAccount string   `json:"serviceAccount"`
 	Scopes         []string `json:"scopes"`
 }
+
+// AccessRequest phases.
+const (
+	PhasePending  = "Pending"
+	PhaseApproved = "Approved"
+	PhaseDenied   = "Denied"
+	PhaseExpired  = "Expired"
+	PhaseCanceled = "Canceled"
+)
+
+// AccessRequestSpec is the call awaiting approval, written by the gateway
+// that holds it. Immutable (CRD validation).
+type AccessRequestSpec struct {
+	Upstream   string   `json:"upstream"`
+	Tool       string   `json:"tool"`
+	Class      string   `json:"class,omitempty"`
+	Args       string   `json:"args,omitempty"`      // redacted JSON
+	Resources  string   `json:"resources,omitempty"` // resolved targets, JSON
+	Reasons    []string `json:"reasons,omitempty"`
+	Agent      string   `json:"agent,omitempty"`
+	OnBehalfOf string   `json:"onBehalfOf,omitempty"`
+	Client     string   `json:"client,omitempty"`
+	Expires    string   `json:"expires"` // RFC 3339
+}
+
+// AccessRequestStatus is the outcome. Only the approvals site may set
+// Approved or Denied, and only the gateway Expired or Canceled (admission
+// policy writ-accessrequests); once it leaves Pending it never changes.
+type AccessRequestStatus struct {
+	Phase      string `json:"phase,omitempty"`
+	Approver   string `json:"approver,omitempty"`
+	Via        string `json:"via,omitempty"`
+	Comment    string `json:"comment,omitempty"`
+	ResolvedAt string `json:"resolvedAt,omitempty"`
+}
+
+// AccessRequest is a tool call waiting for a human, created by a gateway
+// when policy requires approval and decided on the approvals site.
+type AccessRequest struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   AccessRequestSpec   `json:"spec,omitempty"`
+	Status AccessRequestStatus `json:"status,omitempty"`
+}
+
+// AccessRequestList is a list of AccessRequest.
+type AccessRequestList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []AccessRequest `json:"items"`
+}

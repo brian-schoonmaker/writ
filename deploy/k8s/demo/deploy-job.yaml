@@ -1,0 +1,38 @@
+# A secretless agent asking to deploy production. Policy (protectedAction:
+# approve) makes it wait for an approver on the approvals site; it finishes
+# when someone approves or denies. Not in the kustomization: run it with
+# kubectl apply -f deploy/k8s/demo/deploy-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: deploy-prod
+  namespace: writ-demo
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: deploy-agent
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agent
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command: [mcpprobe, -timeout=300s, -url=http://writ-gw-render.writ-demo.svc:8080/mcp,
+                    -subject-token-file=/var/run/secrets/writ/token,
+                    call, trigger_deploy, '{"serviceId":"srv-sim-prod-api"}']
+          volumeMounts:
+            - {name: writ-token, mountPath: /var/run/secrets/writ, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: writ-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: "writ:render", expirationSeconds: 600, path: token}

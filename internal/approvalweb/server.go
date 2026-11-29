@@ -32,6 +32,29 @@ type Policy interface {
 	DecideApprover(ctx context.Context, in policy.ApproverInput) (policy.Decision, error)
 }
 
+// Store holds approval requests: in the gateway's memory (Memory) or as
+// Kubernetes AccessRequests (k8sapprove.Store).
+type Store interface {
+	List(ctx context.Context) ([]approval.Request, error)
+	Get(ctx context.Context, id string) (approval.Request, error)
+	// Resolve records a signed-in approver's decision.
+	Resolve(ctx context.Context, id string, approve bool, approver, comment string) (approval.Request, error)
+}
+
+// Memory adapts the gateway's in-memory approval.Store.
+type Memory struct{ S *approval.Store }
+
+// List implements Store.
+func (m Memory) List(context.Context) ([]approval.Request, error) { return m.S.List(""), nil }
+
+// Get implements Store.
+func (m Memory) Get(_ context.Context, id string) (approval.Request, error) { return m.S.Get(id) }
+
+// Resolve implements Store.
+func (m Memory) Resolve(_ context.Context, id string, approve bool, approver, comment string) (approval.Request, error) {
+	return m.S.ResolveVia(id, approve, approver, comment, approval.ViaSSO)
+}
+
 // Login is an OIDC sign-in (oidc.Provider implements it).
 type Login interface {
 	AuthCodeURL(ctx context.Context, state, nonce, verifier string) (string, error)
@@ -45,7 +68,7 @@ type Server struct {
 	BaseURL *url.URL
 	Issuer  string // the OIDC issuer, recorded with each approver
 	Login   Login
-	Store   *approval.Store
+	Store   Store
 	Policy  Policy
 	// Key signs session cookies. A random key per process is fine: a
 	// restart signs everyone out.
@@ -271,7 +294,12 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all := s.Store.List("")
+	all, err := s.Store.List(r.Context())
+	if err != nil {
+		s.Log.Error("list approvals", "error", err)
+		s.page(w, http.StatusBadGateway, "message", pageData{Title: "Approvals unavailable", Session: sess, Message: "Approval requests can't be loaded right now. Try again shortly."})
+		return
+	}
 	var pending, recent []approval.Request
 	for i := len(all) - 1; i >= 0; i-- { // newest first
 		if all[i].Status == approval.Pending {
@@ -288,8 +316,11 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, err := s.Store.Get(r.PathValue("id"))
+	req, err := s.Store.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
+		if !errors.Is(err, approval.ErrNotFound) {
+			s.Log.Error("get approval", "approval", r.PathValue("id"), "error", err)
+		}
 		s.page(w, http.StatusNotFound, "message", pageData{Title: "Not found", Session: sess, Message: "No approval request " + r.PathValue("id") + ". It may be old: the gateway keeps the most recent requests only.", Link: "/", LinkText: "All approvals"})
 		return
 	}
@@ -316,7 +347,7 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "action must be approve or deny", http.StatusBadRequest)
 		return
 	}
-	req, err := s.Store.Get(r.PathValue("id"))
+	req, err := s.Store.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.page(w, http.StatusNotFound, "message", pageData{Title: "Not found", Session: sess, Message: "No approval request " + r.PathValue("id") + ".", Link: "/", LinkText: "All approvals"})
 		return
@@ -332,13 +363,15 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	if len(comment) > 500 {
 		comment = comment[:500]
 	}
-	res, err := s.Store.ResolveVia(req.ID, action == "approve", sess.Email, comment, approval.ViaSSO)
+	res, err := s.Store.Resolve(r.Context(), req.ID, action == "approve", sess.Email, comment)
 	if err != nil {
-		status := http.StatusInternalServerError
+		status, msg := http.StatusInternalServerError, "Your decision couldn't be recorded. Try again."
 		if errors.Is(err, approval.ErrAlreadyResolved) {
-			status = http.StatusConflict
+			status, msg = http.StatusConflict, "This request was already "+string(res.Status)+"."
+		} else {
+			s.Log.Error("record decision", "approval", req.ID, "error", err)
 		}
-		s.page(w, status, "message", pageData{Title: "Not changed", Session: sess, Message: "This request was already " + string(res.Status) + ".", Link: "/r/" + req.ID, LinkText: "Back to the request"})
+		s.page(w, status, "message", pageData{Title: "Not changed", Session: sess, Message: msg, Link: "/r/" + req.ID, LinkText: "Back to the request"})
 		return
 	}
 	s.Log.Info("approval resolved", "approval", res.ID, "status", res.Status, "approver", res.Approver, "via", res.Via)

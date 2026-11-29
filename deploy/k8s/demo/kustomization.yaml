@@ -8,3 +8,5 @@ resources:
   - mcpupstream-render.yaml
   - writpolicy.yaml
   - agents.yaml
+  - dev-services.yaml
+  - approvals-config.yaml

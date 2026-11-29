@@ -124,6 +124,7 @@ internal/approval     approval requests, admin API, notifications
 internal/approvalweb  approvals site: SSO sign-in, shareable request links
 internal/oidc         OpenID Connect sign-in (PKCE) and ID token checks
 internal/notify       Slack-compatible webhook notifications
+internal/k8sapprove   approval requests as Kubernetes AccessRequests
 internal/audit        audit log: middleware, redaction, SQLite, admin API
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)
@@ -154,9 +155,12 @@ make kind-down
 `kubectl apply` a `WritPolicy` (cluster policy, served to every gateway as an
 OPA bundle) or an `MCPUpstream` (the controller runs a gateway for it). Agents
 in the cluster need no secrets: they exchange their projected ServiceAccount
-token for a Writ token at the gateway's `/token` endpoint (RFC 8693). See
-slices [9](docs/slices/09-kubernetes-controller.md) and
-[10](docs/slices/10-workload-identity.md), and `deploy/k8s/`.
+token for a Writ token at the gateway's `/token` endpoint (RFC 8693). Calls
+that need approval become `AccessRequest` objects, decided on one approvals
+site for the whole cluster; the API server lets nothing else approve them.
+See slices [9](docs/slices/09-kubernetes-controller.md),
+[10](docs/slices/10-workload-identity.md), and
+[11b](docs/slices/11b-kubernetes-approvals.md), and `deploy/k8s/`.
 
 ## License
 

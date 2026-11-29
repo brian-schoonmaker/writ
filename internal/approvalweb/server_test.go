@@ -49,7 +49,7 @@ func setup(t *testing.T) *env {
 	t.Cleanup(e.idp.Close)
 	idp.Issuer = e.idp.URL
 
-	srv := &approvalweb.Server{Store: e.store, Policy: onlyBob, Key: []byte("0123456789abcdef0123456789abcdef"), Log: slog.New(slog.DiscardHandler)}
+	srv := &approvalweb.Server{Store: approvalweb.Memory{S: e.store}, Policy: onlyBob, Key: []byte("0123456789abcdef0123456789abcdef"), Log: slog.New(slog.DiscardHandler)}
 	e.site = httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(e.site.Close)
 	base, _ := url.Parse(e.site.URL)

@@ -59,9 +59,9 @@ owner) often have neither host nor cluster access.
 - The admin API's approve/deny stays as a break-glass path for operators on
   the host; it is still loopback-only, and its entries say `via: admin`.
 - Pending requests still live in one gateway's memory, so the site must be
-  served by the gateway that holds them. Kubernetes `AccessRequest` storage
-  (slice 11b) removes that limit and lets the site run as its own
-  Deployment.
+  served by the gateway that holds them. On Kubernetes, `AccessRequest`
+  storage removes that limit and runs the site as its own Deployment
+  ([ADR 0015](0015-kubernetes-approvals.md)).
 - A per-process session key means a restart signs approvers out; a
   configured key can come later if that matters.
 - Slack interactive buttons (approve inside Slack) are deliberately out of

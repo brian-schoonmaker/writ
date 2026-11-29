@@ -61,6 +61,7 @@ button.approve{background:var(--ok);border-color:var(--ok);color:#fff} button.de
 <dt>Agent</dt><dd>{{if .Agent}}{{.Agent}}{{else}}anonymous{{end}}</dd>
 {{if .OnBehalfOf}}<dt>On behalf of</dt><dd>{{.OnBehalfOf}}</dd>{{end}}
 <dt>Tool class</dt><dd>{{.Class}}</dd>
+{{if .Namespace}}<dt>Namespace</dt><dd>{{.Namespace}}</dd>{{end}}
 <dt>Requested</dt><dd>{{clock .Created}}</dd>
 {{if eq .Status "pending"}}<dt>Expires</dt><dd>{{clock .Expires}} ({{left .Expires}})</dd>{{end}}
 {{if .Approver}}<dt>Decided by</dt><dd>{{.Approver}}{{if eq .Via "sso"}} (signed in){{else if eq .Via "admin"}} (admin API){{end}} at {{clock .Resolved}}</dd>{{end}}

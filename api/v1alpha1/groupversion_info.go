@@ -22,7 +22,8 @@ var (
 )
 
 func addKnownTypes(s *runtime.Scheme) error {
-	s.AddKnownTypes(GroupVersion, &WritPolicy{}, &WritPolicyList{}, &MCPUpstream{}, &MCPUpstreamList{})
+	s.AddKnownTypes(GroupVersion, &WritPolicy{}, &WritPolicyList{}, &MCPUpstream{}, &MCPUpstreamList{},
+		&AccessRequest{}, &AccessRequestList{})
 	metav1.AddToGroupVersion(s, GroupVersion)
 	return nil
 }

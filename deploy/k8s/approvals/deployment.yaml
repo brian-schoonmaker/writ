@@ -1,0 +1,75 @@
+# Approver policy comes from the controller's bundle, like every gateway's.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: writ-approvals-opa
+  namespace: writ-system
+data:
+  opa.yaml: |
+    services:
+      controller:
+        url: http://writ-controller.writ-system.svc:8181
+    bundles:
+      writ:
+        service: controller
+        resource: bundle.tar.gz
+        polling: {min_delay_seconds: 2, max_delay_seconds: 5}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writ-approvals
+  namespace: writ-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: writ-approvals}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: writ-approvals}
+    spec:
+      serviceAccountName: writ-approvals
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: approvals
+          image: writ:dev
+          imagePullPolicy: IfNotPresent
+          command: [writ, approvals-site]
+          args:
+            - -listen=:8795
+            - -url=$(APPROVALS_URL)
+            - -oidc-issuer=$(OIDC_ISSUER)
+            - -oidc-client-id=$(OIDC_CLIENT_ID)
+            - -oidc-backchannel=$(OIDC_BACKCHANNEL)
+            - -policy-config=/etc/writ/opa.yaml
+            - -webhook-env=WRIT_APPROVALS_WEBHOOK
+          env:
+            - {name: APPROVALS_URL, valueFrom: {configMapKeyRef: {name: writ-approvals, key: url}}}
+            - {name: OIDC_ISSUER, valueFrom: {configMapKeyRef: {name: writ-approvals, key: oidcIssuer}}}
+            - {name: OIDC_CLIENT_ID, valueFrom: {configMapKeyRef: {name: writ-approvals, key: oidcClientId}}}
+            - {name: OIDC_BACKCHANNEL, valueFrom: {configMapKeyRef: {name: writ-approvals, key: oidcBackchannel}}}
+            - {name: WRIT_OIDC_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: writ-approvals, key: oidcClientSecret}}}
+            - {name: WRIT_APPROVALS_WEBHOOK, valueFrom: {secretKeyRef: {name: writ-approvals, key: webhookURL}}}
+          ports: [{name: http, containerPort: 8795}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          volumeMounts:
+            - {name: opa, mountPath: /etc/writ, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: opa
+          configMap: {name: writ-approvals-opa}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: writ-approvals
+  namespace: writ-system
+spec:
+  selector: {app.kubernetes.io/name: writ-approvals}
+  ports: [{name: http, port: 8795, targetPort: http}]

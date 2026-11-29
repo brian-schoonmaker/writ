@@ -1,0 +1,45 @@
+# Who may decide an AccessRequest, enforced by the API server for every
+# client (cluster admins included): only the approvals site's
+# ServiceAccount may approve or deny, only the gateway that holds a request
+# (a writ-gw-* ServiceAccount in its namespace) may create it, mark it
+# Pending, or expire/cancel it. Approving with kubectl is impossible by
+# design: approvals carry a verified SSO identity and pass approver policy.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: writ-accessrequests
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [writ.dev]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [accessrequests, accessrequests/status]
+  variables:
+    - name: site
+      expression: "request.userInfo.username == 'system:serviceaccount:writ-system:writ-approvals'"
+    - name: gateway
+      expression: "request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':writ-gw-')"
+    - name: newPhase
+      expression: "has(object.status) && has(object.status.phase) ? object.status.phase : ''"
+    - name: oldPhase
+      expression: "oldObject != null && has(oldObject.status) && has(oldObject.status.phase) ? oldObject.status.phase : ''"
+  validations:
+    - expression: "request.operation != 'CREATE' || variables.gateway"
+      message: only Writ gateways create AccessRequests
+    - expression: >-
+        variables.newPhase == variables.oldPhase ||
+        (variables.newPhase in ['Approved', 'Denied'] ? variables.site : variables.gateway)
+      messageExpression: >-
+        variables.newPhase in ['Approved', 'Denied']
+        ? 'only the Writ approvals site can approve or deny (sign in at the approvals site), not ' + request.userInfo.username
+        : 'only the gateway that holds this request can mark it ' + variables.newPhase
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: writ-accessrequests
+spec:
+  policyName: writ-accessrequests
+  validationActions: [Deny]

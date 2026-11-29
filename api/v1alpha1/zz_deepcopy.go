@@ -183,3 +183,58 @@ func (in *MCPUpstreamList) DeepCopy() *MCPUpstreamList {
 
 // DeepCopyObject implements runtime.Object.
 func (in *MCPUpstreamList) DeepCopyObject() runtime.Object { return in.DeepCopy() }
+
+// DeepCopyInto copies the receiver into out.
+func (in *AccessRequestSpec) DeepCopyInto(out *AccessRequestSpec) {
+	*out = *in
+	if in.Reasons != nil {
+		out.Reasons = append([]string(nil), in.Reasons...)
+	}
+}
+
+// DeepCopyInto copies the receiver into out.
+func (in *AccessRequest) DeepCopyInto(out *AccessRequest) {
+	*out = *in
+	out.TypeMeta = in.TypeMeta
+	in.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
+	in.Spec.DeepCopyInto(&out.Spec)
+}
+
+// DeepCopy returns a copy.
+func (in *AccessRequest) DeepCopy() *AccessRequest {
+	if in == nil {
+		return nil
+	}
+	out := new(AccessRequest)
+	in.DeepCopyInto(out)
+	return out
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *AccessRequest) DeepCopyObject() runtime.Object { return in.DeepCopy() }
+
+// DeepCopyInto copies the receiver into out.
+func (in *AccessRequestList) DeepCopyInto(out *AccessRequestList) {
+	*out = *in
+	out.TypeMeta = in.TypeMeta
+	in.ListMeta.DeepCopyInto(&out.ListMeta)
+	if in.Items != nil {
+		out.Items = make([]AccessRequest, len(in.Items))
+		for i := range in.Items {
+			in.Items[i].DeepCopyInto(&out.Items[i])
+		}
+	}
+}
+
+// DeepCopy returns a copy.
+func (in *AccessRequestList) DeepCopy() *AccessRequestList {
+	if in == nil {
+		return nil
+	}
+	out := new(AccessRequestList)
+	in.DeepCopyInto(out)
+	return out
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *AccessRequestList) DeepCopyObject() runtime.Object { return in.DeepCopy() }

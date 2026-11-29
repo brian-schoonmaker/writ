@@ -27,6 +27,31 @@ rules:
   - apiGroups: [""]
     resources: [events]
     verbs: [create, patch]
+  # Each gateway's RoleBinding to writ-gateway, in its namespace. "bind" is
+  # limited to that one role, so the controller can't grant anything else.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [bind]
+    resourceNames: [writ-gateway]
+---
+# What a gateway may do in its own namespace (bound per gateway by the
+# controller): create AccessRequests for calls that need approval, read
+# them, and mark them Pending, Expired, or Canceled. Approving is reserved
+# for the approvals site by the writ-accessrequests admission policy.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: writ-gateway
+rules:
+  - apiGroups: [writ.dev]
+    resources: [accessrequests]
+    verbs: [create, get]
+  - apiGroups: [writ.dev]
+    resources: [accessrequests/status]
+    verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
