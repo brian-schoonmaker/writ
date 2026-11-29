@@ -18,27 +18,10 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
-      - name: Smoke test fake upstream via mcpprobe
-        run: |
-          go build -o bin/ ./cmd/...
-          ./bin/mcpprobe -cmd ./bin/fakemcp tools | tee tools.txt
-          grep -q '^delete_item' tools.txt
-      - name: Start servers in Docker
-        run: make start
-      - name: Smoke test fake upstream over HTTP with curl
-        run: |
-          URL=http://localhost:8090/mcp
-          H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
-          SID=$(curl -sf -D - -o /dev/null "$URL" "${H[@]}" \
-            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
-            | awk 'tolower($1)=="mcp-session-id:" {print $2}' | tr -d '\r')
-          test -n "$SID"
-          curl -sf "$URL" "${H[@]}" -H "Mcp-Session-Id: $SID" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-          curl -sf "$URL" "${H[@]}" -H "Mcp-Session-Id: $SID" \
-            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_item","arguments":{"id":"item-1"}}}' \
-            | jq -e '.result.structuredContent.name == "alpha"'
+      - name: Validate slice 0
+        run: SKIP_GO_TEST=1 make validate SLICE=0
       - name: Server logs
-        if: always()
+        if: failure()
         run: docker compose logs
       - name: Stop servers
         if: always()

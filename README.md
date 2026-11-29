@@ -21,8 +21,9 @@ Requires Go 1.23+ (the right toolchain, 1.25+, downloads automatically),
 Docker with Compose v2, curl, and optionally jq.
 
 ```sh
-make test     # unit tests with the race detector
-make probe    # build, then list the fake upstream's tools
+make test                 # unit tests with the race detector
+make probe                # build, then list the fake upstream's tools
+make validate SLICE=0     # run a slice's end-to-end checks (starts/stops Docker)
 ```
 
 Expected `make probe` output:
@@ -73,7 +74,9 @@ docker-compose.yml    the servers `make start` runs
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
-docs/ROADMAP.md       slices and their validation checklists
+docs/ROADMAP.md       the slice plan
+docs/slices/          one doc per slice, with manual validation steps
+scripts/validate/     one validation script per slice (make validate SLICE=N)
 docs/adr/             architecture decision records
 ```
 

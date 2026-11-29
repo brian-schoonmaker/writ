@@ -4,7 +4,7 @@ INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
 FAKEMCP_URL := http://localhost:8090/mcp
 
-.PHONY: help build test lint fmt tidy start stop restart status logs fake fake-http probe inspect clean
+.PHONY: help build test lint fmt tidy start stop restart status logs validate validate-all fake fake-http probe inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -43,6 +43,13 @@ status: ## Show the Docker servers' state and ports
 
 logs: ## Follow the Docker servers' logs (Ctrl-C to exit)
 	$(COMPOSE) logs -f
+
+SLICE ?= 0
+validate: ## Run one slice's validation script: make validate SLICE=0
+	@bash scripts/validate/slice-$$(printf '%02d' $(SLICE)).sh
+
+validate-all: ## Run every slice's validation script in order
+	@set -e; for s in scripts/validate/slice-*.sh; do bash "$$s"; done
 
 fake: ## Run the fake upstream locally over stdio (no Docker)
 	go run ./cmd/fakemcp
