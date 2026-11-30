@@ -38,7 +38,7 @@ owner) often have neither host nor cluster access.
 - **Forms are protected** by a per-session CSRF token, an Origin check, and
   SameSite cookies; pages send CSP (`form-action 'self'`,
   `frame-ancestors 'none'`, no scripts), `X-Frame-Options: DENY`,
-  `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+  `Referrer-Policy: same-origin` (not `no-referrer`, which makes browsers send `Origin: null` on form posts), and `Cache-Control: no-store`.
 - **The audit log records the verified email** as the approver, and each
   request records `via: sso` (or `via: admin` for the admin API).
 - **Notifications** go to a Slack-compatible incoming webhook

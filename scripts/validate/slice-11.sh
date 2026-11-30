@@ -58,7 +58,7 @@ csrf() { grep -o 'name="csrf" value="[^"]*"' "$TMP/$1.html" | head -n 1 | sed -e
 # Prints the HTTP status of the final page.
 decide() {
 	curl -s -L -c "$TMP/$1.jar" -b "$TMP/$1.jar" -o "$TMP/$1.html" -w '%{http_code}' \
-		--data-urlencode "csrf=$(csrf "$1")" -d "action=$3" --data-urlencode "comment=${4:-}" "$SITE/r/$2"
+		-H "Origin: $SITE" --data-urlencode "csrf=$(csrf "$1")" -d "action=$3" --data-urlencode "comment=${4:-}" "$SITE/r/$2"
 }
 
 # deploy SERVICE: call trigger_deploy as deploy-bot acting for alice; prints
@@ -105,7 +105,7 @@ expect_contains "sign-in goes to the IdP with PKCE" "$IDP/authorize?" "$auth"
 expect_contains "and code_challenge_method=S256" "code_challenge_method=S256" "$auth"
 headers=$(curl -s -D - -o /dev/null "$SITE/healthz")
 expect_contains "pages can't be framed" "X-Frame-Options: DENY" "$headers"
-expect_contains "and send no Referer" "Referrer-Policy: no-referrer" "$headers"
+expect_contains "and send no Referer to other sites" "Referrer-Policy: same-origin" "$headers"
 
 step "Switch Render's protected environments to require approval (no restart)"
 show "jq '.upstreams.render.protected_action = \"approve\" | .upstreams.render.approval_timeout_seconds = 60' $DATA"
@@ -183,6 +183,8 @@ CSRF_ID=$(pending_id)
 page bob@example.com "/r/$CSRF_ID" >/dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' -b "$TMP/bob@example.com.jar" -d action=approve "$SITE/r/$CSRF_ID")
 expect_eq "no CSRF token: 403" 403 "$code"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$TMP/bob@example.com.jar" -H 'Origin: null' --data-urlencode "csrf=$(csrf bob@example.com)" -d action=approve "$SITE/r/$CSRF_ID")
+expect_eq "an opaque origin (Origin: null) is refused (403)" 403 "$code"
 code=$(curl -s -o /dev/null -w '%{http_code}' -b "$TMP/bob@example.com.jar" -H 'Origin: https://evil.example' --data-urlencode "csrf=$(csrf bob@example.com)" -d action=approve "$SITE/r/$CSRF_ID")
 expect_eq "another site's Origin: 403" 403 "$code"
 code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -d action=approve "$SITE/r/$CSRF_ID")
@@ -205,7 +207,7 @@ expect_eq "the request records how bob was identified" sso "$(curl -s "$ADMIN/ap
 
 step "Sign out"
 page bob@example.com / >/dev/null
-curl -s -o /dev/null -c "$TMP/bob@example.com.jar" -b "$TMP/bob@example.com.jar" --data-urlencode "csrf=$(csrf bob@example.com)" "$SITE/logout"
+curl -s -o /dev/null -c "$TMP/bob@example.com.jar" -b "$TMP/bob@example.com.jar" -H "Origin: $SITE" --data-urlencode "csrf=$(csrf bob@example.com)" "$SITE/logout"
 expect_eq "bob is signed out (302 to sign-in)" 302 "$(curl -s -o /dev/null -w '%{http_code}' -b "$TMP/bob@example.com.jar" "$SITE/")"
 
 step "Restore the policy"

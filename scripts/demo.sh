@@ -102,7 +102,7 @@ else
 	say "bob@example.com opens the link, signs in, and approves:"
 	signin bob@example.com "/r/$ID"
 	csrf=$(grep -o 'name="csrf" value="[^"]*"' "$TMP/bob@example.com.html" | head -n 1 | sed -e 's/.*value="//' -e 's/"$//')
-	curl -s -L -o /dev/null -c "$TMP/bob@example.com.jar" -b "$TMP/bob@example.com.jar" --data-urlencode "csrf=$csrf" -d action=approve --data-urlencode "comment=release v2, checked" "$SITE/r/$ID"
+	curl -s -L -o /dev/null -c "$TMP/bob@example.com.jar" -b "$TMP/bob@example.com.jar" -H "Origin: $SITE" --data-urlencode "csrf=$csrf" -d action=approve --data-urlencode "comment=release v2, checked" "$SITE/r/$ID"
 	wait "$CALL"
 fi
 say "The agent's call went through:"

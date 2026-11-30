@@ -117,15 +117,17 @@ func (s *Server) Handler() http.Handler {
 }
 
 // headers applies to every response: no framing (clickjacking), no
-// scripts, forms only to this site, nothing cached, and no Referer (the
-// callback URL carries an authorization code).
+// scripts, forms only to this site, nothing cached, and no Referer to other
+// sites (the callback URL carries an authorization code). The policy must
+// not be "no-referrer": with it, browsers send "Origin: null" on form posts,
+// and formCSRF (rightly) refuses them.
 func headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})

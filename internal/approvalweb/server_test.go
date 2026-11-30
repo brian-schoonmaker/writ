@@ -195,9 +195,10 @@ func TestCSRFAndOrigin(t *testing.T) {
 		form   url.Values
 		origin string
 	}{
-		"no token":     {url.Values{"action": {"approve"}}, ""},
-		"wrong token":  {url.Values{"action": {"approve"}, "csrf": {"x" + token}}, ""},
-		"other origin": {url.Values{"action": {"approve"}, "csrf": {token}}, "https://evil.example"},
+		"no token":      {url.Values{"action": {"approve"}}, ""},
+		"wrong token":   {url.Values{"action": {"approve"}, "csrf": {"x" + token}}, ""},
+		"other origin":  {url.Values{"action": {"approve"}, "csrf": {token}}, "https://evil.example"},
+		"opaque origin": {url.Values{"action": {"approve"}, "csrf": {token}}, "null"},
 	} {
 		if code, _ := post(t, c, e.site.URL+"/r/"+r.ID, tc.form, tc.origin); code != http.StatusForbidden {
 			t.Errorf("%s: %d, want 403", name, code)
@@ -292,7 +293,7 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	for h, want := range map[string]string{"X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"} {
+	for h, want := range map[string]string{"X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "Cache-Control": "no-store"} {
 		if got := resp.Header.Get(h); got != want {
 			t.Errorf("%s = %q", h, got)
 		}
@@ -387,5 +388,31 @@ func TestDashboardFailsClosed(t *testing.T) {
 	e2 := setup(t) // no dashboard configured
 	if code, _ := e2.signIn(t, browser(t), "/dashboard", "bob@example.com"); code != http.StatusNotFound {
 		t.Fatalf("no dashboard: %d", code)
+	}
+}
+
+// Browsers send "Origin: null" on form posts when the page's referrer
+// policy is "no-referrer", which made every real approval fail the origin
+// check. The site must use a policy that keeps the real Origin, and a post
+// carrying it (as a browser sends) must work.
+func TestBrowserFormPostWithOrigin(t *testing.T) {
+	e := setup(t)
+	r := e.pending(t, "alice")
+	c := browser(t)
+	_, html := e.signIn(t, c, "/r/"+r.ID, "bob@example.com")
+	resp, err := c.Get(e.site.URL + "/r/" + r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if p := resp.Header.Get("Referrer-Policy"); p == "no-referrer" || p == "" {
+		t.Fatalf("Referrer-Policy %q makes browsers send Origin: null on form posts", p)
+	}
+	form := url.Values{"action": {"approve"}, "csrf": {csrf(t, html)}}
+	if code, body := post(t, c, e.site.URL+"/r/"+r.ID, form, e.site.URL); code != http.StatusOK {
+		t.Fatalf("browser-style approve: %d %s", code, body)
+	}
+	if got, _ := e.store.Get(r.ID); got.Status != approval.Approved {
+		t.Fatalf("not approved: %+v", got)
 	}
 }
