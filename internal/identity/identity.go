@@ -104,7 +104,7 @@ type Issuer struct {
 // Open loads (or creates) the signing key at keyPath and the token database
 // at dbPath. audience names the gateway, e.g. "writ:render".
 func Open(keyPath, dbPath, audience string) (*Issuer, error) {
-	key, err := loadOrCreateKey(keyPath)
+	key, err := LoadOrCreateKey(keyPath)
 	if err != nil {
 		return nil, err
 	}
@@ -292,9 +292,9 @@ func (i *Issuer) query(ctx context.Context, where string, args ...any) ([]Record
 	return out, rows.Err()
 }
 
-// loadOrCreateKey reads a PKCS#8 PEM Ed25519 key, creating one (0600) if
+// LoadOrCreateKey reads a PKCS#8 PEM Ed25519 key, creating one (0600) if
 // the file doesn't exist.
-func loadOrCreateKey(path string) (ed25519.PrivateKey, error) {
+func LoadOrCreateKey(path string) (ed25519.PrivateKey, error) {
 	b, err := os.ReadFile(path) //nolint:gosec // operator-supplied key path
 	if errors.Is(err, os.ErrNotExist) {
 		_, priv, gerr := ed25519.GenerateKey(rand.Reader)

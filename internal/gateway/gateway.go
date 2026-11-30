@@ -19,11 +19,15 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/telemetry"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -216,7 +220,10 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 		}
 	}
 	if g.resolver != nil {
-		in.Resources = g.resolver.Resolve(ctx, name, in.Args, g.internalCall)
+		rctx, span := telemetry.Tracer().Start(ctx, "writ.resolve")
+		in.Resources = g.resolver.Resolve(rctx, name, in.Args, g.internalCall)
+		span.SetAttributes(attribute.Int("writ.resources", len(in.Resources)))
+		span.End()
 		if b, err := json.Marshal(in.Resources); err == nil && len(in.Resources) > 0 {
 			audit.SetResources(ctx, b)
 		}
@@ -233,8 +240,19 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 		}
 	}
 
-	d, err := g.engine.Decide(ctx, in)
+	pctx, span := telemetry.Tracer().Start(ctx, "writ.policy")
+	d, err := g.engine.Decide(pctx, in)
 	audit.SetDecision(ctx, d.ID, d.Revision)
+	span.SetAttributes(
+		attribute.String("writ.decision", decisionName(d, err)),
+		attribute.String("writ.policy.decision_id", d.ID),
+		attribute.String("writ.policy.revision", d.Revision),
+		attribute.String("writ.policy.reasons", strings.Join(d.Reasons, "; ")),
+	)
+	if err != nil {
+		span.SetStatus(codes.Error, "policy evaluation failed")
+	}
+	span.End()
 	if err != nil {
 		g.log.Error("policy evaluation failed; denying", "tool", name, "error", err)
 		return g.deny(ctx, name, nil, "the policy could not be evaluated")
@@ -265,6 +283,11 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	}
 	timeout = min(timeout, g.approvalMax)
 
+	ctx, span := telemetry.Tracer().Start(ctx, "writ.approval", trace.WithAttributes(
+		attribute.String("writ.approval.reasons", strings.Join(d.Reasons, "; ")),
+		attribute.Int64("writ.approval.timeout_seconds", int64(timeout.Seconds()))))
+	defer span.End()
+
 	raw, _ := json.Marshal(in.Args)
 	resources, _ := json.Marshal(in.Resources)
 	req, err := g.approvals.Submit(ctx, approval.Request{
@@ -284,6 +307,9 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 		return g.deny(ctx, name, nil, "approval "+req.ID+" could not be tracked: "+err.Error())
 	}
 	audit.SetApproval(ctx, req.ID, final.Approver)
+	span.SetAttributes(attribute.String("writ.approval.id", req.ID),
+		attribute.String("writ.approval.status", string(final.Status)),
+		attribute.String("writ.approver", final.Approver))
 	switch final.Status {
 	case approval.Approved:
 		g.log.Info("approved", "tool", name, "approval", req.ID, "approver", final.Approver)
@@ -298,6 +324,19 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s timed out after %s with no decision", req.ID, timeout)}, "")
 	default:
 		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s ended: %s", req.ID, final.Status)}, "")
+	}
+}
+
+func decisionName(d policy.Decision, err error) string {
+	switch {
+	case err != nil:
+		return "error"
+	case d.RequireApproval:
+		return "approve"
+	case d.Allow:
+		return "allow"
+	default:
+		return "deny"
 	}
 }
 
@@ -343,6 +382,15 @@ func (g *Gateway) deny(ctx context.Context, name string, reasons []string, inter
 func (g *Gateway) call(ctx context.Context, name string, args any) (*mcp.CallToolResult, error) {
 	params := &mcp.CallToolParams{Name: name, Arguments: args}
 	start := time.Now()
+	ctx, span := telemetry.Tracer().Start(ctx, "upstream tools/call "+name, trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(attribute.String("writ.upstream", g.up.Name()), attribute.String("gen_ai.tool.name", name)))
+	defer span.End()
+	defer func() {
+		if ev := audit.FromContext(ctx); ev != nil && ev.Outcome != audit.Started {
+			span.SetAttributes(attribute.String("writ.outcome", string(ev.Outcome)))
+			span.SetStatus(codes.Error, string(ev.Outcome))
+		}
+	}()
 
 	res, err := g.forward(ctx, params)
 	if err != nil && notDelivered(err) {

@@ -20,20 +20,25 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/audit"
 )
 
-const auditUsage = `usage: writ audit tail [flags]
+const auditUsage = `usage: writ audit tail|verify [flags]
 
-Print recent tool calls from a gateway's audit log, oldest first.
-
-  writ audit tail -url http://localhost:9791          # via a gateway's admin API
+  writ audit tail -url http://localhost:9791          # recent calls via a gateway's admin API
   writ audit tail -db ./writ-audit.db -n 5            # read a local audit file
   writ audit tail -url http://localhost:9791 -f       # follow new calls
+
+  writ audit verify -db ./writ-audit.db -public-key audit.pub   # check the hash chain and signatures
+  writ audit verify -url http://localhost:9791                  # ask the gateway to check itself
+  writ audit verify ... -head 42:9f86d0…                        # and that it still reaches a head saved earlier
 
 `
 
 func auditCmd(args []string) error {
+	if len(args) > 0 && args[0] == "verify" {
+		return auditVerify(args[1:])
+	}
 	if len(args) == 0 || args[0] != "tail" {
 		fmt.Fprint(os.Stderr, auditUsage)
-		return errors.New(`expected "writ audit tail"`)
+		return errors.New(`expected "writ audit tail" or "writ audit verify"`)
 	}
 	fs := flag.NewFlagSet("audit tail", flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, auditUsage); fs.PrintDefaults() }
@@ -57,7 +62,7 @@ func auditCmd(args []string) error {
 		if _, err := os.Stat(*dbPath); err != nil {
 			return fmt.Errorf("audit db: %w", err)
 		}
-		db, err := audit.Open(*dbPath)
+		db, err := audit.OpenReadOnly(*dbPath)
 		if err != nil {
 			return err
 		}
@@ -202,4 +207,125 @@ func who(agent, onBehalfOf, client string) string {
 	default:
 		return dash(client)
 	}
+}
+
+// errVerifyFailed makes `writ audit verify` exit non-zero after printing
+// the problems.
+var errVerifyFailed = errors.New("audit log failed verification")
+
+func auditVerify(args []string) error {
+	fs := flag.NewFlagSet("audit verify", flag.ExitOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, auditUsage); fs.PrintDefaults() }
+	adminURL := fs.String("url", "", "ask this gateway's admin API to verify its own log, e.g. http://localhost:9791")
+	dbPath := fs.String("db", "", "verify this audit SQLite file (a copy is fine); read-only")
+	pubPath := fs.String("public-key", "", "PEM public key that verifies signatures (from GET /audit/public-key); with -db")
+	headFlag := fs.String("head", "", "a head recorded earlier, <seq>:<hash>; fail if the chain no longer reaches it")
+	asJSON := fs.Bool("json", false, "print the report as JSON")
+	_ = fs.Parse(args)
+
+	ctx := context.Background()
+	var opts audit.VerifyOptions
+	if *headFlag != "" {
+		h, err := audit.ParseHead(*headFlag)
+		if err != nil {
+			return err
+		}
+		opts.Expect = &h
+	}
+
+	var rep audit.Report
+	switch {
+	case (*adminURL == "") == (*dbPath == ""):
+		return errors.New("one of -url or -db is required")
+	case *adminURL != "":
+		if *pubPath != "" {
+			return errors.New("-public-key goes with -db; the gateway uses its own key")
+		}
+		u := strings.TrimRight(*adminURL, "/") + "/audit/verify"
+		if *headFlag != "" {
+			u += "?head=" + url.QueryEscape(*headFlag)
+		}
+		if err := getJSON(ctx, u, &rep); err != nil {
+			return err
+		}
+	default:
+		if *pubPath != "" {
+			b, err := os.ReadFile(*pubPath)
+			if err != nil {
+				return fmt.Errorf("public key: %w", err)
+			}
+			if opts.PublicKey, err = audit.ParsePublicKey(b); err != nil {
+				return fmt.Errorf("public key %s: %w", *pubPath, err)
+			}
+		}
+		db, err := audit.OpenReadOnly(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = db.Close() }()
+		if rep, err = db.Verify(ctx, opts); err != nil {
+			return err
+		}
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+	} else {
+		printVerify(os.Stdout, rep, *adminURL != "")
+	}
+	if !rep.OK {
+		return errVerifyFailed
+	}
+	return nil
+}
+
+func printVerify(w io.Writer, rep audit.Report, viaGateway bool) {
+	if rep.OK {
+		sigs := "signatures valid"
+		if !rep.Signed {
+			sigs = "signatures NOT checked (pass -public-key)"
+		}
+		fmt.Fprintf(w, "OK: %d events sealed, chain intact, %s.\n", rep.Sealed, sigs)
+	} else {
+		fmt.Fprintf(w, "FAILED: %d problem(s) in %d sealed events.\n", len(rep.Problems)+rep.More, rep.Sealed)
+		for _, p := range rep.Problems {
+			where := "chain"
+			if p.Seq > 0 {
+				where = fmt.Sprintf("seq %d", p.Seq)
+			}
+			if p.ID > 0 {
+				where += fmt.Sprintf(" (event %d)", p.ID)
+			}
+			fmt.Fprintf(w, "  %s: %s: %s\n", where, p.Kind, p.Detail)
+		}
+		if rep.More > 0 {
+			fmt.Fprintf(w, "  … and %d more\n", rep.More)
+		}
+	}
+	if rep.Open > 0 {
+		fmt.Fprintf(w, "%d call(s) still in progress (sealed when they finish).\n", rep.Open)
+	}
+	fmt.Fprintf(w, "Head: %s\n", rep.Head)
+	if viaGateway {
+		fmt.Fprintln(w, "(The gateway checked itself. For an independent check, copy the file and run: writ audit verify -db FILE -public-key KEY)")
+	}
+}
+
+func getJSON(ctx context.Context, u string, v any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	return json.NewDecoder(resp.Body).Decode(v)
 }

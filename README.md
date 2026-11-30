@@ -109,7 +109,13 @@ suggests the narrowest scopes and policy, with the commands to apply them
 
 Every tool call through a gateway is recorded. Follow it with `make audit`, or
 `curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
-`make stop`; `make reset-data` deletes them.
+`make stop`; `make reset-data` deletes them. The log is tamper-evident: each
+finished call is hash-chained to the one before and signed, and
+`writ audit verify` names any event that was changed or removed. Every call
+is also an OpenTelemetry trace (policy, approval, upstream), viewable in
+Jaeger at http://localhost:16686 and linked to its audit event
+([slice 15](docs/slices/15-hardening.md)). What Writ defends against, and
+what it doesn't: [docs/threat-model.md](docs/threat-model.md).
 
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
@@ -148,7 +154,8 @@ internal/oidc         OpenID Connect sign-in (PKCE) and ID token checks
 internal/notify       Slack-compatible webhook notifications
 internal/k8sapprove   approval requests as Kubernetes AccessRequests
 internal/privilege    least-privilege report: granted vs. used, suggestions
-internal/audit        audit log: middleware, redaction, SQLite, admin API
+internal/audit        audit log: middleware, redaction, SQLite, hash chain, verify, admin API
+internal/telemetry    OpenTelemetry tracing of tool calls (OTLP/HTTP)
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)
 tools/rendercatalog   generates the catalog from Render's source (make render-catalog)
@@ -165,6 +172,7 @@ docs/ROADMAP.md       the slice plan
 docs/slices/          one doc per slice, with manual validation steps
 scripts/validate/     one validation script per slice (make validate SLICE=N)
 docs/adr/             architecture decision records
+docs/threat-model.md  assets, attackers, mitigations per component, residual risks
 ```
 
 `make help` lists all targets.

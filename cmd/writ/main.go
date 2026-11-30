@@ -39,6 +39,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
 	"github.com/brian-schoonmaker/writ/internal/render"
+	"github.com/brian-schoonmaker/writ/internal/telemetry"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -113,6 +114,8 @@ func serve(args []string) error {
 	upOAuthScope := fs.String("upstream-oauth-scope", "", "scope to request from -upstream-oauth-token-url")
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
+	auditKey := fs.String("audit-key", "", "sign the audit log's hash chain with this Ed25519 key, created if missing (default: audit-signing.key next to -audit-db; keep it on another volume in production)")
+	auditHeadEvery := fs.Duration("audit-head-interval", time.Minute, "log the audit chain's head this often (when it changed), so log shipping keeps a copy elsewhere")
 	adminListen := fs.String("admin-listen", "", "serve the admin API (/audit/events, /healthz) on this address, e.g. 127.0.0.1:9790")
 	identityDir := fs.String("identity-dir", "", "issue and verify agent tokens; keeps signing.key and tokens.db here (empty: tokens are rejected)")
 	k8sExchange := fs.String("k8s-token-exchange", "", "serve RFC 8693 token exchange at /token for the Kubernetes ServiceAccounts in this grants file (in a pod; needs -identity-dir)")
@@ -127,6 +130,8 @@ func serve(args []string) error {
 	k8sApprovals := fs.Bool("k8s-approvals", false, "store approval requests as Kubernetes AccessRequests in the pod's namespace, decided on the cluster's approvals site (in a pod)")
 	webhookEnv := fs.String("approvals-webhook-env", "", "post approval requests and decisions to the Slack-compatible incoming webhook URL in this environment variable")
 	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
+	otelEndpoint := fs.String("otel-endpoint", "", "export OpenTelemetry traces over OTLP/HTTP to this URL, e.g. http://localhost:4318 (default: $OTEL_EXPORTER_OTLP_ENDPOINT; tracing is off if neither is set)")
+	otelService := fs.String("otel-service", "", "service.name on exported traces (default: writ-<upstream>)")
 	verbose := fs.Bool("v", false, "log every forwarded call")
 	_ = fs.Parse(args)
 
@@ -154,6 +159,23 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	service := *otelService
+	if service == "" {
+		service = "writ-" + up.Name()
+	}
+	shutdownTracing, tracing, err := telemetry.Setup(ctx, service, *otelEndpoint)
+	if err != nil {
+		return fmt.Errorf("tracing: %w", err)
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(sctx)
+	}()
+	if tracing {
+		log.Info("tracing enabled", "service", service)
+	}
+
 	gw := gateway.New(up, log)
 	defer func() { _ = gw.Close() }()
 	if *upPreset == "render" {
@@ -163,17 +185,40 @@ func serve(args []string) error {
 
 	var auditLog audit.Log
 	if *auditDB != "" {
+		keyPath := *auditKey
+		if keyPath == "" {
+			keyPath = filepath.Join(filepath.Dir(*auditDB), "audit-signing.key")
+		}
+		// The file first, so an unusable audit path is reported as such.
 		db, err := audit.Open(*auditDB)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = db.Close() }()
+		key, err := identity.LoadOrCreateKey(keyPath)
+		if err != nil {
+			_ = db.Close()
+			return fmt.Errorf("audit signing key: %w", err)
+		}
+		db.SetSigningKey(key)
+		if n, err := db.SealOpen(ctx); err != nil {
+			_ = db.Close()
+			return fmt.Errorf("seal unfinished audit events: %w", err)
+		} else if n > 0 {
+			log.Warn("sealed audit events left unfinished by an earlier run", "count", n)
+		}
+		defer func() {
+			log.Info("audit head", "head", db.Head().String())
+			_ = db.Close()
+		}()
+		go publishHead(ctx, db, *auditHeadEvery, log)
 		auditLog = db
 		gw.EnableAudit(db)
-		log.Info("audit log enabled", "path", *auditDB)
+		log.Info("audit log enabled", "path", *auditDB, "head", db.Head().String(), "signing_key", keyPath)
 	} else {
 		log.Warn("audit log disabled; pass -audit-db to record tool calls")
 	}
+	// After EnableAudit: outermost, so audit events record the trace ID.
+	gw.Server().AddReceivingMiddleware(telemetry.Middleware(up.Name()))
 
 	var issuer *identity.Issuer
 	if *identityDir != "" {
@@ -468,6 +513,9 @@ func startAdmin(ctx context.Context, addr string, up upstream.Upstream, l audit.
 		mux.Handle("GET /report/privileges", privilege.Handler(upstreamName, l,
 			func(ctx context.Context) ([]identity.Record, error) { return issuer.List(ctx, true) }, time.Now))
 	}
+	if db, ok := l.(*audit.SQLite); ok {
+		audit.RegisterChain(mux, db)
+	}
 	if l != nil {
 		mux.Handle("GET /audit/events", audit.Handler(l))
 	} else {
@@ -633,4 +681,27 @@ func newDashboard(up upstream.Upstream, l audit.Log, issuer *identity.Issuer) *a
 		}
 	}
 	return d
+}
+
+// publishHead logs the audit chain's head whenever it moved, so a copy
+// lives outside the audit file (log shipping, OTel logs). With one,
+// `writ audit verify -head` proves newer events weren't deleted.
+func publishHead(ctx context.Context, db *audit.SQLite, every time.Duration, log *slog.Logger) {
+	if every <= 0 {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	last := db.Head()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if h := db.Head(); h != last {
+				log.Info("audit head", "head", h.String())
+				last = h
+			}
+		}
+	}
 }

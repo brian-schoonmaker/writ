@@ -1,0 +1,144 @@
+# Threat model
+
+Writ sits between AI agents and the MCP servers that can change real
+infrastructure. This document lists what it protects, who it protects it
+from, how each part defends itself, and what it doesn't defend against yet.
+It covers the open-source gateway as of slice 15. Each mitigation links to
+the decision record that explains it.
+
+## What we protect
+
+| Asset | Why it matters |
+|---|---|
+| The upstream credential (e.g. a Render API key) | It can do anything the upstream allows, so agents never see it. |
+| Upstream state (services, deploys, data) | Changing it is the reason agents are dangerous. |
+| The policy | It decides what agents may do. Changing it changes everything. |
+| Approval decisions | A forged approval is a production deploy nobody agreed to. |
+| The audit log | After an incident it's the only account of what happened and who allowed it. |
+| Signing keys (agent tokens, audit chain) | Whoever has them can mint identities or rewrite history. |
+
+## Who we defend against
+
+1. **A misbehaving agent.** It's prompt-injected, buggy, or overeager, and it
+   holds a valid Writ token. This is the main case.
+2. **A stolen agent token**, used from somewhere else.
+3. **A network attacker** who can reach the gateway's MCP port.
+4. **An insider without admin rights**: someone who can open the approvals
+   site or reach the cluster API, but isn't an approver or cluster admin.
+5. **Someone with access to stored data**: the audit file, a backup, or the
+   volume it lives on, but not the running gateway.
+
+**Out of scope:** a compromised gateway process or host, a malicious
+upstream MCP server (Writ sends the upstream's results back unchanged), and
+a malicious cluster admin. See [Residual risks](#residual-risks).
+
+## Trust boundaries
+
+```
+ agent ──(1) MCP + Writ token──▶ ┌──────────── gateway ────────────┐ ──(4) upstream credential──▶ upstream MCP
+                                 │ identity → policy → approval →  │
+ approver ─(2) SSO, browser────▶ │ audit (hash chain) → forward    │ ──(5) OTLP traces──▶ collector
+                                 └─────┬──────────────────┬────────┘
+ operator ─(3) admin API (loopback / port-forward only)   │ policy bundle (OPA / controller)
+```
+
+## By component (STRIDE)
+
+### Agent tokens
+
+| Threat | Mitigation |
+|---|---|
+| Spoofing: a forged or foreign token | Ed25519 JWTs, algorithm pinned to EdDSA, audience is this gateway, expiry checked: 401 otherwise ([ADR 0010](adr/0010-agent-identity.md)). |
+| Spoofing: hijacking another caller's session | Sessions are bound to the identity that opened them (403). |
+| A stolen token | Lifetime of 15 minutes by default (24 hours at most), scopes narrow it, `writ token revoke` ends it, and revocations survive restarts. |
+| Elevation: a workload asking for more than it was granted | RFC 8693 exchange accepts only a projected ServiceAccount token with the right audience, and scopes can only narrow what the grant allows ([ADR 0013](adr/0013-workload-identity.md)). |
+| Anonymous calls | Allowed only if policy says so (`allow_anonymous`), and missing or malformed settings deny. The dev setup allows them; production shouldn't. |
+
+### Policy
+
+| Threat | Mitigation |
+|---|---|
+| Tampering: a modified policy bundle | Bundles come from the operator's bundle server, a file, or the controller's CRD ([ADR 0007](adr/0007-opa-policy.md), [ADR 0012](adr/0012-kubernetes-controller.md)). Each decision records the bundle revision in the audit log. |
+| Unclassified or new upstream tools | Denied until classified. An unknown target resource (e.g. a service the resolver can't find) is denied too ([ADR 0008](adr/0008-resource-resolution.md)). |
+| Policy engine errors | Fail closed: a call is denied if the policy can't be evaluated. |
+| Information disclosure in decision logs | OPA's decision log masks arguments (`system/log/mask.rego`). |
+
+### Approvals
+
+| Threat | Mitigation |
+|---|---|
+| Spoofing an approver | OIDC sign-in (code flow with PKCE), signed session cookies, and approvers named in policy ([ADR 0014](adr/0014-approver-experience.md)). |
+| Approving your own request | The two-person rule: the person an agent acts for can't approve its call. |
+| CSRF or clickjacking on the approvals site | CSRF tokens, Origin check, `SameSite` cookies, a strict CSP, `frame-ancestors 'none'`. |
+| Forging a decision on Kubernetes | A ValidatingAdmissionPolicy lets only the approvals site's ServiceAccount set Approved or Denied. Even cluster admins using `kubectl` can't ([ADR 0015](adr/0015-kubernetes-approvals.md)). |
+| A request waiting forever | Every approval times out (the policy's timeout, capped by the gateway), and a timeout denies. |
+| Notification links leaking | A link only opens the request. Acting on it needs an approver's SSO sign-in. Webhook URLs are kept out of logs and errors. |
+
+### Audit log
+
+| Threat | Mitigation |
+|---|---|
+| Repudiation: "the agent never did that" | Every call is recorded before it's forwarded. If the record can't be written, the call isn't forwarded ([ADR 0006](adr/0006-audit-log.md)). Events name the agent, the person it acted for, the token, the policy decision and revision, and the approver. |
+| Tampering: editing or deleting events | A hash chain plus Ed25519 signatures. `writ audit verify` names the event that changed or the place where events are missing ([ADR 0019](adr/0019-hardening.md)). |
+| Tampering: rewriting the whole chain | Needs the audit signing key, which belongs on a different volume from the log (`-audit-key`). |
+| Tampering: deleting the newest events | The gateway logs its head (seq and hash) every minute. Kept elsewhere, it lets `writ audit verify -head` catch truncation. |
+| Information disclosure | Arguments are redacted before they're stored (secret-looking keys, environment variable values), long values are truncated, and results are never stored. |
+
+### Upstream credential
+
+| Threat | Mitigation |
+|---|---|
+| Disclosure to agents | Agents never receive it. The gateway adds it to upstream requests. Status endpoints and the dashboard show only a fingerprint. |
+| A leaked key staying valid | Short-lived credentials from a token service, or a file that something else rotates. Rotation needs no restart, and a revoked key is replaced and the request retried ([ADR 0017](adr/0017-short-lived-upstream-credentials.md)). |
+| Disclosure in traces or logs | Spans carry tool names, decisions, and outcomes, never arguments or headers. |
+
+### Admin API
+
+| Threat | Mitigation |
+|---|---|
+| Unauthorized token issuance or approval | Listens on loopback only (Docker publishes it on the host's loopback; on Kubernetes it's the pod's loopback, reachable only with RBAC on `pods/portforward`). State-changing requests need a CSRF header. |
+| Self-asserted operator names | Known gap: the admin plane trusts `issuedBy` and the approver name it's given. Approvers should use the SSO site instead. |
+
+### Kubernetes
+
+| Threat | Mitigation |
+|---|---|
+| A compromised gateway pod | Non-root, read-only root filesystem, all capabilities dropped, RuntimeDefault seccomp, its own ServiceAccount ([ADR 0012](adr/0012-kubernetes-controller.md)). |
+| The controller granting too much | It can only bind the `writ-gateway` ClusterRole (`bind` limited by `resourceNames`), so it can't escalate. |
+| Bad custom resources | CEL validations, an immutable AccessRequest spec, and decisions that are final once made. |
+| The upstream Secret | Mounted read-only as a file (mode 0440) and never put in environment variables. |
+
+### Traces (OpenTelemetry)
+
+| Threat | Mitigation |
+|---|---|
+| Disclosure to the trace backend | Spans don't include arguments, results, tokens, or credentials. The trace ID links a span to its audit event, and the details stay in the audit log. |
+| Trace context from agents | An incoming `traceparent` only joins the agent's trace. It grants nothing and isn't trusted for decisions. |
+| Telemetry outages | Export is asynchronous and batched, so a down collector never blocks or fails a call. |
+
+## Residual risks
+
+What Writ doesn't defend against today, roughly in order of importance:
+
+1. **A compromised gateway** has the upstream credential, the token signing
+   key, and the audit signing key. Short-lived upstream credentials limit
+   how long a stolen key is useful. The commercial roadmap's remote signing
+   (KMS or HSM) and off-host audit shipping would reduce the rest.
+2. **Results from a malicious upstream** go back to the agent unchanged,
+   including any prompt injection in them. Writ controls what agents do
+   through it, not what they read.
+3. **Audit truncation** is detected only against a head kept somewhere else.
+   Out of the box that copy is the gateway's own log output. Production
+   should ship logs off the host, or add an external anchor (a transparency
+   log or a write-once bucket).
+4. **Audit storage on Kubernetes is an `emptyDir`.** It's lost when the pod
+   is replaced. Production needs a PersistentVolume or audit export.
+5. **The admin plane** has no authentication beyond network reachability,
+   and its operator names are self-asserted.
+6. **A malicious cluster admin** can change the ValidatingAdmissionPolicy
+   or the controller. Kubernetes trusts cluster admins, and so does Writ.
+7. **Denial of service**: Writ sets timeouts and limits approval waits, but
+   it doesn't rate-limit agents yet.
+8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
+   golangci-lint, including gosec. govulncheck doesn't support Go 1.27 yet,
+   so it isn't in CI.

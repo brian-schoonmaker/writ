@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/brian-schoonmaker/writ/internal/telemetry"
 )
 
 // Upstream opens client sessions to one MCP server.
@@ -109,15 +111,17 @@ func (h *HTTP) httpClient() *http.Client {
 	if base == nil {
 		base = http.DefaultClient
 	}
-	if h.Credentials == nil {
-		return base
-	}
 	next := base.Transport
 	if next == nil {
 		next = http.DefaultTransport
 	}
+	if h.Credentials != nil {
+		next = bearer{creds: h.Credentials, next: next}
+	}
 	c := *base
-	c.Transport = bearer{creds: h.Credentials, next: next}
+	// Outermost, so a credential retry stays inside one traced request and
+	// the upstream receives the traceparent header.
+	c.Transport = telemetry.Transport(next)
 	return &c
 }
 

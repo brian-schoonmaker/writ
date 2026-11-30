@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/brian-schoonmaker/writ/internal/identity"
 )
@@ -30,6 +32,9 @@ func Middleware(l Log, upstream string, log *slog.Logger) mcp.Middleware {
 				Tool:     call.Params.Name,
 				Args:     Redact(call.Params.Arguments),
 				Outcome:  Started,
+			}
+			if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+				ev.TraceID = sc.TraceID().String()
 			}
 			if call.Extra != nil {
 				if id, ok := identity.FromTokenInfo(call.Extra.TokenInfo); ok {
@@ -62,6 +67,7 @@ func Middleware(l Log, upstream string, log *slog.Logger) mcp.Middleware {
 			if ferr := l.Finish(context.WithoutCancel(ctx), ev); ferr != nil {
 				log.Error("audit log: could not record outcome", "id", ev.ID, "tool", ev.Tool, "error", ferr)
 			}
+			annotate(trace.SpanFromContext(ctx), ev)
 			return res, err
 		}
 	}
@@ -85,4 +91,21 @@ func firstText(r *mcp.CallToolResult) string {
 		}
 	}
 	return ""
+}
+
+// annotate links the call's span (if it's traced) to its audit event.
+func annotate(span trace.Span, ev *Event) {
+	if !span.IsRecording() {
+		return
+	}
+	span.SetAttributes(
+		attribute.Int64("writ.audit.id", ev.ID),
+		attribute.Int64("writ.audit.seq", ev.Seq),
+		attribute.String("writ.outcome", string(ev.Outcome)),
+	)
+	for k, v := range map[string]string{"writ.agent": ev.Agent, "writ.on_behalf_of": ev.OnBehalfOf, "writ.class": ev.Class, "writ.approver": ev.Approver} {
+		if v != "" {
+			span.SetAttributes(attribute.String(k, v))
+		}
+	}
 }

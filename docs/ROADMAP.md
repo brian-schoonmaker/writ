@@ -50,7 +50,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 12 ✅ | Least-privilege report (local; org-wide analysis is commercial) | offline | `writ report`: "over-bot can use destructive tools but used only read in 14 days" with the command to narrow it; following it makes the report agree |
 | 13 ✅ | Short-lived upstream credentials (token service or rotating file; Secret mounted as a file on Kubernetes) | offline | One agent session runs across several rotations; the first key is dead; revoking every key costs the agent nothing |
 | 14 ✅ | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | `make demo` tells the whole story; the dashboard shows one gateway to its approvers; `render.yaml` boots as written on one free web service |
-| 15 | Hardening: OTel, hash-chained audit, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail |
+| 15 ✅ | Hardening: OTel tracing, hash-chained signed audit log, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail, naming the event; one trace per call (policy, approval, upstream) linked to its audit event |
 
 All slices ship in this Apache-2.0 repository. Organization-level features
 (hosted control plane, dashboard SSO, org-wide analysis, compliance reports)

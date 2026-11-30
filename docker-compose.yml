@@ -97,6 +97,8 @@ services:
       - -oidc-issuer=http://localhost:8796
       - -oidc-backchannel=http://idp:8796
       - -approvals-webhook-env=WRIT_APPROVALS_WEBHOOK
+      # Traces of every tool call (policy, approval, upstream) go to Jaeger.
+      - -otel-endpoint=http://jaeger:4318
       - -v
     environment:
       RENDER_API_KEY: *sim-key
@@ -117,6 +119,16 @@ services:
       - policy
       - idp
       - inbox
+      - jaeger
+    restart: unless-stopped
+
+  # Jaeger: an OpenTelemetry trace backend, all in one container (in-memory).
+  # UI and query API at http://localhost:16686; the gateway sends OTLP/HTTP
+  # to jaeger:4318 on the Compose network.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
     restart: unless-stopped
 
   # DEVELOPMENT ONLY: an offline OpenID Connect provider where you sign in by

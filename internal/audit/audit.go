@@ -61,6 +61,10 @@ type Event struct {
 	// ApprovalID and Approver are set when policy required human approval.
 	ApprovalID string `json:"approvalId,omitempty"`
 	Approver   string `json:"approver,omitempty"`
+	// TraceID links the event to its OpenTelemetry trace.
+	TraceID string `json:"traceId,omitempty"`
+	// Seq is the event's place in the hash chain (0 until it is sealed).
+	Seq int64 `json:"seq,omitempty"`
 }
 
 // Query selects events.
