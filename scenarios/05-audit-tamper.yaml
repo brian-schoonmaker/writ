@@ -1,0 +1,20 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: audit-tamper
+description: Editing or deleting audit events directly in the file is caught by verification.
+setup: setups/render-dev.yaml
+steps:
+  - call: {agent: docs-bot, tool: list_services}
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {outcome: denied}
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-staging-api}}
+  - verifyAudit: {}
+    expect: {auditOk: true}
+  - name: disguise the denied production deploy
+    tamper: {seq: 2, set: {args: '{"serviceId":"srv-sim-staging-api"}', outcome: ok}}
+  - verifyAudit: {}
+    expect: {auditOk: false, problem: changed}
+  - name: delete the first event
+    tamper: {seq: 1, delete: true}
+  - verifyAudit: {}
+    expect: {auditOk: false, problem: missing}

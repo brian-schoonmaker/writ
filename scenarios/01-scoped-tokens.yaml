@@ -1,0 +1,16 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: scoped-tokens
+description: Each agent can do what its token grants and policy allows, and nothing more.
+setup: setups/render-dev.yaml
+steps:
+  - call: {agent: docs-bot, tool: list_services}
+    expect: {outcome: ok, decision: allow}
+  - name: read-only agent tries to deploy
+    call: {agent: docs-bot, tool: trigger_deploy, args: {serviceId: srv-sim-staging-api}}
+    expect: {outcome: denied, decision: deny, textContains: "(it grants: render:read)"}
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-staging-api}}
+    expect: {outcome: ok, decision: allow, textContains: dep-sim-staging-api}
+  - name: production is protected
+    call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {outcome: denied, decision: deny, textContains: 'is in protected environment "production"'}

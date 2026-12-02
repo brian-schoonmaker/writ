@@ -1,0 +1,8 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: approval-expires
+description: Nobody answers, so the call is denied when the approval times out.
+setup: setups/render-approval-expires.yaml
+steps:
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {decision: approve, outcome: denied, textContains: "timed out"}

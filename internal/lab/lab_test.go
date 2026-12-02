@@ -1,0 +1,236 @@
+package lab_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/brian-schoonmaker/writ/internal/lab"
+)
+
+const devSetup = `
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: dev
+upstream: {kind: render-sim}
+agents:
+  - {name: docs-bot, scopes: [render:read]}
+  - {name: deploy-bot, onBehalfOf: alice, scopes: [render:destructive]}
+`
+
+func mustSetup(t *testing.T, y string) *lab.Setup {
+	t.Helper()
+	s, err := lab.ParseSetup([]byte(y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func mustScenario(t *testing.T, y string) *lab.Scenario {
+	t.Helper()
+	s, err := lab.ParseScenario([]byte(y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func scenario(steps string) string {
+	return "apiVersion: writ.dev/v1alpha1\nkind: Scenario\nname: t\nsetup: dev\nsteps:\n" + steps
+}
+
+func TestParseRejectsMistakes(t *testing.T) {
+	setups := map[string]struct{ y, want string }{
+		"wrong version": {strings.Replace(devSetup, "v1alpha1", "v9", 1), "apiVersion"},
+		"typo'd field":  {devSetup + "\nagnets: []\n", `unknown field "agnets"`},
+		"bad upstream":  {strings.Replace(devSetup, "render-sim", "render-real", 1), `upstream.kind "render-real"`},
+		"bad name":      {strings.Replace(devSetup, "name: dev", "name: Dev Setup", 1), "name"},
+		"no scopes":     {devSetup + "  - {name: idle-bot, scopes: []}\n", "at least one scope"},
+		"dup agent":     {devSetup + "  - {name: docs-bot, scopes: [render:read]}\n", "duplicate agent"},
+	}
+	for name, tc := range setups {
+		if _, err := lab.ParseSetup([]byte(tc.y)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("setup %s: err %v, want %q", name, err, tc.want)
+		}
+	}
+	scenarios := map[string]struct{ steps, want string }{
+		"no steps":          {"", "at least one step"},
+		"two actions":       {"  - {call: {tool: x}, revoke: {agent: a}}\n", "exactly one of"},
+		"no action":         {"  - {name: nothing}\n", "exactly one of"},
+		"call without tool": {"  - {call: {agent: a}}\n", "call.tool is required"},
+		"approve no by":     {"  - {approve: {}}\n", "by (the approver's email)"},
+		"unknown step ref":  {"  - {approve: {step: later, by: b@x}}\n  - {name: later, call: {tool: x}}\n", "no earlier step"},
+		"tamper column":     {"  - {tamper: {seq: 1, set: {hash: x}}}\n", `unknown column "hash"`},
+		"tamper both":       {"  - {tamper: {seq: 1, delete: true, set: {agent: x}}}\n", "exactly one of set or delete"},
+		"bad decision":      {"  - {call: {tool: x}, expect: {decision: maybe}}\n", "expect.decision"},
+		"bad duration":      {"  - {wait: soon}\n", "parse"},
+	}
+	for name, tc := range scenarios {
+		if _, err := lab.ParseScenario([]byte(scenario(tc.steps))); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("scenario %s: err %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestPolicyDataMerges(t *testing.T) {
+	b, err := lab.PolicyData(lab.PolicySpec{Data: map[string]any{
+		"allow_anonymous": false,
+		"upstreams": map[string]any{"render": map[string]any{
+			"protected_action":       "approve",
+			"protected_environments": []any{"production", "staging"},
+		}},
+		"approvers": nil,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		AllowAnonymous *bool `json:"allow_anonymous"`
+		Upstreams      map[string]struct {
+			Mode         string            `json:"mode"`
+			Environments map[string]string `json:"environments"`
+			Protected    []string          `json:"protected_environments"`
+			Action       string            `json:"protected_action"`
+		} `json:"upstreams"`
+		Approvers map[string]any `json:"approvers"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	r := d.Upstreams["render"]
+	switch {
+	case d.AllowAnonymous == nil || *d.AllowAnonymous:
+		t.Error("allow_anonymous not overridden")
+	case r.Action != "approve" || strings.Join(r.Protected, ",") != "production,staging":
+		t.Errorf("render not overridden: %+v", r)
+	case r.Mode != "readwrite" || r.Environments["evm-sim-production"] != "production":
+		t.Errorf("render defaults lost in the merge: %+v", r)
+	case d.Upstreams["fake"].Mode != "readwrite":
+		t.Error("other upstreams lost in the merge")
+	case d.Approvers != nil:
+		t.Error("null should remove a key")
+	}
+}
+
+// A run reports every expectation, and a wrong one fails the scenario.
+func TestFailingExpectationFails(t *testing.T) {
+	res := lab.Run(context.Background(), mustSetup(t, devSetup), mustScenario(t, scenario(`
+  - call: {agent: docs-bot, tool: list_services}
+    expect: {outcome: denied}
+  - call: {agent: docs-bot, tool: list_services}
+    expect: {outcome: ok, decision: allow}
+`)), nil, nil)
+	if res.Passed || len(res.Steps) != 2 {
+		t.Fatalf("want a failed run with both steps: %+v", res)
+	}
+	s := res.Steps[0]
+	if s.Status != lab.StatusFailed || len(s.Checks) != 1 || s.Checks[0].Want != "denied" || s.Checks[0].Got != "ok" {
+		t.Errorf("first step: %+v", s)
+	}
+	if res.Steps[1].Status != lab.StatusPassed {
+		t.Errorf("second step: %+v", res.Steps[1])
+	}
+	if c := res.Steps[1].Call; c == nil || c.Event == nil || c.Event.Seq != 2 {
+		t.Errorf("call should carry its sealed audit event: %+v", c)
+	}
+}
+
+func TestStepErrors(t *testing.T) {
+	res := lab.Run(context.Background(), mustSetup(t, devSetup), mustScenario(t, scenario(`
+  - call: {agent: nobody, tool: list_services}
+  - approve: {by: bob@example.com}
+  - revoke: {agent: nobody}
+  - tamper: {seq: 99, delete: true}
+`)), nil, nil)
+	if res.Passed {
+		t.Fatal("errors must fail the run")
+	}
+	for i, want := range []string{"not an agent in the setup", "no call is waiting", "not an agent in the setup", "no sealed audit event with seq 99"} {
+		if s := res.Steps[i]; s.Status != lab.StatusError || !strings.Contains(s.Error, want) {
+			t.Errorf("step %d: %+v, want error %q", i+1, s, want)
+		}
+	}
+}
+
+func TestOnStepStreamsResults(t *testing.T) {
+	var got []string
+	res := lab.Run(context.Background(), mustSetup(t, devSetup), mustScenario(t, scenario(`
+  - {name: first, call: {tool: list_services}}
+  - {name: second, verifyAudit: {}}
+`)), nil, func(s lab.StepResult) { got = append(got, s.Name) })
+	if !res.Passed || strings.Join(got, ",") != "first,second" {
+		t.Fatalf("streamed %v; result %+v", got, res)
+	}
+}
+
+// Sandboxes are isolated: runs in parallel each see only their own calls.
+func TestParallelRunsAreIsolated(t *testing.T) {
+	sc := mustScenario(t, scenario(`
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-staging-api}}
+    expect: {outcome: ok}
+  - verifyAudit: {}
+    expect: {auditOk: true}
+`))
+	var wg sync.WaitGroup
+	results := make([]*lab.Result, 4)
+	for i := range results {
+		wg.Go(func() { results[i] = lab.Run(context.Background(), mustSetup(t, devSetup), sc, nil, nil) })
+	}
+	wg.Wait()
+	for i, r := range results {
+		if !r.Passed || r.Steps[1].Audit.Sealed != 1 {
+			t.Errorf("run %d: passed=%v sealed=%d %s", i, r.Passed, r.Steps[1].Audit.Sealed, r.Error)
+		}
+	}
+}
+
+func TestBadSetupIsAnError(t *testing.T) {
+	s := mustSetup(t, devSetup)
+	s.Upstream.Kind = "nope"
+	res := lab.Run(context.Background(), s, mustScenario(t, scenario("  - verifyAudit: {}\n")), nil, nil)
+	if res.Passed || !strings.Contains(res.Error, "upstream.kind") {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// Every scenario in the repository passes: they're regression tests.
+func TestRepoScenarios(t *testing.T) {
+	files, err := lab.FindScenarios([]string{"../../scenarios"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 9 {
+		t.Fatalf("found only %d scenarios", len(files))
+	}
+	for _, f := range files {
+		t.Run(f, func(t *testing.T) {
+			t.Parallel()
+			l, err := lab.LoadScenarioFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := lab.Run(context.Background(), l.Setup, l.Scenario, nil, nil)
+			if !res.Passed {
+				t.Fatalf("%s", res.MarshalIndent())
+			}
+		})
+	}
+}
+
+// A call that waits for a human doesn't hold its step until the approval
+// times out unless the step expects how it ends.
+func TestWaitingCallWithoutExpectationsReturnsAtOnce(t *testing.T) {
+	setup := mustSetup(t, devSetup+"policy:\n  data:\n    upstreams:\n      render: {protected_action: approve}\n")
+	res := lab.Run(context.Background(), setup, mustScenario(t, scenario(`
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+`)), nil, nil)
+	if !res.Passed || res.DurationMS > 10_000 {
+		t.Fatalf("passed=%v in %dms", res.Passed, res.DurationMS)
+	}
+	if c := res.Steps[0].Call; c == nil || !c.Waiting || c.ApprovalID == "" {
+		t.Fatalf("want a waiting call with its approval ID: %+v", c)
+	}
+}

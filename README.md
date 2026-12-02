@@ -117,6 +117,13 @@ Jaeger at http://localhost:16686 and linked to its audit event
 ([slice 15](docs/slices/15-hardening.md)). What Writ defends against, and
 what it doesn't: [docs/threat-model.md](docs/threat-model.md).
 
+Try your own setups and scenarios without Docker: each scenario in
+[`scenarios/`](scenarios/README.md) declares a gateway (upstream, policy
+settings, agents) and steps with expected results, and
+`./bin/writ scenario run scenarios/` runs each one in its own sandboxed
+gateway ([slice 16](docs/slices/16-scenario-engine.md)). A web console for
+building and comparing them is on the way.
+
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
 
@@ -156,6 +163,8 @@ internal/k8sapprove   approval requests as Kubernetes AccessRequests
 internal/privilege    least-privilege report: granted vs. used, suggestions
 internal/audit        audit log: middleware, redaction, SQLite, hash chain, verify, admin API
 internal/telemetry    OpenTelemetry tracing of tool calls (OTLP/HTTP)
+internal/lab          scenario engine: setup/scenario files, sandboxed gateways, runs
+scenarios/            setups and scenarios (writ scenario run scenarios/)
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)
 tools/rendercatalog   generates the catalog from Render's source (make render-catalog)

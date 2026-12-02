@@ -1,0 +1,11 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: tokens-required
+description: With allow_anonymous off, calls without a Writ token are denied.
+setup: setups/render-tokens-required.yaml
+steps:
+  - name: anonymous call
+    call: {tool: list_services}
+    expect: {outcome: denied, textContains: "anonymous calls are not allowed"}
+  - call: {agent: docs-bot, tool: list_services}
+    expect: {outcome: ok}

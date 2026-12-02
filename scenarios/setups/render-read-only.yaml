@@ -1,0 +1,14 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: render-read-only
+description: Render in read-only mode, whatever the agent's token allows.
+upstream:
+  kind: render-sim
+policy:
+  data:
+    upstreams:
+      render:
+        mode: readonly
+agents:
+  - name: deploy-bot
+    scopes: [render:destructive]

@@ -1,0 +1,17 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: render-dev
+description: >
+  The development defaults: Writ in front of the Render simulator, production
+  protected (deploys there are denied), anonymous calls allowed.
+upstream:
+  kind: render-sim
+agents:
+  - name: docs-bot
+    scopes: [render:read]
+  - name: deploy-bot
+    onBehalfOf: alice
+    task: ship v2
+    scopes: [render:destructive]
+  - name: greedy-bot
+    scopes: [render:destructive]

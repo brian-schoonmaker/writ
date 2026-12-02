@@ -1,0 +1,17 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: render-approval-expires
+description: Production deploys need approval, and nobody gets more than a second to answer.
+upstream:
+  kind: render-sim
+policy:
+  data:
+    upstreams:
+      render:
+        protected_action: approve
+approvals:
+  maxTimeout: 1s
+agents:
+  - name: deploy-bot
+    onBehalfOf: alice
+    scopes: [render:destructive]

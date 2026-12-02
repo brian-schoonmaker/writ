@@ -1,0 +1,9 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: fake-dev
+description: The generic fake upstream (read, write, destructive, and unannotated tools).
+upstream:
+  kind: fake
+agents:
+  - name: writer-bot
+    scopes: [fake:write]

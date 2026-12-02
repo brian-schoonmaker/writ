@@ -1,0 +1,10 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: read-only-mode
+description: In read-only mode, even an agent with destructive scopes can only read.
+setup: setups/render-read-only.yaml
+steps:
+  - call: {agent: deploy-bot, tool: list_services}
+    expect: {outcome: ok}
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-staging-api}}
+    expect: {outcome: denied, textContains: 'upstream "render" is read-only'}

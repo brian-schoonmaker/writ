@@ -1,0 +1,11 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: revoked-token
+description: A revoked token stops working at once.
+setup: setups/render-dev.yaml
+steps:
+  - call: {agent: deploy-bot, tool: list_services}
+    expect: {outcome: ok}
+  - revoke: {agent: deploy-bot}
+  - call: {agent: deploy-bot, tool: list_services}
+    expect: {outcome: rejected}

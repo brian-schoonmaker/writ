@@ -1,0 +1,17 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: render-prod-approval
+description: Production deploys wait for a human approver instead of being denied.
+upstream:
+  kind: render-sim
+policy:
+  data:
+    upstreams:
+      render:
+        protected_action: approve
+        approval_timeout_seconds: 60
+agents:
+  - name: deploy-bot
+    onBehalfOf: alice
+    task: ship v2
+    scopes: [render:destructive]

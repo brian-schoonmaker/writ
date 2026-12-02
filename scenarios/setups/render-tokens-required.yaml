@@ -1,0 +1,12 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: render-tokens-required
+description: "Production settings for identity: every call needs a Writ token."
+upstream:
+  kind: render-sim
+policy:
+  data:
+    allow_anonymous: false
+agents:
+  - name: docs-bot
+    scopes: [render:read]

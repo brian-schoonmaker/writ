@@ -141,6 +141,9 @@ func (s *Store) Wait(ctx context.Context, id string) (Request, error) {
 const (
 	ViaSSO   = "sso"
 	ViaAdmin = "admin"
+	// ViaLab is a decision made by a lab scenario as a named person, with
+	// the approver policy applied as on the approvals site.
+	ViaLab = "lab"
 )
 
 // Resolve approves or denies a pending request through the admin API.

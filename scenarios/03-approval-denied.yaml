@@ -1,0 +1,10 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: approval-denied
+description: An approver denies the deploy; the agent is told who denied it and why.
+setup: setups/render-prod-approval.yaml
+steps:
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {waits: true}
+  - deny: {by: bob@example.com, comment: not during the freeze}
+    expect: {outcome: denied, approver: bob@example.com, textContains: "denied by bob@example.com: not during the freeze"}

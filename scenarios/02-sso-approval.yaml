@@ -1,0 +1,20 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: sso-approval
+description: >
+  A production deploy waits for a human. Only an approver may decide, and not
+  the person the agent acts for (two-person rule). The audit log names who
+  approved.
+setup: setups/render-prod-approval.yaml
+steps:
+  - name: deploy to production
+    call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {waits: true, decision: approve}
+  - approve: {by: mallory@example.net}
+    expect: {refused: true, refusedContains: "is not an approver"}
+  - approve: {by: alice@example.com}
+    expect: {refused: true, refusedContains: "two-person rule"}
+  - approve: {by: bob@example.com, comment: "release v2, checked"}
+    expect: {outcome: ok, approver: bob@example.com, textContains: dep-sim-prod-api}
+  - verifyAudit: {}
+    expect: {auditOk: true}

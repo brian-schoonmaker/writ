@@ -1,0 +1,12 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: unclassified-tools
+description: Tools Writ can't classify are denied; unknown tools never reach the upstream.
+setup: setups/fake-dev.yaml
+steps:
+  - call: {agent: writer-bot, tool: create_item, args: {name: gamma}}
+    expect: {outcome: ok, decision: allow}
+  - call: {agent: writer-bot, tool: reset_store}
+    expect: {outcome: denied, textContains: "is unclassified"}
+  - call: {agent: writer-bot, tool: delete_item, args: {id: item-1}}
+    expect: {outcome: denied, textContains: "doesn't allow destructive tools"}
