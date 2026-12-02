@@ -47,7 +47,7 @@ expect_ok "go build" "go build -o bin/ ./cmd/..."
 step "writ lab serves loopback only"
 out=$(./bin/writ lab -listen 0.0.0.0:8799 2>&1); code=$?
 expect_eq "refuses a public address (exit 1)" 1 "$code"
-expect_contains "and says why" "loopback addresses only" "$out"
+expect_contains "and says why" "beyond loopback it needs sign-in" "$out"
 require_ports_free 8799
 cp -R scenarios "$TMP/ws"
 show "writ lab -dir $TMP/ws   # a copy of scenarios/"

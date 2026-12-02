@@ -81,6 +81,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the lab runs, who's signed in, and what they may do */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description local: loopback, no sign-in; oidc: sign-in required
+                             * @enum {string}
+                             */
+                            mode?: "local" | "oidc";
+                            user?: {
+                                email?: string;
+                                name?: string;
+                            };
+                            can?: {
+                                view?: boolean;
+                                edit?: boolean;
+                                run?: boolean;
+                                decide?: boolean;
+                            };
+                            /** @description Where to sign in */
+                            login?: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/upstreams": {
         parameters: {
             query?: never;
@@ -753,6 +807,7 @@ export interface paths {
          * Decide the call a human step is waiting on
          * @description As the named person, with the approver policy applied. A person who may not
          *     decide gets accepted false with the policy's reasons, and the step keeps waiting.
+         *     Signed in, `by` must be you (or empty): 403 otherwise.
          */
         post: {
             parameters: {
@@ -779,6 +834,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };

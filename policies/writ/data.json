@@ -26,5 +26,14 @@
       "alice@example.com",
       "bob@example.com"
     ]
+  },
+  "lab_access": {
+    "viewers": [
+      "@example.com"
+    ],
+    "operators": [
+      "alice@example.com",
+      "bob@example.com"
+    ]
   }
 }

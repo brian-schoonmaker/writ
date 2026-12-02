@@ -1,10 +1,48 @@
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMe } from "../me";
 import { api } from "../api/client";
 import { Loading, Problems } from "../components/ui";
 
+const tourSeen = "writ-lab-tour-dismissed";
+
+/** Points newcomers at the tour, until they dismiss it. */
+function TourBanner() {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(tourSeen) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (hidden) return null;
+  return (
+    <div className="notice tour-banner">
+      <span>
+        New to Writ? <Link to="/tour">Take the 5-minute tour</Link>: seven stops, each run for real.
+      </span>
+      <button
+        className="small"
+        aria-label="Dismiss"
+        onClick={() => {
+          try {
+            localStorage.setItem(tourSeen, "1");
+          } catch {
+            /* private mode: hide for now */
+          }
+          setHidden(true);
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
 export function ScenariosPage() {
   const navigate = useNavigate();
+  const me = useMe();
   const list = useQuery({ queryKey: ["scenarios"], queryFn: api.scenarios });
   const run = useMutation({
     mutationFn: (name: string) => api.startRun({ scenario: name }),
@@ -21,10 +59,13 @@ export function ScenariosPage() {
             gateway.
           </p>
         </div>
-        <Link className="button primary" to="/scenarios/new">
-          New scenario
-        </Link>
+        {me.can.edit && (
+          <Link className="button primary" to="/scenarios/new">
+            New scenario
+          </Link>
+        )}
       </div>
+      <TourBanner />
       {list.isLoading && <Loading />}
       <Problems error={list.error ?? run.error} />
       {list.data?.invalid.map((f) => (
@@ -48,14 +89,14 @@ export function ScenariosPage() {
                 <span className="mono">{file}</span>
               </div>
             </div>
-            <button
+            {me.can.run && <button
               className="primary"
               onClick={() => run.mutate(scenario.name)}
               disabled={run.isPending || !setupName}
               aria-label={`Run ${scenario.name}`}
             >
               ▶ Run
-            </button>
+            </button>}
           </div>
         ))}
       </div>

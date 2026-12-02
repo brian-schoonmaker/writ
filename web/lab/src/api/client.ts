@@ -41,6 +41,14 @@ export interface Validation {
   kind?: string;
   problems?: string[];
 }
+/** How the lab runs and what the visitor may do (GET /api/v1/me). */
+export interface Me {
+  mode: "local" | "oidc";
+  user?: { email: string; name?: string };
+  can: { view?: boolean; edit?: boolean; run?: boolean; decide?: boolean };
+  login?: string;
+}
+
 export interface RunRequest {
   scenario?: string;
   scenarioSpec?: Scenario;
@@ -68,6 +76,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     init.body = JSON.stringify(body);
   }
   const res = await fetch(base + path, init);
+  if (res.status === 401) {
+    // Signed out (or the session expired): sign in, then come back here.
+    window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    throw new ApiError(401, "Signing in…");
+  }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   const data: unknown = text ? JSON.parse(text) : undefined;
@@ -81,6 +94,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const enc = encodeURIComponent;
 
 export const api = {
+  me: () => request<Me>("GET", "/me"),
+  signOut: () => fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
   setups: () => request<{ items: SetupItem[]; invalid: Invalid[] }>("GET", "/setups"),
   setup: (name: string) => request<FileView<Setup>>("GET", `/setups/${enc(name)}`),
   saveSetup: (s: Setup) => request<FileView<Setup>>("PUT", `/setups/${enc(s.name)}`, s),

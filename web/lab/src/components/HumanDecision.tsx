@@ -1,12 +1,17 @@
 import { useState } from "react";
 import { api, type DecisionReply, type HumanPrompt } from "../api/client";
+import { useMe } from "../me";
 import { Field, Problems } from "./ui";
 
 const people = ["bob@example.com", "alice@example.com", "mallory@example.net"];
 
 /** A run paused for a person: what's being asked, and approve/deny as someone. */
 export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanPrompt }) {
-  const [by, setBy] = useState(people[0]!);
+  const me = useMe();
+  // Signed in, you decide as yourself; locally, as anyone (to try the policy).
+  const signedIn = me.mode === "oidc" && me.user !== undefined;
+  const [chosen, setBy] = useState(people[0]!);
+  const by = signedIn ? me.user!.email : chosen;
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -18,7 +23,7 @@ export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanP
     setBusy(true);
     setError(null);
     try {
-      const reply = await api.decide(runId, { approve, by, ...(comment ? { comment } : {}) });
+      const reply = await api.decide(runId, { approve, ...(signedIn ? { by: "" } : { by }), ...(comment ? { comment } : {}) });
       setReplies((r) => [...r, { by, reply }]);
     } catch (e) {
       setError(e);
@@ -41,8 +46,8 @@ export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanP
         <pre className="response">{JSON.stringify(a.args ?? {}, null, 2)}</pre>
       </details>
       <div className="grid" style={{ marginTop: 12 }}>
-        <Field label="Decide as" hint="the approver policy checks who may decide">
-          <input list="lab-people" value={by} onChange={(e) => setBy(e.target.value)} />
+        <Field label="Decide as" hint={signedIn ? "you, as signed in" : "the approver policy checks who may decide"}>
+          <input list="lab-people" value={by} readOnly={signedIn} onChange={(e) => setBy(e.target.value)} />
         </Field>
         <Field label="Comment">
           <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" />
@@ -53,11 +58,12 @@ export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanP
           <option key={p} value={p} />
         ))}
       </datalist>
+      {!me.can.decide && <p className="notice">You may watch this run, but not decide (the lab policy allows operators only).</p>}
       <div className="actions" style={{ marginTop: 12 }}>
-        <button className="primary" disabled={busy || !by} onClick={() => decide(true)}>
+        <button className="primary" disabled={busy || !by || !me.can.decide} onClick={() => decide(true)}>
           Approve
         </button>
-        <button className="danger" disabled={busy || !by} onClick={() => decide(false)}>
+        <button className="danger" disabled={busy || !by || !me.can.decide} onClick={() => decide(false)}>
           Deny
         </button>
       </div>

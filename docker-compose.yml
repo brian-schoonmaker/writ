@@ -122,6 +122,29 @@ services:
       - jaeger
     restart: unless-stopped
 
+  # The scenario lab as a team would run it: people sign in (here with the
+  # dev IdP), and the lab policy (data.writ.lab_access) decides who may view,
+  # edit, run, and decide. Its workspace is the image's copy of scenarios/,
+  # so edits last until the container is recreated.
+  lab:
+    image: writ:dev
+    command:
+      - writ
+      - lab
+      - -listen=:8804
+      - -public-url=http://localhost:8804
+      - -oidc-issuer=http://localhost:8796
+      - -oidc-backchannel=http://idp:8796
+      - -oidc-client-id=writ
+      - -dir=/opt/writ/scenarios
+    environment:
+      WRIT_LAB_OIDC_CLIENT_SECRET: *dev-oidc-secret
+    ports:
+      - "127.0.0.1:8804:8804"
+    depends_on:
+      - idp
+    restart: unless-stopped
+
   # Jaeger: an OpenTelemetry trace backend, all in one container (in-memory).
   # UI and query API at http://localhost:16686; the gateway sends OTLP/HTTP
   # to jaeger:4318 on the Compose network.
@@ -140,8 +163,8 @@ services:
       - idp
       - -listen=:8796
       - -issuer=http://localhost:8796
-      - -redirect=http://localhost:8795/callback
-      - -users=alice@example.com,bob@example.com,mallory@example.net
+      - -redirect=http://localhost:8795/callback,http://localhost:8804/auth/callback
+      - -users=alice@example.com,bob@example.com,carol@example.com,mallory@example.net
     environment:
       WRIT_DEV_OIDC_SECRET: *dev-oidc-secret
     ports:

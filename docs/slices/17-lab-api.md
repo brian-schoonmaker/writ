@@ -12,7 +12,7 @@ live, and see each call's path through Writ.
 
 | Piece | Where | Why it matters |
 |---|---|---|
-| `writ lab` / `make lab` | `cmd/writ/lab.go` | Serves the API on `127.0.0.1:8799` over a workspace (default `./scenarios`). It refuses non-loopback addresses until it has sign-in. |
+| `writ lab` / `make lab` | `cmd/writ/lab.go` | Serves the API on `127.0.0.1:8799` over a workspace (default `./scenarios`). It refuses non-loopback addresses unless sign-in is on (slice 20). |
 | `/api/v1` | `internal/labapi` | Setups and scenarios (list, get with YAML, put, delete), validate, upstream tool catalogs, policy defaults and preview, runs, traces. |
 | OpenAPI 3.1 | `internal/labapi/openapi.yaml`, served at `/api/v1/openapi.yaml` | A test fails if a route is missing from the document, or the document lists one that isn't served. |
 | Files stay the source of truth | `lab.Workspace` | Writes are atomic and keep field order. Existing files keep their names; new ones are `<name>.yaml`. Setups in use can't be deleted. |

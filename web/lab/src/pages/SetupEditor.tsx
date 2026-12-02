@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../me";
 import { api, type Agent, type Setup, type Validation } from "../api/client";
 import { Field, Loading, Problems } from "../components/ui";
 import { PolicyEditor } from "../components/PolicyEditor";
@@ -40,6 +41,7 @@ export function SetupEditor() {
   const isNew = name === undefined;
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const me = useMe();
   const loaded = useQuery({ queryKey: ["setup", name], queryFn: () => api.setup(name!), enabled: !isNew });
   const defaults = useQuery({ queryKey: ["policy-defaults"], queryFn: api.policyDefaults, staleTime: Infinity });
 
@@ -115,10 +117,10 @@ export function SetupEditor() {
         </div>
         <div className="actions">
           {dirty && <span className="muted">Unsaved changes</span>}
-          <button className="primary" onClick={() => save.mutate()} disabled={save.isPending || (!dirty && !isNew) || problems.length > 0 || dataError !== ""}>
+          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || (!dirty && !isNew) || problems.length > 0 || dataError !== ""}>
             Save
           </button>
-          {!isNew && (
+          {!isNew && me.can.edit && (
             <button className="danger" onClick={() => confirm(`Delete setup ${name}? Its file is removed.`) && remove.mutate()}>
               Delete
             </button>

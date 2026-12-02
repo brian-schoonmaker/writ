@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -345,6 +346,15 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(r, &d); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// Signed in, you decide as yourself: the approver policy sees who you
+	// are, not who you say you are.
+	if u, ok := userFrom(r.Context()); ok {
+		if d.By != "" && !strings.EqualFold(d.By, u.Email) {
+			writeError(w, http.StatusForbidden, "you can only decide as yourself ("+u.Email+")")
+			return
+		}
+		d.By = u.Email
 	}
 	if d.By == "" {
 		writeError(w, http.StatusBadRequest, "by (the email of the person deciding) is required")

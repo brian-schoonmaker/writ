@@ -18,7 +18,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:8091/mcp http://localhost:8791/healthz \
               http://localhost:8793/healthz \
               http://localhost:8795/healthz http://localhost:8796/.well-known/openid-configuration \
-              http://localhost:16686/ \
+              http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
 .PHONY: lab lab-ui lab-dev help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean

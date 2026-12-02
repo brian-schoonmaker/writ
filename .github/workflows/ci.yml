@@ -39,7 +39,9 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: playwright-report
-          path: web/lab/playwright-report
+          path: |
+            web/lab/playwright-report
+            web/lab/test-results
           if-no-files-found: ignore
       - name: Stop servers
         if: always()

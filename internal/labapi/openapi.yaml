@@ -7,9 +7,17 @@ info:
     are YAML files in the lab's workspace (see scenarios/README.md); this API
     reads and writes those files. Each run starts its own sandboxed gateway.
 
-    Served by `writ lab` on loopback only. Requests must name a loopback Host,
-    and state-changing requests must send `Content-Type: application/json`
-    (DELETE excepted) and, if they send an Origin, the API's own.
+    Served by `writ lab`. Requests must name a loopback Host (or, with sign-in,
+    the lab's public host), and state-changing requests must send
+    `Content-Type: application/json` (DELETE excepted) and, if they send an
+    Origin, the API's own.
+
+    On a developer's machine the lab serves loopback only, without sign-in.
+    Deployed with OIDC (`writ lab -oidc-issuer …`), every endpoint except
+    health, openapi.yaml, and me needs a session (sign in at /auth/login;
+    401 otherwise), and the lab policy (data.writ.lab.decision) decides each
+    action: view, edit, run, decide (403 with the reasons otherwise).
+    Decisions on waiting calls are then made as the signed-in person.
 servers:
   - url: http://localhost:8799
 paths:
@@ -23,6 +31,21 @@ paths:
       summary: This document
       responses:
         "200": {description: OpenAPI document, content: {application/yaml: {}}}
+  /api/v1/me:
+    get:
+      summary: How the lab runs, who's signed in, and what they may do
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mode: {type: string, enum: [local, oidc], description: "local: loopback, no sign-in; oidc: sign-in required"}
+                  user: {type: object, properties: {email: {type: string}, name: {type: string}}}
+                  can: {type: object, properties: {view: {type: boolean}, edit: {type: boolean}, run: {type: boolean}, decide: {type: boolean}}}
+                  login: {type: string, description: Where to sign in, when signed out}
   /api/v1/upstreams:
     get:
       summary: Upstream kinds a setup can use
@@ -165,10 +188,12 @@ paths:
       description: |
         As the named person, with the approver policy applied. A person who may not
         decide gets accepted false with the policy's reasons, and the step keeps waiting.
+        Signed in, `by` must be you (or empty): 403 otherwise.
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Decision"}}}}
       responses:
         "200": {description: Taken or refused, content: {application/json: {schema: {$ref: "#/components/schemas/DecisionReply"}}}}
         "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
   /api/v1/traces/{traceId}:

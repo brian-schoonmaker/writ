@@ -116,6 +116,16 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Trace context from agents | An incoming `traceparent` only joins the agent's trace. It grants nothing and isn't trusted for decisions. |
 | Telemetry outages | Export is asynchronous and batched, so a down collector never blocks or fails a call. |
 
+### Scenario lab
+
+| Threat | Mitigation |
+|---|---|
+| Someone on the network using the lab (it can start gateways, issue sandbox tokens, write files) | Loopback only unless sign-in is on (`-oidc-issuer`); then every request needs a session, and the lab policy (`data.writ.lab.decision`) allows view, edit, run, and decide separately ([ADR 0021](adr/0021-lab-sign-in.md)). |
+| Approving as someone else | Signed in, decisions are made as the session's person; naming anyone else is refused (403). |
+| A hostile web page driving the lab through a visitor's browser | The Host must be loopback or the lab's own (no DNS rebinding); writes must be JSON from the same origin (no cross-site forms, no CORS); cookies are `HttpOnly` and `SameSite=Lax`; the console has a strict CSP with no inline scripts and no framing. |
+| Open redirects through sign-in | `next` accepts local paths only. |
+| Sandboxes reaching real systems | Upstreams are in-process simulators; sandboxes listen on loopback and hold no real credentials. |
+
 ## Residual risks
 
 What Writ doesn't defend against today, roughly in order of importance:
@@ -142,3 +152,6 @@ What Writ doesn't defend against today, roughly in order of importance:
 8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
    golangci-lint, including gosec. govulncheck doesn't support Go 1.27 yet,
    so it isn't in CI.
+9. **The lab doesn't audit its own users.** Runs live in memory, and who
+   edited which file is left to version control. Saving a scenario writes
+   the workspace directly.

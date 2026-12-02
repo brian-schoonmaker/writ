@@ -27,6 +27,8 @@ RUN mkdir -p /policy && /out/writ policy build -dir policies -out /policy/bundle
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=build /policy/ /opt/writ/policy/
+# The scenario lab's example workspace (writ lab -dir /opt/writ/scenarios).
+COPY --from=build --chown=65532:65532 /src/scenarios/ /opt/writ/scenarios/
 # Writable state (the audit log). Owned by the distroless nonroot user, so a
 # named volume mounted here inherits that ownership.
 COPY --from=build --chown=65532:65532 /data /data

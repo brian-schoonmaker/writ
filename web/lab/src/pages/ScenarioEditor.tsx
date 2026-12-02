@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../me";
 import { api, type Scenario, type Step, type Validation } from "../api/client";
 import { StepEditor } from "../components/StepEditor";
 import { Field, Loading, Problems } from "../components/ui";
@@ -26,6 +27,7 @@ export function ScenarioEditor() {
   const isNew = name === undefined;
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const me = useMe();
 
   const loaded = useQuery({ queryKey: ["scenario", name], queryFn: () => api.scenario(name!), enabled: !isNew });
   const setups = useQuery({ queryKey: ["setups"], queryFn: api.setups });
@@ -127,13 +129,13 @@ export function ScenarioEditor() {
           <button onClick={() => setShowYaml((v) => !v)} disabled={isNew}>
             {showYaml ? "Hide YAML" : "YAML"}
           </button>
-          <button onClick={() => run.mutate()} disabled={run.isPending || !setupName || problems.length > 0}>
+          <button onClick={() => run.mutate()} disabled={!me.can.run || run.isPending || !setupName || problems.length > 0}>
             ▶ Run{dirty || isNew ? " (unsaved)" : ""}
           </button>
-          <button className="primary" onClick={() => save.mutate()} disabled={save.isPending || (!dirty && !isNew) || problems.length > 0}>
+          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || (!dirty && !isNew) || problems.length > 0}>
             Save
           </button>
-          {!isNew && (
+          {!isNew && me.can.edit && (
             <button className="danger" onClick={() => confirm(`Delete scenario ${name}? Its file is removed.`) && remove.mutate()}>
               Delete
             </button>

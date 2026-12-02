@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { api, followRun, type HumanPrompt, type Result, type StepResult } from "../api/client";
+import { api } from "../api/client";
+import { useRun } from "../lib/useRun";
 import { HumanDecision } from "../components/HumanDecision";
 import { StepResultCard } from "../components/StepResultCard";
 import { Badge, Loading, Problems } from "../components/ui";
@@ -10,35 +10,12 @@ import { Badge, Loading, Problems } from "../components/ui";
 export function RunPage() {
   const { id = "" } = useParams();
   const summary = useQuery({ queryKey: ["run", id], queryFn: () => api.run(id) });
-  const [steps, setSteps] = useState<StepResult[]>([]);
-  const [result, setResult] = useState<Result | null>(null);
-  const [streamError, setStreamError] = useState("");
-  const [human, setHuman] = useState<HumanPrompt | null>(null);
-
-  useEffect(() => {
-    setSteps([]);
-    setResult(null);
-    setHuman(null);
-    return followRun(
-      id,
-      (s) => {
-        setSteps((prev) => [...prev.filter((p) => p.index !== s.index), s].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)));
-        setHuman((h) => (h && h.step === s.index ? null : h));
-      },
-      (r) => {
-        setResult(r);
-        setSteps(r.steps ?? []);
-        setHuman(null);
-      },
-      setStreamError,
-      setHuman,
-    );
-  }, [id]);
+  const { steps, result, human, error: streamError, done: isDone } = useRun(id);
 
   if (summary.isLoading) return <Loading />;
   if (summary.error) return <Problems error={summary.error} />;
   const run = summary.data!;
-  const done = result !== null;
+  const done = isDone && result !== null;
 
   return (
     <>

@@ -1,9 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Runs the console against a real `writ lab` (bin/writ, with the console
-// embedded) serving a throwaway copy of the repository's scenarios.
-// Build first: make lab-ui && go build -o bin/ ./cmd/...
-const port = 8802;
+// Runs the console against real servers, built first
+// (make lab-ui && go build -o bin/ ./cmd/...):
+//   local: `writ lab` as on a developer's machine (loopback, no sign-in), on
+//          a throwaway copy of scenarios/;
+//   oidc:  `writ lab` as a team would run it, with sign-in through the dev
+//          IdP (writ-dev idp) and the lab policy deciding who may do what.
+const local = 8802;
+const oidc = 8805;
+const idp = 8806;
 
 export default defineConfig({
   testDir: "e2e",
@@ -11,12 +16,13 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
-  use: { baseURL: `http://localhost:${port}`, trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: `node e2e/serve.mjs ${port}`,
-    url: `http://localhost:${port}/api/v1/health`,
-    reuseExistingServer: false,
-    timeout: 30_000,
-  },
+  use: { trace: "retain-on-failure" },
+  projects: [
+    { name: "local", testIgnore: /oidc\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${local}` } },
+    { name: "oidc", testMatch: /oidc\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${oidc}` } },
+  ],
+  webServer: [
+    { command: `node e2e/serve.mjs ${local}`, url: `http://localhost:${local}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
+    { command: `node e2e/serve-oidc.mjs ${oidc} ${idp}`, url: `http://localhost:${oidc}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
+  ],
 });

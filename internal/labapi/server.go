@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/brian-schoonmaker/writ/internal/lab"
+	"github.com/brian-schoonmaker/writ/internal/policy"
 )
 
 //go:embed openapi.yaml
@@ -39,53 +40,115 @@ type Server struct {
 	// Version is reported by /api/v1/health.
 	Version string
 
+	// Auth, if set, requires sign-in and checks every request against the
+	// lab policy; nil serves everyone who can reach it (loopback only).
+	Auth *Auth
+
 	runs    runStore
 	catMu   sync.Mutex
 	catalog map[string][]lab.Tool
 }
 
-// Handler returns the API's routes under /api/v1, guarded.
+// Handler serves the API (/api/v1) and, with Auth, sign-in (/auth), guarded.
 func (s *Server) Handler() http.Handler {
 	if s.Log == nil {
 		s.Log = slog.New(slog.DiscardHandler)
 	}
 	mux := http.NewServeMux()
 	for _, r := range s.routes() {
-		mux.HandleFunc(r.pattern, r.handler)
+		mux.HandleFunc(r.pattern, s.authorize(r.action, r.handler))
 	}
-	return guard(mux)
+	host := ""
+	if s.Auth != nil {
+		if s.Auth.Log == nil {
+			s.Auth.Log = s.Log
+		}
+		s.Auth.register(mux)
+		host = s.Auth.BaseURL.Host
+	}
+	return guard(host, mux)
 }
 
 type route struct {
 	pattern string
+	// action is what the lab policy must allow ("" for public endpoints).
+	action  string
 	handler http.HandlerFunc
 }
 
 // routes is every endpoint. A test checks each is in openapi.yaml.
 func (s *Server) routes() []route {
+	const view, edit, run, decide = policy.LabView, policy.LabEdit, policy.LabRun, policy.LabDecide
 	return []route{
-		{"GET /api/v1/health", s.health},
-		{"GET /api/v1/openapi.yaml", s.openapi},
-		{"GET /api/v1/upstreams", s.upstreams},
-		{"GET /api/v1/upstreams/{kind}/tools", s.tools},
-		{"GET /api/v1/policy/defaults", s.policyDefaults},
-		{"POST /api/v1/policy/preview", s.policyPreview},
-		{"POST /api/v1/validate", s.validate},
-		{"GET /api/v1/setups", s.listSetups},
-		{"GET /api/v1/setups/{name}", s.getSetup},
-		{"PUT /api/v1/setups/{name}", s.putSetup},
-		{"DELETE /api/v1/setups/{name}", s.deleteSetup},
-		{"GET /api/v1/scenarios", s.listScenarios},
-		{"GET /api/v1/scenarios/{name}", s.getScenario},
-		{"PUT /api/v1/scenarios/{name}", s.putScenario},
-		{"DELETE /api/v1/scenarios/{name}", s.deleteScenario},
-		{"POST /api/v1/runs", s.startRun},
-		{"GET /api/v1/runs", s.listRuns},
-		{"GET /api/v1/runs/{id}", s.getRun},
-		{"GET /api/v1/runs/{id}/events", s.runEvents},
-		{"POST /api/v1/runs/{id}/decisions", s.decide},
-		{"GET /api/v1/traces/{traceId}", s.trace},
+		{"GET /api/v1/health", "", s.health},
+		{"GET /api/v1/openapi.yaml", "", s.openapi},
+		{"GET /api/v1/me", "", s.me},
+		{"GET /api/v1/upstreams", view, s.upstreams},
+		{"GET /api/v1/upstreams/{kind}/tools", view, s.tools},
+		{"GET /api/v1/policy/defaults", view, s.policyDefaults},
+		{"POST /api/v1/policy/preview", view, s.policyPreview},
+		{"POST /api/v1/validate", view, s.validate},
+		{"GET /api/v1/setups", view, s.listSetups},
+		{"GET /api/v1/setups/{name}", view, s.getSetup},
+		{"PUT /api/v1/setups/{name}", edit, s.putSetup},
+		{"DELETE /api/v1/setups/{name}", edit, s.deleteSetup},
+		{"GET /api/v1/scenarios", view, s.listScenarios},
+		{"GET /api/v1/scenarios/{name}", view, s.getScenario},
+		{"PUT /api/v1/scenarios/{name}", edit, s.putScenario},
+		{"DELETE /api/v1/scenarios/{name}", edit, s.deleteScenario},
+		{"POST /api/v1/runs", run, s.startRun},
+		{"GET /api/v1/runs", view, s.listRuns},
+		{"GET /api/v1/runs/{id}", view, s.getRun},
+		{"GET /api/v1/runs/{id}/events", view, s.runEvents},
+		{"POST /api/v1/runs/{id}/decisions", decide, s.decide},
+		{"GET /api/v1/traces/{traceId}", view, s.trace},
 	}
+}
+
+// authorize requires a signed-in person whom the lab policy allows to take
+// action. Without Auth (loopback, local development) everyone may.
+func (s *Server) authorize(action string, next http.HandlerFunc) http.HandlerFunc {
+	if action == "" {
+		return next
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Auth == nil {
+			next(w, r)
+			return
+		}
+		u, ok := s.Auth.user(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in to use the lab", "login": "/auth/login"})
+			return
+		}
+		if allowed, reasons := s.Auth.may(r.Context(), u, action); !allowed {
+			writeJSON(w, http.StatusForbidden, apiError{Error: "not allowed to " + action, Problems: reasons})
+			return
+		}
+		next(w, r.WithContext(withUser(r.Context(), u)))
+	}
+}
+
+// me says how the lab is running and what the visitor may do, so the
+// console can show the right controls.
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	can := map[string]bool{}
+	if s.Auth == nil {
+		for _, a := range policy.LabActions {
+			can[a] = true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"mode": "local", "can": can})
+		return
+	}
+	u, ok := s.Auth.user(r)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"mode": "oidc", "can": can, "login": "/auth/login"})
+		return
+	}
+	for _, a := range policy.LabActions {
+		can[a], _ = s.Auth.may(r.Context(), u, a)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mode": "oidc", "user": u, "can": can})
 }
 
 // --- responses ---
@@ -150,17 +213,19 @@ func readJSON(r *http.Request, v any) error {
 
 // --- guard ---
 
-// guard protects a loopback-only API from browsers pointed at it by other
-// sites: the Host must be loopback (DNS rebinding), and state-changing
-// requests must be JSON (which cross-site forms can't send without a CORS
-// preflight we never answer) from the same origin.
-func guard(next http.Handler) http.Handler {
+// guard protects the API from browsers pointed at it by other sites: the
+// Host must be loopback or the lab's public host (no DNS rebinding), and
+// state-changing requests must be JSON (which cross-site forms can't send
+// without a CORS preflight we never answer) from the same origin. With
+// sign-in, that also keeps other sites from riding the session cookie
+// (which is SameSite=Lax as well).
+func guard(publicHost string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
-		if !loopbackHost(r.Host) {
-			writeError(w, http.StatusForbidden, "the lab API answers only to localhost (Host "+r.Host+")")
+		if !loopbackHost(r.Host) && (publicHost == "" || !strings.EqualFold(r.Host, publicHost)) {
+			writeError(w, http.StatusForbidden, "the lab doesn't answer to Host "+r.Host)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

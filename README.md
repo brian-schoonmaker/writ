@@ -131,7 +131,11 @@ upstream, audit) as it runs ([slice 18](docs/slices/18-lab-console.md);
 the console needs Node 22.12+ to build: `nvm use`). Pause a run and approve
 or deny a waiting call yourself, compare one scenario across setups, and
 see every policy setting next to its default
-([slice 19](docs/slices/19-lab-compare-approvals.md)).
+([slice 19](docs/slices/19-lab-compare-approvals.md)). New to Writ? Open
+**Tour** in the lab. Running it for a team, behind sign-in: see
+[docs/lab.md](docs/lab.md).
+
+![The lab's guided tour](docs/images/lab-tour.png)
 
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
@@ -194,6 +198,7 @@ docs/slices/          one doc per slice, with manual validation steps
 scripts/validate/     one validation script per slice (make validate SLICE=N)
 docs/adr/             architecture decision records
 docs/threat-model.md  assets, attackers, mitigations per component, residual risks
+docs/lab.md           the scenario lab: what it is, running it for a team
 ```
 
 `make help` lists all targets.

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useMe } from "../me";
 import { api, followRun, type Result } from "../api/client";
 import { compareRows } from "../lib/compare";
 import { Badge, Field, Loading, Problems } from "../components/ui";
@@ -14,6 +15,7 @@ const maxSetups = 8;
  */
 export function ComparePage() {
   const [params, setParams] = useSearchParams();
+  const me = useMe();
   const scenarioName = params.get("scenario") ?? "";
   const runIds = (params.get("runs") ?? "").split(",").filter(Boolean);
 
@@ -80,7 +82,7 @@ export function ComparePage() {
           </fieldset>
         )}
         <div className="actions" style={{ marginTop: 12 }}>
-          <button className="primary" disabled={!scenario || chosen.length < 2 || chosen.length > maxSetups || starting} onClick={compare}>
+          <button className="primary" disabled={!me.can.run || !scenario || chosen.length < 2 || chosen.length > maxSetups || starting} onClick={compare}>
             ▶ Compare {chosen.length} setups
           </button>
           {chosen.length < 2 && scenario && <span className="muted">Choose at least two.</span>}
@@ -93,7 +95,8 @@ export function ComparePage() {
   );
 }
 
-function Comparison({ runIds }: { runIds: string[] }) {
+/** Runs of one scenario against different setups, side by side. */
+export function Comparison({ runIds }: { runIds: string[] }) {
   const runs = useQuery({ queryKey: ["compare", runIds], queryFn: () => Promise.all(runIds.map((id) => api.run(id))) });
   const [results, setResults] = useState<(Result | undefined)[]>(runIds.map(() => undefined));
   useEffect(() => {

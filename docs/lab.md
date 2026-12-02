@@ -1,0 +1,91 @@
+# The scenario lab
+
+The lab is where you try Writ: build a gateway setup (upstream, agents,
+policy settings), write a scenario (what agents and approvers do, and what
+should happen), and run it. Each run gets its own sandboxed gateway, and
+you can see every call's path through Writ.
+
+![The guided tour, running sso-approval: each call's path through Writ](images/lab-tour.png)
+
+## Start it
+
+```sh
+cd ~/repos/writ
+nvm use          # Node 22, to build the console
+make lab         # http://localhost:8799
+```
+
+New to Writ? Open **Tour**: seven stops, each runs something real in about
+five minutes.
+
+## What's in it
+
+| Page | What you do there |
+|---|---|
+| **Tour** | Learn Writ in seven stops: scoped tokens, policy, human approval, you as the approver, the audit log, and comparing policies. |
+| **Scenarios** | Run the examples, or build your own: steps (call a tool, approve, deny, a person decides, revoke, verify or tamper with the audit log, wait) and what each should produce. Save it as a file, or run unsaved edits. |
+| **Setups** | The gateways scenarios run against: upstream (the Render simulator or a generic fake), agents and their scopes, approval timeouts, and every policy setting next to its default. |
+| **Compare** | One scenario against up to eight setups. The table marks the steps that behave differently. |
+| **Runs** | Live and recent runs. Each call shows identity, target, policy, approval, upstream, and audit, with reasons, approvers, the audit seq, and a trace. |
+
+![Deciding a waiting call: the approver policy refuses alice (two-person rule)](images/lab-approve.png)
+
+![Comparing scoped-tokens across the defaults and read-only mode](images/lab-compare.png)
+
+## How it fits together
+
+```
+ browser ── console (React, embedded) ──▶ /api/v1 (OpenAPI) ──▶ scenario engine
+                                              │                     │ one sandbox per run:
+ scripts, CI ─────────────────────────────────┘                     │   gateway (as writ serve) + embedded OPA
+ writ scenario run scenarios/ ─────────────────────────────────────▶│   + signed audit log + approvals
+                                                                    │   + in-process upstream
+ scenarios/*.yaml, scenarios/setups/*.yaml  ◀── the files are the source of truth
+```
+
+- **Files.** Setups and scenarios are versioned YAML
+  ([format](../scenarios/README.md)). Anything made in the console is a file
+  you can review, commit, and run in CI. `go test` runs every scenario in
+  `scenarios/`.
+- **Sandboxes.** Each run starts a real gateway, assembled the same way as
+  `writ serve`, in a temporary directory, on loopback ports. Runs don't touch
+  your servers or the repository's policy, and they can run side by side.
+- **API first.** The console uses only `/api/v1`
+  ([OpenAPI](../internal/labapi/openapi.yaml)), and so can anything else.
+
+## Running it for a team
+
+On your machine the lab serves loopback only and asks nobody: whoever can
+reach `127.0.0.1` may do anything. To share it, turn on sign-in:
+
+```sh
+WRIT_LAB_OIDC_CLIENT_SECRET=… writ lab \
+  -listen :8799 -public-url https://lab.example.com \
+  -oidc-issuer https://accounts.example.com -oidc-client-id writ-lab \
+  -dir /data/scenarios
+```
+
+- **Sign-in.** People sign in with your identity provider (OIDC with PKCE).
+  Register `https://lab.example.com/auth/callback` as the redirect URI.
+  Without `-oidc-issuer`, the lab refuses to listen beyond loopback.
+- **Who may do what is policy.** The rule is `data.writ.lab.decision` in
+  `policies/writ/lab.rego`, and the lists are in `data.writ.lab_access`:
+  `viewers` may look; `operators` may also edit, run, and decide. Both take
+  emails or `@domains`. By default the policy is the one built into the
+  binary; `-policy-config` points the lab at your bundle server, like the
+  gateway.
+- **Decisions are yours.** Signed in, you approve or deny waiting calls as
+  yourself, and the approver policy sees who you are.
+- **Sessions.** Signed cookies (`HttpOnly`, `SameSite=Lax`, and `Secure` on
+  https). They last 8 hours, or until restart unless `-session-key-env`
+  supplies a key.
+- **Requests.** Requests must name the lab's host. Writes must be JSON from
+  the lab's own origin, and the console has a strict CSP.
+
+Try team mode locally: `make start` runs it at <http://localhost:8804>,
+signing in through the dev IdP. alice and bob are operators, carol is a
+viewer, and mallory isn't listed.
+
+What it doesn't do yet: it keeps runs in memory (the last 100), it doesn't
+audit what people do in the lab itself, and it serves one workspace
+directory. See the [threat model](threat-model.md#scenario-lab).

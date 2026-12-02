@@ -192,3 +192,17 @@ table.compare td.cell.wait { background: var(--wait-bg); border-left-color: var(
 .hint { font-size: 12px; color: var(--muted); }
 .map-editor { display: grid; gap: 4px; }
 .map-editor code { white-space: nowrap; }
+.account { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }
+
+/* Tour */
+.tour { display: grid; gap: 16px; }
+.tour-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.tour-steps a { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); text-decoration: none; background: var(--panel); }
+.tour-steps a.current { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.tour-steps a.seen { color: var(--text); }
+.tour-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--code-bg); font-size: 11px; margin-right: 2px; }
+.tour-stop h1 { margin-bottom: 12px; }
+.tour-stop p { max-width: 68ch; }
+.tour-nav { justify-content: space-between; margin-top: 16px; }
+.tour-path { margin: 16px 0; }
+.tour-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

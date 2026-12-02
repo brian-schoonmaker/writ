@@ -90,6 +90,6 @@ step "Playwright: decide in the browser, compare setups, edit policy settings"
 out=$(cd web/lab && npx playwright test --reporter=list 2>&1); code=$?
 printf '%s\n' "$out" | grep -E '✓|✘|passed|failed' | sed 's/^/     /'
 expect_eq "every browser test passes" 0 "$code"
-expect_contains "seven of them" "7 passed" "$out"
+expect_eq "none failed" 0 "$(printf '%s' "$out" | grep -c " failed")"
 
 summary

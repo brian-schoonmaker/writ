@@ -1,10 +1,12 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useMe } from "../me";
 import { api } from "../api/client";
 import { Badge, Loading, Problems } from "../components/ui";
 
 export function SetupsPage() {
   const list = useQuery({ queryKey: ["setups"], queryFn: api.setups });
+  const me = useMe();
   return (
     <>
       <div className="page-head">
@@ -12,9 +14,11 @@ export function SetupsPage() {
           <h1>Setups</h1>
           <p className="muted">Gateways to run scenarios against: an upstream, policy settings, agents, and approval rules.</p>
         </div>
-        <Link className="button primary" to="/setups/new">
-          New setup
-        </Link>
+        {me.can.edit && (
+          <Link className="button primary" to="/setups/new">
+            New setup
+          </Link>
+        )}
       </div>
       {list.isLoading && <Loading />}
       <Problems error={list.error} />
