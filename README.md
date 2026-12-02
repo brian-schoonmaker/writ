@@ -121,8 +121,11 @@ Try your own setups and scenarios without Docker: each scenario in
 [`scenarios/`](scenarios/README.md) declares a gateway (upstream, policy
 settings, agents) and steps with expected results, and
 `./bin/writ scenario run scenarios/` runs each one in its own sandboxed
-gateway ([slice 16](docs/slices/16-scenario-engine.md)). A web console for
-building and comparing them is on the way.
+gateway ([slice 16](docs/slices/16-scenario-engine.md)). `make lab` serves
+the same files over an HTTP API at http://localhost:8799 (OpenAPI at
+`/api/v1/openapi.yaml`): create, validate, and run scenarios, follow runs
+live, and see each call's trace ([slice 17](docs/slices/17-lab-api.md)). A
+web console on that API is on the way.
 
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
@@ -164,6 +167,7 @@ internal/privilege    least-privilege report: granted vs. used, suggestions
 internal/audit        audit log: middleware, redaction, SQLite, hash chain, verify, admin API
 internal/telemetry    OpenTelemetry tracing of tool calls (OTLP/HTTP)
 internal/lab          scenario engine: setup/scenario files, sandboxed gateways, runs
+internal/labapi       lab HTTP API (/api/v1, openapi.yaml): files, runs (SSE), traces
 scenarios/            setups and scenarios (writ scenario run scenarios/)
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)

@@ -21,7 +21,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:16686/ \
               http://localhost:8797/messages
 
-.PHONY: help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
+.PHONY: lab help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -65,6 +65,9 @@ restart: stop start ## Rebuild and restart the Docker servers
 
 reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens, sandbox)
 	$(COMPOSE) down --volumes
+
+lab: build ## Serve the scenario lab (API; console coming) at http://localhost:8799 on ./scenarios
+	./bin/writ lab
 
 audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9790 for the generic one)
 	./bin/writ audit tail -url $(ADMIN) -f

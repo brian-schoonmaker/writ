@@ -77,16 +77,34 @@ type CallResult struct {
 	Approver   string         `json:"approver,omitempty"`
 	// Event is the call's audit event (with its seq, trace ID, decision ID,
 	// resolved resources, and policy revision).
-	Event      *audit.Event `json:"event,omitempty"`
-	DurationMS int64        `json:"durationMs"`
+	Event *audit.Event `json:"event,omitempty"`
+	// Spans is the call's trace: the call, resolve, policy, approval,
+	// upstream (when the run records spans).
+	Spans      []Span `json:"spans,omitempty"`
+	DurationMS int64  `json:"durationMs"`
 }
 
 // OutcomeRejected is the outcome when the gateway refused the agent's token before any call.
 const OutcomeRejected = "rejected"
 
+// Options configure a run.
+type Options struct {
+	Log *slog.Logger
+	// OnStep, if set, is called as each step finishes (for live views).
+	OnStep func(StepResult)
+	// Spans, if set, attaches each call's trace (see SpanRecorder).
+	Spans *SpanRecorder
+}
+
 // Run starts a sandbox for setup, runs the scenario in it, and closes it.
 // onStep, if set, is called as each step finishes (for live views).
 func Run(ctx context.Context, setup *Setup, sc *Scenario, log *slog.Logger, onStep func(StepResult)) *Result {
+	return RunWith(ctx, setup, sc, Options{Log: log, OnStep: onStep})
+}
+
+// RunWith is Run with options.
+func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Result {
+	log, onStep := opts.Log, opts.OnStep
 	res := &Result{Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []StepResult{}}
 	defer func() { res.DurationMS = time.Since(res.Started).Milliseconds() }()
 	if err := sc.Validate(); err != nil {
@@ -101,7 +119,7 @@ func Run(ctx context.Context, setup *Setup, sc *Scenario, log *slog.Logger, onSt
 	defer sb.Close()
 	res.PolicyRevision = sb.PolicyRevision()
 
-	r := &runner{sb: sb, calls: map[string]*pendingCall{}}
+	r := &runner{sb: sb, calls: map[string]*pendingCall{}, spans: opts.Spans}
 	defer r.cancelWaiting()
 	res.Passed = true
 	for i := range sc.Steps {
@@ -110,6 +128,9 @@ func Run(ctx context.Context, setup *Setup, sc *Scenario, log *slog.Logger, onSt
 		sr := StepResult{Index: i, Name: st.label(i), Kind: st.kind()}
 		r.step(ctx, st, &sr)
 		sr.DurationMS = time.Since(start).Milliseconds()
+		if c := sr.Call; c != nil && c.Event != nil && c.Event.TraceID != "" && r.spans != nil {
+			c.Spans = r.spans.Trace(c.Event.TraceID)
+		}
 		switch {
 		case sr.Error != "":
 			sr.Status = StatusError
@@ -145,6 +166,7 @@ func failed(checks []Check) bool {
 
 type runner struct {
 	sb    *Sandbox
+	spans *SpanRecorder
 	calls map[string]*pendingCall // waiting calls by step name
 	order []string                // waiting call step names, oldest first
 }

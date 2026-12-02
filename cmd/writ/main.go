@@ -52,6 +52,7 @@ commands:
   token      issue, list, and revoke agent tokens
   report     least-privilege report: granted vs. used, with suggestions
   scenario   run scenario files against sandboxed gateways (writ scenario run scenarios/)
+  lab        serve the scenario lab API (and, later, its console) on localhost
   approvals  list calls waiting for approval
   approvals-site  serve the approvals site for every gateway in a Kubernetes cluster
   approve    approve a waiting call (writ approve <id>)
@@ -80,6 +81,8 @@ func main() {
 		err = reportCmd(os.Args[2:])
 	case "scenario":
 		err = scenarioCmd(os.Args[2:])
+	case "lab":
+		err = labCmd(os.Args[2:])
 	case "approvals-site":
 		err = approvalsSite(os.Args[2:])
 	case "approvals":

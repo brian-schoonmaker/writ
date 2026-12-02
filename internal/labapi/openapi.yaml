@@ -1,0 +1,336 @@
+openapi: 3.1.0
+info:
+  title: Writ scenario lab API
+  version: v1
+  description: |
+    Create, validate, and run Writ setups and scenarios. Setups and scenarios
+    are YAML files in the lab's workspace (see scenarios/README.md); this API
+    reads and writes those files. Each run starts its own sandboxed gateway.
+
+    Served by `writ lab` on loopback only. Requests must name a loopback Host,
+    and state-changing requests must send `Content-Type: application/json`
+    (DELETE excepted) and, if they send an Origin, the API's own.
+servers:
+  - url: http://localhost:8799
+paths:
+  /api/v1/health:
+    get:
+      summary: Liveness and versions
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, version: {type: string}, apiVersion: {type: string, example: writ.dev/v1alpha1}}}}}}
+  /api/v1/openapi.yaml:
+    get:
+      summary: This document
+      responses:
+        "200": {description: OpenAPI document, content: {application/yaml: {}}}
+  /api/v1/upstreams:
+    get:
+      summary: Upstream kinds a setup can use
+      responses:
+        "200":
+          description: OK
+          content: {application/json: {schema: {type: object, properties: {upstreams: {type: array, items: {type: object, properties: {kind: {type: string}, description: {type: string}}}}}}}}
+  /api/v1/upstreams/{kind}/tools:
+    get:
+      summary: Tools an upstream kind offers, as Writ classifies them
+      parameters: [{name: kind, in: path, required: true, schema: {type: string, enum: [render-sim, fake]}}]
+      responses:
+        "200":
+          description: OK
+          content: {application/json: {schema: {type: object, properties: {kind: {type: string}, tools: {type: array, items: {$ref: "#/components/schemas/Tool"}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/policy/defaults:
+    get:
+      summary: Writ's default policy settings (policies/writ/data.json)
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {data: {type: object}}}}}}
+  /api/v1/policy/preview:
+    post:
+      summary: The settings a setup's policy.data produces, merged over the defaults
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PolicySpec"}}}}
+      responses:
+        "200": {description: Merged settings, content: {application/json: {schema: {type: object, properties: {data: {type: object}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+  /api/v1/validate:
+    post:
+      summary: Validate a setup or scenario without saving it
+      description: 'Send `{"yaml": "..."}` or the file''s JSON form. Scenarios must name a setup in the workspace.'
+      requestBody: {required: true, content: {application/json: {schema: {oneOf: [{type: object, required: [yaml], properties: {yaml: {type: string}}}, {$ref: "#/components/schemas/Setup"}, {$ref: "#/components/schemas/Scenario"}]}}}}
+      responses:
+        "200":
+          description: Validation result (invalid input is still 200, with ok false)
+          content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, kind: {type: string}, problems: {type: array, items: {type: string}}, parsed: {type: object}}}}}
+  /api/v1/setups:
+    get:
+      summary: Every setup, and files that don't load
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/SetupList"}}}}
+  /api/v1/setups/{name}:
+    parameters: [{$ref: "#/components/parameters/Name"}]
+    get:
+      summary: One setup, with its YAML
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    put:
+      summary: Create or replace a setup (written to setups/<name>.yaml, or its existing file)
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Setup"}}}}
+      responses:
+        "200": {description: Replaced, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Invalid"}
+    delete:
+      summary: Delete a setup no scenario uses
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/v1/scenarios:
+    get:
+      summary: Every scenario, and files that don't load
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioList"}}}}
+  /api/v1/scenarios/{name}:
+    parameters: [{$ref: "#/components/parameters/Name"}]
+    get:
+      summary: One scenario, with its YAML
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    put:
+      summary: Create or replace a scenario
+      description: "`setup` may be a setup's name or file; it's stored as the file path."
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Scenario"}}}}
+      responses:
+        "200": {description: Replaced, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Invalid"}
+    delete:
+      summary: Delete a scenario
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/runs:
+    post:
+      summary: Start a run
+      description: |
+        Run a saved scenario (`scenario`) or an unsaved one (`scenarioSpec`), with its
+        own setup, a saved setup (`setup`), or an unsaved one (`setupSpec`). Runs
+        happen in the background; follow them with /runs/{id}/events. At most 4 run at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenario: {type: string}
+                scenarioSpec: {$ref: "#/components/schemas/Scenario"}
+                setup: {type: string}
+                setupSpec: {$ref: "#/components/schemas/Setup"}
+      responses:
+        "202": {description: Started, content: {application/json: {schema: {$ref: "#/components/schemas/RunSummary"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    get:
+      summary: Recent runs, newest first (the last 100)
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {runs: {type: array, items: {$ref: "#/components/schemas/RunSummary"}}}}}}}
+  /api/v1/runs/{id}:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      summary: A run, with every finished step and (when done) its result
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/Run"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/runs/{id}/events:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      summary: Follow a run (server-sent events)
+      description: |
+        `event: step` with a StepResult for each finished step (earlier steps are replayed
+        first), then `event: done` with the Result. A finished run replays everything.
+      responses:
+        "200": {description: Event stream, content: {text/event-stream: {}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/traces/{traceId}:
+    parameters: [{name: traceId, in: path, required: true, schema: {type: string}}]
+    get:
+      summary: A recent call's trace (also attached to each call's result as spans)
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {traceId: {type: string}, spans: {type: array, items: {$ref: "#/components/schemas/Span"}}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+components:
+  parameters:
+    Name: {name: name, in: path, required: true, schema: {type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"}}
+  responses:
+    Error:
+      description: Error
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    Invalid:
+      description: The setup or scenario is invalid; each problem is listed
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties: {error: {type: string}, problems: {type: array, items: {type: string}}}
+    Tool:
+      type: object
+      properties: {name: {type: string}, description: {type: string}, class: {type: string, enum: [read, write, destructive, unknown]}, inputSchema: {type: object}}
+    PolicySpec:
+      type: object
+      properties: {data: {type: object, description: Merged over the defaults; objects merge, other values replace, null removes}}
+    Setup:
+      type: object
+      required: [apiVersion, kind, name, upstream]
+      properties:
+        apiVersion: {const: writ.dev/v1alpha1}
+        kind: {const: Setup}
+        name: {type: string}
+        description: {type: string}
+        upstream: {type: object, required: [kind], properties: {kind: {type: string, enum: [render-sim, fake]}}}
+        policy: {$ref: "#/components/schemas/PolicySpec"}
+        agents:
+          type: array
+          items:
+            type: object
+            required: [name, scopes]
+            properties: {name: {type: string}, onBehalfOf: {type: string}, task: {type: string}, scopes: {type: array, items: {type: string}}, ttl: {type: string, example: 15m}}
+        approvals: {type: object, properties: {timeout: {type: string}, maxTimeout: {type: string}}}
+    Scenario:
+      type: object
+      required: [apiVersion, kind, name, setup, steps]
+      properties:
+        apiVersion: {const: writ.dev/v1alpha1}
+        kind: {const: Scenario}
+        name: {type: string}
+        description: {type: string}
+        setup: {type: string}
+        steps: {type: array, items: {$ref: "#/components/schemas/Step"}}
+    Step:
+      type: object
+      description: Exactly one action (call, approve, deny, revoke, verifyAudit, tamper, wait), and expectations.
+      properties:
+        name: {type: string}
+        call: {type: object, required: [tool], properties: {agent: {type: string}, tool: {type: string}, args: {type: object}}}
+        approve: {$ref: "#/components/schemas/Decide"}
+        deny: {$ref: "#/components/schemas/Decide"}
+        revoke: {type: object, required: [agent], properties: {agent: {type: string}}}
+        verifyAudit: {type: object}
+        tamper: {type: object, required: [seq], properties: {seq: {type: integer}, set: {type: object, additionalProperties: {type: string}}, delete: {type: boolean}}}
+        wait: {type: string, example: 2s}
+        expect:
+          type: object
+          properties:
+            outcome: {type: string, enum: [ok, denied, tool_error, protocol_error, unavailable, unauthorized, rejected]}
+            decision: {type: string, enum: [allow, deny, approve]}
+            waits: {type: boolean}
+            textContains: {type: string}
+            approver: {type: string}
+            refused: {type: boolean}
+            refusedContains: {type: string}
+            auditOk: {type: boolean}
+            problem: {type: string, enum: [changed, missing, signature, truncated]}
+    Decide:
+      type: object
+      required: [by]
+      properties: {by: {type: string}, comment: {type: string}, step: {type: string}}
+    SetupList:
+      type: object
+      properties:
+        items: {type: array, items: {type: object, properties: {file: {type: string}, setup: {$ref: "#/components/schemas/Setup"}}}}
+        invalid: {type: array, items: {$ref: "#/components/schemas/Invalid"}}
+    ScenarioList:
+      type: object
+      properties:
+        items: {type: array, items: {type: object, properties: {file: {type: string}, setupName: {type: string}, scenario: {$ref: "#/components/schemas/Scenario"}}}}
+        invalid: {type: array, items: {$ref: "#/components/schemas/Invalid"}}
+    Invalid:
+      type: object
+      properties: {file: {type: string}, error: {type: string}}
+    SetupView:
+      type: object
+      properties: {file: {type: string}, item: {$ref: "#/components/schemas/Setup"}, yaml: {type: string}}
+    ScenarioView:
+      type: object
+      properties: {file: {type: string}, item: {$ref: "#/components/schemas/Scenario"}, yaml: {type: string}, setupName: {type: string}}
+    RunSummary:
+      type: object
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [running, done]}
+        scenario: {type: string}
+        setup: {type: string}
+        started: {type: string, format: date-time}
+        passed: {type: boolean}
+        durationMs: {type: integer}
+        stepCount: {type: integer}
+    Run:
+      type: object
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [running, done]}
+        scenario: {type: string}
+        setup: {type: string}
+        started: {type: string, format: date-time}
+        steps: {type: array, items: {$ref: "#/components/schemas/StepResult"}}
+        result: {$ref: "#/components/schemas/Result"}
+    Result:
+      type: object
+      properties:
+        scenario: {type: string}
+        setup: {type: string}
+        policyRevision: {type: string}
+        passed: {type: boolean}
+        started: {type: string, format: date-time}
+        durationMs: {type: integer}
+        steps: {type: array, items: {$ref: "#/components/schemas/StepResult"}}
+        error: {type: string}
+    StepResult:
+      type: object
+      properties:
+        index: {type: integer}
+        name: {type: string}
+        kind: {type: string, enum: [call, approve, deny, revoke, verifyAudit, tamper, wait]}
+        status: {type: string, enum: [passed, failed, error]}
+        durationMs: {type: integer}
+        checks: {type: array, items: {type: object, properties: {what: {type: string}, want: {type: string}, got: {type: string}, ok: {type: boolean}}}}
+        call: {$ref: "#/components/schemas/CallResult"}
+        refused: {type: array, items: {type: string}}
+        audit: {type: object, description: "writ audit verify's report: ok, sealed, open, head, signed, problems"}
+        error: {type: string}
+    CallResult:
+      type: object
+      properties:
+        agent: {type: string}
+        tool: {type: string}
+        args: {type: object}
+        outcome: {type: string}
+        decision: {type: string}
+        waiting: {type: boolean}
+        text: {type: string}
+        isError: {type: boolean}
+        httpStatus: {type: integer}
+        approvalId: {type: string}
+        approver: {type: string}
+        event: {type: object, description: The call's sealed audit event}
+        spans: {type: array, items: {$ref: "#/components/schemas/Span"}}
+        durationMs: {type: integer}
+    Span:
+      type: object
+      properties:
+        traceId: {type: string}
+        spanId: {type: string}
+        parentId: {type: string}
+        name: {type: string}
+        kind: {type: string}
+        start: {type: string, format: date-time}
+        durationMs: {type: number}
+        status: {type: string}
+        message: {type: string}
+        attributes: {type: object, additionalProperties: {type: string}}
