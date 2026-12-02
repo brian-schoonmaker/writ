@@ -18,6 +18,15 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/lab/package-lock.json
+      - name: Install the lab console's dependencies and a browser (slice 18)
+        run: |
+          cd web/lab && npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
       - name: Install sqlite3 (slice 15 tampers with the audit file)
         run: command -v sqlite3 || (sudo apt-get update -q && sudo apt-get install -yq sqlite3)
       - name: Validate all slices (Docker)
@@ -25,6 +34,13 @@ jobs:
       - name: Server logs
         if: failure()
         run: docker compose logs
+      - name: Browser test report
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: web/lab/playwright-report
+          if-no-files-found: ignore
       - name: Stop servers
         if: always()
         run: make stop

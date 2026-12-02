@@ -1,0 +1,124 @@
+// A typed client for the lab API (/api/v1). Types come from the OpenAPI
+// document (npm run gen:api), so the console and the server can't drift
+// apart without the build noticing.
+import type { components } from "./schema";
+
+type S = components["schemas"];
+export type Setup = S["Setup"];
+export type Agent = NonNullable<Setup["agents"]>[number];
+export type Scenario = S["Scenario"];
+export type Step = S["Step"];
+export type Expect = NonNullable<Step["expect"]>;
+export type Tool = S["Tool"];
+export type RunSummary = S["RunSummary"];
+export type Run = S["Run"];
+export type Result = S["Result"];
+export type StepResult = S["StepResult"];
+export type CallResult = S["CallResult"];
+export type Span = S["Span"];
+export type AuditEvent = S["AuditEvent"];
+export type Invalid = S["Invalid"];
+
+export interface SetupItem {
+  file: string;
+  setup: Setup;
+}
+export interface ScenarioItem {
+  file: string;
+  setupName: string;
+  scenario: Scenario;
+}
+export interface FileView<T> {
+  file: string;
+  item: T;
+  yaml: string;
+}
+export interface Validation {
+  ok: boolean;
+  kind?: string;
+  problems?: string[];
+}
+export interface RunRequest {
+  scenario?: string;
+  scenarioSpec?: Scenario;
+  setup?: string;
+  setupSpec?: Setup;
+}
+
+/** An error response from the API, with each problem of an invalid file. */
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public problems: string[] = [],
+  ) {
+    super(message);
+  }
+}
+
+const base = "/api/v1";
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: {} };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(base + path, init);
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  const data: unknown = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    const e = (data ?? {}) as { error?: string; problems?: string[] };
+    throw new ApiError(res.status, e.error ?? res.statusText, e.problems ?? []);
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  setups: () => request<{ items: SetupItem[]; invalid: Invalid[] }>("GET", "/setups"),
+  setup: (name: string) => request<FileView<Setup>>("GET", `/setups/${enc(name)}`),
+  saveSetup: (s: Setup) => request<FileView<Setup>>("PUT", `/setups/${enc(s.name)}`, s),
+  deleteSetup: (name: string) => request<void>("DELETE", `/setups/${enc(name)}`),
+
+  scenarios: () => request<{ items: ScenarioItem[]; invalid: Invalid[] }>("GET", "/scenarios"),
+  scenario: (name: string) =>
+    request<FileView<Scenario> & { setupName: string }>("GET", `/scenarios/${enc(name)}`),
+  saveScenario: (s: Scenario) =>
+    request<FileView<Scenario> & { setupName: string }>("PUT", `/scenarios/${enc(s.name)}`, s),
+  deleteScenario: (name: string) => request<void>("DELETE", `/scenarios/${enc(name)}`),
+
+  validate: (item: Setup | Scenario) => request<Validation>("POST", "/validate", item),
+  tools: (kind: string) => request<{ kind: string; tools: Tool[] }>("GET", `/upstreams/${enc(kind)}/tools`),
+  policyPreview: (data: Record<string, unknown>) =>
+    request<{ data: Record<string, unknown> }>("POST", "/policy/preview", { data }),
+
+  startRun: (req: RunRequest) => request<RunSummary>("POST", "/runs", req),
+  runs: () => request<{ runs: RunSummary[] }>("GET", "/runs"),
+  run: (id: string) => request<Run>("GET", `/runs/${enc(id)}`),
+};
+
+/**
+ * Follows a run's server-sent events: onStep for each finished step (earlier
+ * ones first), then onDone with the result. Returns a function that stops
+ * following.
+ */
+export function followRun(
+  id: string,
+  onStep: (s: StepResult) => void,
+  onDone: (r: Result) => void,
+  onError: (message: string) => void = () => {},
+): () => void {
+  const es = new EventSource(`${base}/runs/${enc(id)}/events`);
+  es.addEventListener("step", (e) => onStep(JSON.parse((e as MessageEvent<string>).data) as StepResult));
+  es.addEventListener("done", (e) => {
+    onDone(JSON.parse((e as MessageEvent<string>).data) as Result);
+    es.close();
+  });
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) onError("lost the connection to the lab");
+  };
+  return () => es.close();
+}

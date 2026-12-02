@@ -1,0 +1,46 @@
+import { Link } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
+import { Badge, Loading, Problems } from "../components/ui";
+
+export function SetupsPage() {
+  const list = useQuery({ queryKey: ["setups"], queryFn: api.setups });
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Setups</h1>
+          <p className="muted">Gateways to run scenarios against: an upstream, policy settings, agents, and approval rules.</p>
+        </div>
+        <Link className="button primary" to="/setups/new">
+          New setup
+        </Link>
+      </div>
+      {list.isLoading && <Loading />}
+      <Problems error={list.error} />
+      {list.data?.invalid.map((f) => (
+        <div className="problems" key={f.file}>
+          <strong>{f.file}</strong> doesn't load: {f.error}
+        </div>
+      ))}
+      <div className="list">
+        {list.data?.items.map(({ file, setup }) => (
+          <div className="card list-item" key={file} data-testid="setup-item">
+            <div>
+              <Link className="title" to={`/setups/${setup.name}`}>
+                {setup.name}
+              </Link>
+              {setup.description && <p className="muted">{setup.description}</p>}
+              <div className="meta">
+                <Badge>{setup.upstream.kind}</Badge>
+                <span>{(setup.agents ?? []).map((a) => a.name).join(", ") || "no agents"}</span>
+                {setup.policy?.data && <span>{Object.keys(setup.policy.data).length} policy override(s)</span>}
+                <span className="mono">{file}</span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

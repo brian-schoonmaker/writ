@@ -1,6 +1,14 @@
 # One image with every Writ binary. docker-compose.yml picks which one each
 # service runs, so new servers in later slices are just new services.
 
+# The scenario lab's web console (web/lab), embedded in the writ binary.
+FROM node:22.23.4-alpine AS web
+WORKDIR /src/web/lab
+COPY web/lab/package.json web/lab/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/lab/ ./
+RUN npm run build
+
 FROM golang:1.27.4-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
@@ -9,6 +17,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+COPY --from=web /src/internal/labui/dist/ ./internal/labui/dist/
 RUN go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/... && mkdir -p /data
 # The policy in ./policies, built into a bundle, for deployments without a
 # bundle server (the Render Blueprint): -policy-config=/opt/writ/policy/opa.yaml

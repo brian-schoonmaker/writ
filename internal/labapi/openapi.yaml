@@ -43,13 +43,13 @@ paths:
     get:
       summary: Writ's default policy settings (policies/writ/data.json)
       responses:
-        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {data: {type: object}}}}}}
+        "200": {description: OK, content: {application/json: {schema: {type: object, properties: {data: {type: object, additionalProperties: true}}}}}}
   /api/v1/policy/preview:
     post:
       summary: The settings a setup's policy.data produces, merged over the defaults
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PolicySpec"}}}}
       responses:
-        "200": {description: Merged settings, content: {application/json: {schema: {type: object, properties: {data: {type: object}}}}}}
+        "200": {description: Merged settings, content: {application/json: {schema: {type: object, properties: {data: {type: object, additionalProperties: true}}}}}}
         "400": {$ref: "#/components/responses/Error"}
   /api/v1/validate:
     post:
@@ -59,7 +59,7 @@ paths:
       responses:
         "200":
           description: Validation result (invalid input is still 200, with ok false)
-          content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, kind: {type: string}, problems: {type: array, items: {type: string}}, parsed: {type: object}}}}}
+          content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, kind: {type: string}, problems: {type: array, items: {type: string}}, parsed: {type: object, additionalProperties: true}}}}}
   /api/v1/setups:
     get:
       summary: Every setup, and files that don't load
@@ -181,10 +181,10 @@ components:
       properties: {error: {type: string}, problems: {type: array, items: {type: string}}}
     Tool:
       type: object
-      properties: {name: {type: string}, description: {type: string}, class: {type: string, enum: [read, write, destructive, unknown]}, inputSchema: {type: object}}
+      properties: {name: {type: string}, description: {type: string}, class: {type: string, enum: [read, write, destructive, unknown]}, inputSchema: {type: object, additionalProperties: true}}
     PolicySpec:
       type: object
-      properties: {data: {type: object, description: Merged over the defaults; objects merge, other values replace, null removes}}
+      properties: {data: {type: object, additionalProperties: true, description: "Merged over the defaults: objects merge, other values replace, null removes"}}
     Setup:
       type: object
       required: [apiVersion, kind, name, upstream]
@@ -217,11 +217,11 @@ components:
       description: Exactly one action (call, approve, deny, revoke, verifyAudit, tamper, wait), and expectations.
       properties:
         name: {type: string}
-        call: {type: object, required: [tool], properties: {agent: {type: string}, tool: {type: string}, args: {type: object}}}
+        call: {type: object, required: [tool], properties: {agent: {type: string}, tool: {type: string}, args: {type: object, additionalProperties: true}}}
         approve: {$ref: "#/components/schemas/Decide"}
         deny: {$ref: "#/components/schemas/Decide"}
         revoke: {type: object, required: [agent], properties: {agent: {type: string}}}
-        verifyAudit: {type: object}
+        verifyAudit: {type: object, additionalProperties: false}
         tamper: {type: object, required: [seq], properties: {seq: {type: integer}, set: {type: object, additionalProperties: {type: string}}, delete: {type: boolean}}}
         wait: {type: string, example: 2s}
         expect:
@@ -302,14 +302,14 @@ components:
         checks: {type: array, items: {type: object, properties: {what: {type: string}, want: {type: string}, got: {type: string}, ok: {type: boolean}}}}
         call: {$ref: "#/components/schemas/CallResult"}
         refused: {type: array, items: {type: string}}
-        audit: {type: object, description: "writ audit verify's report: ok, sealed, open, head, signed, problems"}
+        audit: {$ref: "#/components/schemas/AuditReport"}
         error: {type: string}
     CallResult:
       type: object
       properties:
         agent: {type: string}
         tool: {type: string}
-        args: {type: object}
+        args: {type: object, additionalProperties: true}
         outcome: {type: string}
         decision: {type: string}
         waiting: {type: boolean}
@@ -318,7 +318,7 @@ components:
         httpStatus: {type: integer}
         approvalId: {type: string}
         approver: {type: string}
-        event: {type: object, description: The call's sealed audit event}
+        event: {$ref: "#/components/schemas/AuditEvent"}
         spans: {type: array, items: {$ref: "#/components/schemas/Span"}}
         durationMs: {type: integer}
     Span:
@@ -334,3 +334,39 @@ components:
         status: {type: string}
         message: {type: string}
         attributes: {type: object, additionalProperties: {type: string}}
+    AuditEvent:
+      type: object
+      description: A call's sealed audit event (see GET /audit/events on a gateway).
+      properties:
+        id: {type: integer}
+        seq: {type: integer}
+        time: {type: string, format: date-time}
+        upstream: {type: string}
+        session: {type: string}
+        client: {type: string}
+        agent: {type: string}
+        onBehalfOf: {type: string}
+        tokenId: {type: string}
+        tool: {type: string}
+        class: {type: string}
+        args: {type: object, additionalProperties: true}
+        resources: {type: array, items: {type: object, additionalProperties: true}}
+        outcome: {type: string}
+        error: {type: string}
+        durationMs: {type: integer}
+        decisionId: {type: string}
+        policyRevision: {type: string}
+        approvalId: {type: string}
+        approver: {type: string}
+        traceId: {type: string}
+    AuditReport:
+      type: object
+      description: The audit log's verification report (writ audit verify).
+      properties:
+        ok: {type: boolean}
+        sealed: {type: integer}
+        open: {type: integer}
+        head: {type: object, properties: {seq: {type: integer}, hash: {type: string}}}
+        signed: {type: boolean}
+        problems: {type: array, items: {type: object, properties: {seq: {type: integer}, id: {type: integer}, kind: {type: string}, detail: {type: string}}}}
+        more: {type: integer}

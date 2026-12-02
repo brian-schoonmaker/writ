@@ -124,8 +124,11 @@ settings, agents) and steps with expected results, and
 gateway ([slice 16](docs/slices/16-scenario-engine.md)). `make lab` serves
 the same files over an HTTP API at http://localhost:8799 (OpenAPI at
 `/api/v1/openapi.yaml`): create, validate, and run scenarios, follow runs
-live, and see each call's trace ([slice 17](docs/slices/17-lab-api.md)). A
-web console on that API is on the way.
+live, and see each call's trace ([slice 17](docs/slices/17-lab-api.md)),
+with a web console at the same address: build scenarios in the browser and
+watch each call's path through Writ (identity, target, policy, approval,
+upstream, audit) as it runs ([slice 18](docs/slices/18-lab-console.md);
+the console needs Node 22.12+ to build: `nvm use`).
 
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
@@ -168,6 +171,8 @@ internal/audit        audit log: middleware, redaction, SQLite, hash chain, veri
 internal/telemetry    OpenTelemetry tracing of tool calls (OTLP/HTTP)
 internal/lab          scenario engine: setup/scenario files, sandboxed gateways, runs
 internal/labapi       lab HTTP API (/api/v1, openapi.yaml): files, runs (SSE), traces
+internal/labui        serves the embedded lab console (built from web/lab)
+web/lab/              lab console: React + TypeScript (make lab-ui, make lab-dev)
 scenarios/            setups and scenarios (writ scenario run scenarios/)
 internal/render       Render adapter and Render's tool catalog (generated)
 internal/rendersim    offline Render MCP simulator (cmd/rendersim)

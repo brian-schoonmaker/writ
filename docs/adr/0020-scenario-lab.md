@@ -74,3 +74,10 @@ on a developer's machine and may later ship with production deployments.
   request exists, unless the step expects how the call ends. A later
   approve or deny step finishes it, so scenarios never stall until a
   timeout by accident.
+
+## Update (slice 18)
+
+The console is built (`make lab-ui`, or the Dockerfile's Node stage) rather
+than committed; a binary built without it serves the API and a page
+explaining how to build the console. It uses TypeScript 5.9, because
+openapi-typescript needs the compiler API that TypeScript 7 doesn't expose.

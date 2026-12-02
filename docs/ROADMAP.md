@@ -53,7 +53,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 15 ✅ | Hardening: OTel tracing, hash-chained signed audit log, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail, naming the event; one trace per call (policy, approval, upstream) linked to its audit event |
 | 16 ✅ | Scenario engine: setup and scenario files, sandboxed gateways, `writ scenario run` | offline | `writ scenario run scenarios/` passes 9 scenarios (each guarantee as a regression test); a wrong expectation fails naming want vs. got |
 | 17 ✅ | Lab API: `/api/v1` (OpenAPI), setups and scenarios over the files, live runs (SSE), per-step traces | offline | curl creates a setup, runs a scenario, and streams its steps; the result matches the CLI's |
-| 18 | Lab console (React + TypeScript, embedded): setups, scenario builder, run view | offline | In a browser, build and run a scenario; each step shows the request path (identity, policy, approval, upstream, audit) |
+| 18 ✅ | Lab console (React + TypeScript, embedded): setups, scenario builder, run view | offline | In a browser, build and run a scenario; each step shows the request path (identity, policy, approval, upstream, audit) |
 | 19 | Lab console: policy editor, approvals in place, compare setups | offline | Compare one scenario across two setups and see exactly which steps change |
 | 20 | Lab: guided tour, docs, production packaging (OIDC sign-in for the API) | offline | A newcomer completes the tour unaided; the API refuses unauthenticated requests when deployed |
 

@@ -1,0 +1,64 @@
+import { Link, useNavigate } from "react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
+import { Loading, Problems } from "../components/ui";
+
+export function ScenariosPage() {
+  const navigate = useNavigate();
+  const list = useQuery({ queryKey: ["scenarios"], queryFn: api.scenarios });
+  const run = useMutation({
+    mutationFn: (name: string) => api.startRun({ scenario: name }),
+    onSuccess: (r) => navigate(`/runs/${r.id}`),
+  });
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Scenarios</h1>
+          <p className="muted">
+            Steps an agent and its approvers take, with what each should produce. Each run gets its own sandboxed
+            gateway.
+          </p>
+        </div>
+        <Link className="button primary" to="/scenarios/new">
+          New scenario
+        </Link>
+      </div>
+      {list.isLoading && <Loading />}
+      <Problems error={list.error ?? run.error} />
+      {list.data?.invalid.map((f) => (
+        <div className="problems" key={f.file}>
+          <strong>{f.file}</strong> doesn't load: {f.error}
+        </div>
+      ))}
+      <div className="list">
+        {list.data?.items.map(({ file, setupName, scenario }) => (
+          <div className="card list-item" key={file} data-testid="scenario-item">
+            <div>
+              <Link className="title" to={`/scenarios/${scenario.name}`}>
+                {scenario.name}
+              </Link>
+              {scenario.description && <p className="muted">{scenario.description}</p>}
+              <div className="meta">
+                <span>
+                  setup {setupName ? <Link to={`/setups/${setupName}`}>{setupName}</Link> : <em>missing</em>}
+                </span>
+                <span>{scenario.steps.length} steps</span>
+                <span className="mono">{file}</span>
+              </div>
+            </div>
+            <button
+              className="primary"
+              onClick={() => run.mutate(scenario.name)}
+              disabled={run.isPending || !setupName}
+              aria-label={`Run ${scenario.name}`}
+            >
+              ▶ Run
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

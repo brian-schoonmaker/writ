@@ -7,3 +7,8 @@ docs
 .env
 .env.*
 *.db
+web/lab/node_modules
+web/lab/test-results
+web/lab/playwright-report
+internal/labui/dist/*
+!internal/labui/dist/.gitkeep

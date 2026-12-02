@@ -21,7 +21,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:16686/ \
               http://localhost:8797/messages
 
-.PHONY: lab help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
+.PHONY: lab lab-ui lab-dev help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -66,8 +66,17 @@ restart: stop start ## Rebuild and restart the Docker servers
 reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens, sandbox)
 	$(COMPOSE) down --volumes
 
-lab: build ## Serve the scenario lab (API; console coming) at http://localhost:8799 on ./scenarios
+NODE_OK := node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)'
+
+lab: lab-ui build ## Build the console and serve the scenario lab at http://localhost:8799 on ./scenarios
 	./bin/writ lab
+
+lab-ui: ## Build the lab's web console into internal/labui/dist (needs Node 22.12+; with nvm: nvm use)
+	@$(NODE_OK) 2>/dev/null || { echo "The lab console needs Node 22.12 or newer (found: $$(node --version 2>/dev/null || echo none)). With nvm: nvm install && nvm use"; exit 1; }
+	cd web/lab && npm ci --no-audit --no-fund && npm run build
+
+lab-dev: ## Run the console with hot reload on http://localhost:5173 (start make lab in another terminal)
+	cd web/lab && npm run dev
 
 audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9790 for the generic one)
 	./bin/writ audit tail -url $(ADMIN) -f

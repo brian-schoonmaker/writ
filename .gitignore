@@ -6,3 +6,7 @@
 coverage.out
 .DS_Store
 .writ/
+
+# Web console build (embedded by internal/labui; make lab-ui)
+internal/labui/dist/*
+!internal/labui/dist/.gitkeep
