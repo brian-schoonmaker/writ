@@ -96,18 +96,95 @@ test("invalid scenarios explain what's wrong before saving", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
-test("edit a setup's policy and see the effective settings", async ({ page, request }) => {
+test("edit a setup's policy: each setting next to its default, with reset", async ({ page, request }) => {
+  const original = (await (await request.get("/api/v1/setups/render-read-only")).json()).item;
   await page.goto("/setups/render-read-only");
-  await expect(page.getByLabel("Effective policy settings", { exact: true })).toContainText('"mode": "readonly"');
-  await page.getByLabel("render mode", { exact: true }).selectOption("readwrite");
-  await expect(page.getByLabel("Effective policy settings", { exact: true })).toContainText('"mode": "readwrite"');
+  const render = page.getByTestId("policy-render");
+  const mode = page.locator("#policy-upstreams-render-mode");
+  await expect(mode).toHaveValue("readonly");
+  await expect(render.getByText("1 changed")).toBeVisible();
+  await expect(render.getByText("default: readwrite")).toBeVisible();
+
+  // Reset drops the override; then ask for approval in production instead.
+  await render.getByRole("button", { name: "Reset Mode" }).click();
+  await expect(mode).toHaveValue("readwrite");
+  await page.locator("#policy-upstreams-render-protected_action").selectOption("approve");
+  await expect(render.getByText("1 changed")).toBeVisible();
+  await page.getByText("Advanced: the changes as JSON").click();
+  await expect(page.getByLabel("Effective policy settings", { exact: true })).toContainText('"protected_action": "approve"');
+
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
   const saved = await (await request.get("/api/v1/setups/render-read-only")).json();
-  expect(saved.item.policy.data.upstreams.render.mode).toBe("readwrite");
+  expect(saved.item.policy.data).toEqual({ upstreams: { render: { protected_action: "approve" } } });
 
   // A setup scenarios use can't be deleted.
   page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("is used by read-only-mode");
+
+  // Put it back for the other tests (they share the workspace).
+  expect((await request.put("/api/v1/setups/render-read-only", { data: original })).status()).toBe(200);
+});
+
+test("a person decides a waiting call in the console", async ({ page, request }) => {
+  const res = await request.put("/api/v1/scenarios/by-hand", {
+    data: {
+      apiVersion: "writ.dev/v1alpha1",
+      kind: "Scenario",
+      name: "by-hand",
+      setup: "render-prod-approval",
+      steps: [
+        { name: "deploy", call: { agent: "deploy-bot", tool: "trigger_deploy", args: { serviceId: "srv-sim-prod-api" } }, expect: { waits: true } },
+        { human: { prompt: "Ship v2 to production?" }, expect: { outcome: "ok", approver: "bob@example.com" } },
+      ],
+    },
+  });
+  expect(res.status()).toBe(201);
+
+  await page.goto("/scenarios");
+  await page.getByRole("button", { name: "Run by-hand" }).click();
+  const panel = page.getByTestId("human-decision");
+  await expect(panel).toContainText("Ship v2 to production?");
+  await expect(panel).toContainText("deploy-bot (for alice) wants to call trigger_deploy on api-production");
+
+  await panel.getByLabel("Decide as", { exact: true }).fill("alice@example.com");
+  await panel.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("two-person rule");
+
+  await panel.getByLabel("Decide as", { exact: true }).fill("bob@example.com");
+  await panel.getByLabel("Comment", { exact: true }).fill("checked the release notes");
+  await panel.getByRole("button", { name: "Approve", exact: true }).click();
+
+  await expect(page.getByText("✓ passed").first()).toBeVisible({ timeout: 30_000 });
+  await expect(panel).toHaveCount(0);
+  const step = page.getByTestId("step-result").nth(1);
+  await expect(step.locator('[data-stage="approval"]')).toContainText("approved by bob@example.com");
+  await expect(step).toContainText("two-person rule");
+});
+
+test("compare a scenario across setups", async ({ page }) => {
+  await page.goto("/scenarios/scoped-tokens");
+  await page.getByRole("link", { name: "Compare setups" }).click();
+  await expect(page).toHaveURL(/\/compare\?scenario=scoped-tokens/);
+  // Just the defaults and read-only mode.
+  for (const name of ["render-approval-expires", "render-prod-approval", "render-tokens-required"]) {
+    await page.getByRole("checkbox", { name: new RegExp(`^${name}`) }).uncheck();
+  }
+  await page.getByRole("button", { name: "▶ Compare 2 setups" }).click();
+
+  // render-read-only has only deploy-bot, so docs-bot's steps can't run
+  // there; deploy-bot's staging deploy is allowed only in render-dev; both
+  // deny production (for different reasons, which still counts as the same).
+  await expect(page.getByRole("heading", { name: "3 of 4 steps behave differently" })).toBeVisible({ timeout: 30_000 });
+  const rows = page.getByTestId("compare-row");
+  await expect(rows.nth(0)).toContainText('agent "docs-bot": not an agent in the setup');
+  await expect(rows.nth(2)).toHaveAttribute("data-differs", "true");
+  await expect(rows.nth(2)).toContainText("allow → ok");
+  await expect(rows.nth(2)).toContainText('upstream "render" is read-only');
+  await expect(rows.nth(3)).toHaveAttribute("data-differs", "false");
+
+  // The comparison is in the URL: reloading shows the same runs.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "3 of 4 steps behave differently" })).toBeVisible();
 });

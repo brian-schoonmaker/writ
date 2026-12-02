@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -20,9 +21,9 @@ const (
 )
 
 const (
-	maxRuns       = 100             // kept in memory, newest
-	maxConcurrent = 4               // runs at once
-	runTimeout    = 5 * time.Minute // per run
+	maxRuns       = 100              // kept in memory, newest
+	maxConcurrent = 8                // runs at once (a comparison starts one per setup)
+	runTimeout    = 30 * time.Minute // per run (human steps wait for people)
 )
 
 // run is one scenario run, live or finished.
@@ -35,7 +36,10 @@ type run struct {
 	Started  time.Time        `json:"started"`
 	Steps    []lab.StepResult `json:"steps"`
 	Result   *lab.Result      `json:"result,omitempty"`
-	subs     []chan event
+	// Human is what a human step is waiting for a person to decide.
+	Human *lab.HumanPrompt `json:"human,omitempty"`
+	inbox *lab.HumanInbox
+	subs  []chan event
 }
 
 type event struct {
@@ -72,7 +76,7 @@ func (r *run) snapshot() map[string]any {
 	defer r.mu.Unlock()
 	return map[string]any{
 		"id": r.ID, "status": r.Status, "scenario": r.Scenario, "setup": r.Setup,
-		"started": r.Started, "steps": append([]lab.StepResult{}, r.Steps...), "result": r.Result,
+		"started": r.Started, "steps": append([]lab.StepResult{}, r.Steps...), "result": r.Result, "human": r.Human,
 	}
 }
 
@@ -149,7 +153,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rn := &run{ID: "run_" + randomID(), Status: RunRunning, Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []lab.StepResult{}}
+	rn := &run{ID: "run_" + randomID(), Status: RunRunning, Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []lab.StepResult{}, inbox: lab.NewHumanInbox()}
 	s.runs.add(rn)
 	go func() {
 		defer func() { <-s.runs.sem }()
@@ -158,9 +162,19 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		res := lab.RunWith(ctx, setup, sc, lab.Options{
 			Log:   s.Log,
 			Spans: s.Spans,
+			Human: rn.inbox,
+			OnHuman: func(p lab.HumanPrompt) {
+				rn.mu.Lock()
+				defer rn.mu.Unlock()
+				rn.Human = &p
+				rn.publish(event{"human", p})
+			},
 			OnStep: func(st lab.StepResult) {
 				rn.mu.Lock()
 				defer rn.mu.Unlock()
+				if rn.Human != nil && rn.Human.Step == st.Index {
+					rn.Human = nil
+				}
 				rn.Steps = append(rn.Steps, st)
 				rn.publish(event{"step", st})
 			},
@@ -168,7 +182,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		rn.mu.Lock()
 		defer rn.mu.Unlock()
 		// Spans are attached after OnStep; keep the result's steps.
-		rn.Steps, rn.Result, rn.Status = res.Steps, res, RunDone
+		rn.Steps, rn.Result, rn.Status, rn.Human = res.Steps, res, RunDone, nil
 		rn.publish(event{"done", res})
 		for _, c := range rn.subs {
 			close(c)
@@ -265,6 +279,7 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request) {
 	rn.mu.Lock()
 	past := append([]lab.StepResult(nil), rn.Steps...)
 	result := rn.Result
+	human := rn.Human
 	var c chan event
 	if result == nil {
 		c = make(chan event, 64)
@@ -286,6 +301,9 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, st := range past {
 		send("step", st)
+	}
+	if human != nil {
+		send("human", human)
 	}
 	for {
 		select {
@@ -312,4 +330,33 @@ func randomID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// decide hands a person's decision to the run's waiting human step. The
+// approver policy applies: a refused person gets 200 with accepted false and
+// the reasons, and the step keeps waiting.
+func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+	rn, ok := s.runs.get(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such run (the lab keeps the last 100)")
+		return
+	}
+	var d lab.Decision
+	if err := readJSON(r, &d); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if d.By == "" {
+		writeError(w, http.StatusBadRequest, "by (the email of the person deciding) is required")
+		return
+	}
+	reply, err := rn.inbox.Decide(r.Context(), d)
+	switch {
+	case errors.Is(err, lab.ErrNothingToDecide):
+		writeError(w, http.StatusConflict, "this run isn't waiting for a person")
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, reply)
+	}
 }

@@ -81,6 +81,7 @@ Each step has exactly one action:
 | `verifyAudit: {}` | Verifies the hash chain and signatures | `auditOk`, `problem` (changed, missing, signature, truncated) |
 | `tamper: {seq, set \| delete}` | Edits or deletes a sealed audit event in the file | (then `verifyAudit`) |
 | `wait: 2s` | Waits | |
+| `human: {prompt, step, timeout}` | Pauses until a person decides the waiting call in the lab console, with the approver policy applied (refused people are told why; it keeps waiting). Lab only: on the command line it's an error. | `outcome`, `approver`, `textContains` |
 
 Outcomes are the audit log's: `ok`, `denied`, `tool_error`,
 `protocol_error`, `unavailable`, `unauthorized`, plus `rejected` when the

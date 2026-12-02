@@ -162,3 +162,33 @@ details > summary { cursor: pointer; }
 .spinner { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.card.human { border: 2px solid var(--wait); background: var(--wait-bg); }
+.card.human .badge { display: inline-block; margin-top: 8px; }
+
+/* Compare */
+.setup-choices { border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.setup-choices legend { margin-bottom: 6px; }
+.table-scroll { overflow-x: auto; }
+table.compare { border-collapse: separate; border-spacing: 4px; width: 100%; font-size: 13px; }
+table.compare th { text-align: left; font-weight: 600; vertical-align: top; padding: 6px 8px; }
+table.compare th[scope="row"] { min-width: 180px; }
+table.compare th[scope="row"] .badge { margin-left: 6px; }
+table.compare tr.differs th[scope="row"] { color: var(--wait); }
+table.compare td.cell { border-radius: 6px; padding: 6px 8px; vertical-align: top; background: var(--skip-bg); border-left: 3px solid var(--skip); min-width: 160px; }
+table.compare td.cell.pass { background: var(--pass-bg); border-left-color: var(--pass); }
+table.compare td.cell.block { background: var(--block-bg); border-left-color: var(--block); }
+table.compare td.cell.wait { background: var(--wait-bg); border-left-color: var(--wait); }
+.cell-summary { font-weight: 600; }
+.cell-detail { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Policy editor */
+.policy-editor { display: grid; gap: 8px; }
+.policy-group > summary { display: flex; gap: 8px; align-items: center; }
+.policy-rows { display: grid; gap: 2px; margin-top: 8px; }
+.policy-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 150px; gap: 12px; align-items: start; padding: 8px; border-radius: 6px; }
+.policy-row.changed { background: var(--wait-bg); }
+@media (max-width: 760px) { .policy-row { grid-template-columns: 1fr; } }
+.policy-default { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hint { font-size: 12px; color: var(--muted); }
+.map-editor { display: grid; gap: 4px; }
+.map-editor code { white-space: nowrap; }

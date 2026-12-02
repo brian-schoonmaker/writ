@@ -610,7 +610,7 @@ export interface paths {
          * Start a run
          * @description Run a saved scenario (`scenario`) or an unsaved one (`scenarioSpec`), with its
          *     own setup, a saved setup (`setup`), or an unsaved one (`setupSpec`). Runs
-         *     happen in the background; follow them with /runs/{id}/events. At most 4 run at once.
+         *     happen in the background; follow them with /runs/{id}/events. At most 8 run at once.
          */
         post: {
             parameters: {
@@ -704,7 +704,8 @@ export interface paths {
         /**
          * Follow a run (server-sent events)
          * @description `event: step` with a StepResult for each finished step (earlier steps are replayed
-         *     first), then `event: done` with the Result. A finished run replays everything.
+         *     first), `event: human` with a HumanPrompt when a human step waits for a person,
+         *     then `event: done` with the Result. A finished run replays everything.
          */
         get: {
             parameters: {
@@ -731,6 +732,57 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide the call a human step is waiting on
+         * @description As the named person, with the approver policy applied. A person who may not
+         *     decide gets accepted false with the policy's reasons, and the step keeps waiting.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["Decision"];
+                };
+            };
+            responses: {
+                /** @description Taken or refused */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DecisionReply"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -864,6 +916,13 @@ export interface components {
             };
             /** @example 2s */
             wait?: string;
+            /** @description Wait for a person in the console to decide the waiting call */
+            human?: {
+                step?: string;
+                prompt?: string;
+                /** @example 10m */
+                timeout?: string;
+            };
             expect?: {
                 /** @enum {string} */
                 outcome?: "ok" | "denied" | "tool_error" | "protocol_error" | "unavailable" | "unauthorized" | "rejected";
@@ -936,6 +995,7 @@ export interface components {
             started?: string;
             steps?: components["schemas"]["StepResult"][];
             result?: components["schemas"]["Result"];
+            human?: components["schemas"]["HumanPrompt"];
         };
         Result: {
             scenario?: string;
@@ -952,7 +1012,7 @@ export interface components {
             index?: number;
             name?: string;
             /** @enum {string} */
-            kind?: "call" | "approve" | "deny" | "revoke" | "verifyAudit" | "tamper" | "wait";
+            kind?: "call" | "approve" | "deny" | "revoke" | "verifyAudit" | "tamper" | "wait" | "human";
             /** @enum {string} */
             status?: "passed" | "failed" | "error";
             durationMs?: number;
@@ -1046,6 +1106,40 @@ export interface components {
                 detail?: string;
             }[];
             more?: number;
+        };
+        /** @description A human step waiting for a person to decide a call. */
+        HumanPrompt: {
+            step?: number;
+            name?: string;
+            prompt?: string;
+            /** @description The waiting call step's name */
+            call?: string;
+            /** Format: date-time */
+            expires?: string;
+            approval?: {
+                id?: string;
+                upstream?: string;
+                tool?: string;
+                class?: string;
+                args?: {
+                    [key: string]: unknown;
+                };
+                resources?: {
+                    [key: string]: unknown;
+                }[];
+                reasons?: string[];
+                agent?: string;
+                onBehalfOf?: string;
+            };
+        };
+        Decision: {
+            approve: boolean;
+            by: string;
+            comment?: string;
+        };
+        DecisionReply: {
+            accepted?: boolean;
+            refused?: string[];
         };
     };
     responses: {

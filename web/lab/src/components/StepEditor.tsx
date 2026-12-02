@@ -305,6 +305,33 @@ export function StepEditor({ step, index, count, agents, tools, callSteps, onCha
           </>
         )}
 
+        {step.human && (
+          <>
+            <Field label="Which waiting call">
+              <select
+                value={step.human.step ?? ""}
+                onChange={(e) => {
+                  const h = { ...step.human! };
+                  if (e.target.value) h.step = e.target.value;
+                  else delete h.step;
+                  onChange({ ...step, human: h });
+                }}
+              >
+                <option value="">the latest one</option>
+                {callSteps.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Question for the person" hint="shown when the run pauses">
+              <input value={step.human.prompt ?? ""} placeholder="Approve this deploy?" onChange={(e) => onChange({ ...step, human: { ...step.human!, prompt: e.target.value } })} />
+            </Field>
+            <Field label="Give up after" hint="default 10m">
+              <input value={step.human.timeout ?? ""} placeholder="10m" onChange={(e) => onChange({ ...step, human: { ...step.human!, timeout: e.target.value } })} />
+            </Field>
+          </>
+        )}
+
         {step.wait !== undefined && (
           <Field label="Duration" hint="e.g. 500ms, 2s">
             <input value={step.wait} onChange={(e) => onChange({ ...step, wait: e.target.value })} />

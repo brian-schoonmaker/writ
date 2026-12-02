@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Agent, type Setup, type Validation } from "../api/client";
 import { Field, Loading, Problems } from "../components/ui";
+import { PolicyEditor } from "../components/PolicyEditor";
+import type { Data } from "../lib/policy";
 
 const blank = (): Setup => ({
   apiVersion: "writ.dev/v1alpha1",
@@ -11,30 +13,6 @@ const blank = (): Setup => ({
   upstream: { kind: "render-sim" },
   agents: [{ name: "deploy-bot", onBehalfOf: "alice", scopes: ["render:destructive"] }],
 });
-
-type Data = Record<string, unknown>;
-
-function get(data: Data | undefined, path: string[]): unknown {
-  let v: unknown = data;
-  for (const p of path) v = v && typeof v === "object" ? (v as Data)[p] : undefined;
-  return v;
-}
-
-/** data with path set to value (undefined removes it, pruning empty objects). */
-export function setIn(data: Data, path: string[], value: unknown): Data {
-  const [head, ...rest] = path;
-  if (head === undefined) return data;
-  const out: Data = { ...data };
-  if (rest.length === 0) {
-    if (value === undefined) delete out[head];
-    else out[head] = value;
-  } else {
-    const child = setIn((out[head] as Data) ?? {}, rest, value);
-    if (Object.keys(child).length === 0) delete out[head];
-    else out[head] = child;
-  }
-  return out;
-}
 
 /** Cleans a setup for saving: trims agents' empty fields. */
 function cleaned(s: Setup): Setup {
@@ -63,6 +41,7 @@ export function SetupEditor() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const loaded = useQuery({ queryKey: ["setup", name], queryFn: () => api.setup(name!), enabled: !isNew });
+  const defaults = useQuery({ queryKey: ["policy-defaults"], queryFn: api.policyDefaults, staleTime: Infinity });
 
   const [draft, setDraft] = useState<Setup | null>(isNew ? blank() : null);
   const [dirty, setDirty] = useState(false);
@@ -122,10 +101,6 @@ export function SetupEditor() {
   const agents = draft.agents ?? [];
   const setAgent = (i: number, a: Agent) => update({ ...draft, agents: agents.map((x, j) => (j === i ? a : x)) });
   const upstreamKey = draft.upstream.kind === "render-sim" ? "render" : "fake";
-  const eff = effective ?? {};
-  const effProtected = (get(eff, ["upstreams", upstreamKey, "protected_environments"]) as string[] | undefined) ?? [];
-  const protection =
-    effProtected.length === 0 ? "none" : get(eff, ["upstreams", upstreamKey, "protected_action"]) === "approve" ? "approve" : "deny";
   const problems = validation && !validation.ok ? validation.problems ?? [] : [];
 
   return (
@@ -209,70 +184,38 @@ export function SetupEditor() {
       </button>
 
       <h2>Policy</h2>
-      <p className="muted">Writ's Rego with these settings changed. The common ones:</p>
-      <section className="card grid">
-        <Field label="Calls without a token">
-          <select value={get(eff, ["allow_anonymous"]) === true ? "allow" : "deny"} onChange={(e) => setData(setIn(data, ["allow_anonymous"], e.target.value === "allow"))}>
-            <option value="allow">allowed</option>
-            <option value="deny">denied</option>
-          </select>
-        </Field>
-        <Field label={`${upstreamKey} mode`}>
-          <select value={(get(eff, ["upstreams", upstreamKey, "mode"]) as string) ?? "readwrite"} onChange={(e) => setData(setIn(data, ["upstreams", upstreamKey, "mode"], e.target.value))}>
-            <option value="readwrite">read and write</option>
-            <option value="readonly">read-only</option>
-          </select>
-        </Field>
-        {upstreamKey === "render" && (
-          <Field label="Production">
-            <select
-              value={protection}
+      <p className="muted">Writ's Rego, with these settings changed from the defaults. Changed settings are highlighted.</p>
+      {defaults.data ? <PolicyEditor data={data} defaults={defaults.data.data} upstream={upstreamKey} onChange={setData} /> : <Loading />}
+      <details className="card" style={{ marginTop: 8 }}>
+        <summary>Advanced: the changes as JSON, and the effective settings</summary>
+        <div className="grid" style={{ marginTop: 12 }}>
+          <Field label="Settings changed (JSON, merged over the defaults)" {...(dataError ? { hint: dataError } : {})}>
+            <textarea
+              className="mono"
+              rows={12}
+              value={dataText}
+              aria-invalid={dataError !== ""}
               onChange={(e) => {
-                let d = setIn(data, ["upstreams", "render", "protected_environments"], e.target.value === "none" ? [] : ["production"]);
-                if (e.target.value !== "none") d = setIn(d, ["upstreams", "render", "protected_action"], e.target.value);
-                setData(d);
+                setDataText(e.target.value);
+                try {
+                  const v: unknown = JSON.parse(e.target.value || "{}");
+                  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("must be a JSON object");
+                  setDataError("");
+                  setData(v as Data);
+                } catch (err) {
+                  setDataError(err instanceof Error ? err.message : "invalid JSON");
+                }
               }}
-            >
-              <option value="deny">protected: destructive calls denied</option>
-              <option value="approve">protected: destructive calls need approval</option>
-              <option value="none">not protected</option>
-            </select>
+            />
           </Field>
-        )}
-        <Field label="Approvers" hint="emails or @domain, space-separated">
-          <input
-            value={((get(eff, ["approvers", upstreamKey]) as string[] | undefined) ?? []).join(" ")}
-            onChange={(e) => setData(setIn(data, ["approvers", upstreamKey], e.target.value.split(/[\s,]+/).filter(Boolean)))}
-          />
-        </Field>
-      </section>
-      <div className="grid" style={{ marginTop: 12 }}>
-        <Field label="Settings changed (JSON, merged over the defaults)" {...(dataError ? { hint: dataError } : {})}>
-          <textarea
-            className="mono"
-            rows={10}
-            value={dataText}
-            aria-invalid={dataError !== ""}
-            onChange={(e) => {
-              setDataText(e.target.value);
-              try {
-                const v: unknown = JSON.parse(e.target.value || "{}");
-                if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("must be a JSON object");
-                setDataError("");
-                setData(v as Data);
-              } catch (err) {
-                setDataError(err instanceof Error ? err.message : "invalid JSON");
-              }
-            }}
-          />
-        </Field>
-        <div>
-          <span className="field-label">Effective settings</span>
-          <pre className="yaml mono" aria-label="Effective policy settings">
-            {effective ? JSON.stringify(effective, null, 2) : "…"}
-          </pre>
+          <div>
+            <span className="field-label">Effective settings</span>
+            <pre className="yaml mono" aria-label="Effective policy settings">
+              {effective ? JSON.stringify(effective, null, 2) : "…"}
+            </pre>
+          </div>
         </div>
-      </div>
+      </details>
 
       <h2>Approvals</h2>
       <section className="card grid">

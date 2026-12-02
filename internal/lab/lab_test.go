@@ -3,9 +3,11 @@ package lab_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/lab"
 )
@@ -232,5 +234,69 @@ func TestWaitingCallWithoutExpectationsReturnsAtOnce(t *testing.T) {
 	}
 	if c := res.Steps[0].Call; c == nil || !c.Waiting || c.ApprovalID == "" {
 		t.Fatalf("want a waiting call with its approval ID: %+v", c)
+	}
+}
+
+const approvalSetup = devSetup + "policy:\n  data:\n    upstreams:\n      render: {protected_action: approve}\n"
+
+// A person decides in the console: refused people are told why and the run
+// keeps waiting; an approver's decision is taken.
+func TestHumanStep(t *testing.T) {
+	inbox := lab.NewHumanInbox()
+	ctx := context.Background()
+	if _, err := inbox.Decide(ctx, lab.Decision{Approve: true, By: "bob@example.com"}); !errors.Is(err, lab.ErrNothingToDecide) {
+		t.Fatalf("nothing pending: %v", err)
+	}
+	var prompts []lab.HumanPrompt
+	done := make(chan *lab.Result, 1)
+	go func() {
+		done <- lab.RunWith(ctx, mustSetup(t, approvalSetup), mustScenario(t, scenario(`
+  - name: prod deploy
+    call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {waits: true}
+  - human: {prompt: "Approve the release?"}
+    expect: {outcome: ok, approver: bob@example.com}
+`)), lab.Options{Human: inbox, OnHuman: func(p lab.HumanPrompt) { prompts = append(prompts, p) }})
+	}()
+	var p *lab.HumanPrompt
+	for range 200 {
+		if p = inbox.Pending(); p != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p == nil || p.Prompt != "Approve the release?" || p.Call != "prod deploy" || p.Approval.Tool != "trigger_deploy" || p.Approval.OnBehalfOf != "alice" {
+		t.Fatalf("prompt: %+v", p)
+	}
+	for by, want := range map[string]string{"mallory@example.net": "is not an approver", "alice@example.com": "two-person rule"} {
+		r, err := inbox.Decide(ctx, lab.Decision{Approve: true, By: by})
+		if err != nil || r.Accepted || len(r.Refused) == 0 || !strings.Contains(r.Refused[0], want) {
+			t.Errorf("%s: %+v %v", by, r, err)
+		}
+	}
+	r, err := inbox.Decide(ctx, lab.Decision{Approve: true, By: "bob@example.com", Comment: "ship it"})
+	if err != nil || !r.Accepted {
+		t.Fatalf("bob: %+v %v", r, err)
+	}
+	res := <-done
+	if !res.Passed || len(prompts) != 1 {
+		t.Fatalf("run: %s", res.MarshalIndent())
+	}
+	if s := res.Steps[1]; len(s.Refused) != 2 || s.Call == nil || s.Call.Approver != "bob@example.com" {
+		t.Errorf("human step: %+v", s)
+	}
+	if inbox.Pending() != nil {
+		t.Error("the prompt should close once decided")
+	}
+}
+
+// From the command line (no inbox), a human step is an error, not a hang.
+func TestHumanStepNeedsTheConsole(t *testing.T) {
+	res := lab.Run(context.Background(), mustSetup(t, approvalSetup), mustScenario(t, scenario(`
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+  - human: {}
+`)), nil, nil)
+	if res.Passed || !strings.Contains(res.Steps[1].Error, "lab console") {
+		t.Fatalf("%s", res.MarshalIndent())
 	}
 }

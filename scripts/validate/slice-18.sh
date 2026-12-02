@@ -76,6 +76,6 @@ note "runs a saved scenario, builds and runs a new one, runs unsaved edits, edit
 out=$(cd web/lab && npx playwright test --reporter=list 2>&1); code=$?
 printf '%s\n' "$out" | grep -E '✓|✘|passed|failed' | sed 's/^/     /'
 expect_eq "every browser test passes" 0 "$code"
-expect_contains "five of them" "5 passed" "$out"
+expect_eq "none failed" 0 "$(printf '%s' "$out" | grep -c " failed")"
 
 summary

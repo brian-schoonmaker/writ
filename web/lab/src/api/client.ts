@@ -18,6 +18,9 @@ export type CallResult = S["CallResult"];
 export type Span = S["Span"];
 export type AuditEvent = S["AuditEvent"];
 export type Invalid = S["Invalid"];
+export type HumanPrompt = S["HumanPrompt"];
+export type Decision = S["Decision"];
+export type DecisionReply = S["DecisionReply"];
 
 export interface SetupItem {
   file: string;
@@ -98,11 +101,14 @@ export const api = {
   startRun: (req: RunRequest) => request<RunSummary>("POST", "/runs", req),
   runs: () => request<{ runs: RunSummary[] }>("GET", "/runs"),
   run: (id: string) => request<Run>("GET", `/runs/${enc(id)}`),
+  decide: (id: string, d: Decision) => request<DecisionReply>("POST", `/runs/${enc(id)}/decisions`, d),
+  policyDefaults: () => request<{ data: Record<string, unknown> }>("GET", "/policy/defaults"),
 };
 
 /**
  * Follows a run's server-sent events: onStep for each finished step (earlier
- * ones first), then onDone with the result. Returns a function that stops
+ * ones first), onHuman when a human step waits for a person, then onDone
+ * with the result. Returns a function that stops
  * following.
  */
 export function followRun(
@@ -110,9 +116,11 @@ export function followRun(
   onStep: (s: StepResult) => void,
   onDone: (r: Result) => void,
   onError: (message: string) => void = () => {},
+  onHuman: (p: HumanPrompt) => void = () => {},
 ): () => void {
   const es = new EventSource(`${base}/runs/${enc(id)}/events`);
   es.addEventListener("step", (e) => onStep(JSON.parse((e as MessageEvent<string>).data) as StepResult));
+  es.addEventListener("human", (e) => onHuman(JSON.parse((e as MessageEvent<string>).data) as HumanPrompt));
   es.addEventListener("done", (e) => {
     onDone(JSON.parse((e as MessageEvent<string>).data) as Result);
     es.close();

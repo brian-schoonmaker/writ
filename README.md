@@ -128,7 +128,10 @@ live, and see each call's trace ([slice 17](docs/slices/17-lab-api.md)),
 with a web console at the same address: build scenarios in the browser and
 watch each call's path through Writ (identity, target, policy, approval,
 upstream, audit) as it runs ([slice 18](docs/slices/18-lab-console.md);
-the console needs Node 22.12+ to build: `nvm use`).
+the console needs Node 22.12+ to build: `nvm use`). Pause a run and approve
+or deny a waiting call yourself, compare one scenario across setups, and
+see every policy setting next to its default
+([slice 19](docs/slices/19-lab-compare-approvals.md)).
 
 For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).

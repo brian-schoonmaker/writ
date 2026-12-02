@@ -1,12 +1,13 @@
 import type { Expect, Step } from "../api/client";
 
-export const stepKinds = ["call", "approve", "deny", "revoke", "verifyAudit", "tamper", "wait"] as const;
+export const stepKinds = ["call", "approve", "deny", "human", "revoke", "verifyAudit", "tamper", "wait"] as const;
 export type StepKind = (typeof stepKinds)[number];
 
 export const kindLabels: Record<StepKind, string> = {
   call: "Call a tool",
   approve: "Approve",
   deny: "Deny",
+  human: "A person decides (in the console)",
   revoke: "Revoke a token",
   verifyAudit: "Verify the audit log",
   tamper: "Tamper with the audit log",
@@ -45,6 +46,9 @@ export function withKind(s: Step, kind: StepKind): Step {
     case "wait":
       out.wait = "1s";
       break;
+    case "human":
+      out.human = {};
+      break;
   }
   const keep = relevantExpectations(kind);
   const exp = Object.fromEntries(Object.entries(s.expect ?? {}).filter(([k]) => keep.includes(k as keyof Expect)));
@@ -60,6 +64,8 @@ export function relevantExpectations(kind: StepKind): (keyof Expect)[] {
     case "approve":
     case "deny":
       return ["refused", "refusedContains", "outcome", "textContains", "approver"];
+    case "human":
+      return ["outcome", "textContains", "approver"];
     case "verifyAudit":
       return ["auditOk", "problem"];
     default:
@@ -77,6 +83,7 @@ export function stepLabel(s: Step, i: number): string {
   if (s.verifyAudit) return "verify the audit log";
   if (s.tamper) return `tamper with audit event seq ${s.tamper.seq}`;
   if (s.wait) return `wait ${s.wait}`;
+  if (s.human) return "a person decides";
   return `step ${i + 1}`;
 }
 
@@ -89,6 +96,10 @@ export function cleanStep(s: Step): Step {
     else out.expect = e;
   }
   if (out.name === "") delete out.name;
+  if (out.human) {
+    const h = Object.fromEntries(Object.entries(out.human).filter(([, v]) => v !== "")) as NonNullable<Step["human"]>;
+    out.human = h;
+  }
   if (out.call && out.call.agent === "") {
     const { agent: _agent, ...rest } = out.call;
     out.call = rest;

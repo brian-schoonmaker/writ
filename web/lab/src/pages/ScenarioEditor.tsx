@@ -119,6 +119,11 @@ export function ScenarioEditor() {
         </div>
         <div className="actions">
           {dirty && <span className="muted">Unsaved changes</span>}
+          {!isNew && (
+            <Link className="button" to={`/compare?scenario=${encodeURIComponent(name!)}`}>
+              Compare setups
+            </Link>
+          )}
           <button onClick={() => setShowYaml((v) => !v)} disabled={isNew}>
             {showYaml ? "Hide YAML" : "YAML"}
           </button>

@@ -5,6 +5,7 @@ import { SetupsPage } from "./pages/Setups";
 import { SetupEditor } from "./pages/SetupEditor";
 import { RunsPage } from "./pages/Runs";
 import { RunPage } from "./pages/Run";
+import { ComparePage } from "./pages/Compare";
 
 export function App() {
   return (
@@ -16,6 +17,7 @@ export function App() {
         <nav aria-label="Main">
           <NavLink to="/scenarios">Scenarios</NavLink>
           <NavLink to="/setups">Setups</NavLink>
+          <NavLink to="/compare">Compare</NavLink>
           <NavLink to="/runs">Runs</NavLink>
         </nav>
         <a className="api-link" href="/api/v1/openapi.yaml">API</a>
@@ -29,6 +31,7 @@ export function App() {
           <Route path="/setups" element={<SetupsPage />} />
           <Route path="/setups/new" element={<SetupEditor />} />
           <Route path="/setups/:name" element={<SetupEditor />} />
+          <Route path="/compare" element={<ComparePage />} />
           <Route path="/runs" element={<RunsPage />} />
           <Route path="/runs/:id" element={<RunPage />} />
           <Route path="*" element={<p className="empty">Nothing here. <NavLink to="/scenarios">Back to scenarios</NavLink></p>} />

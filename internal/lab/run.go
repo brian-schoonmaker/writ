@@ -94,6 +94,10 @@ type Options struct {
 	OnStep func(StepResult)
 	// Spans, if set, attaches each call's trace (see SpanRecorder).
 	Spans *SpanRecorder
+	// Human, if set, lets people decide human steps (the lab console);
+	// OnHuman is called when a human step starts waiting.
+	Human   *HumanInbox
+	OnHuman func(HumanPrompt)
 }
 
 // Run starts a sandbox for setup, runs the scenario in it, and closes it.
@@ -119,7 +123,7 @@ func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Res
 	defer sb.Close()
 	res.PolicyRevision = sb.PolicyRevision()
 
-	r := &runner{sb: sb, calls: map[string]*pendingCall{}, spans: opts.Spans}
+	r := &runner{sb: sb, calls: map[string]*pendingCall{}, spans: opts.Spans, inbox: opts.Human, onHuman: opts.OnHuman}
 	defer r.cancelWaiting()
 	res.Passed = true
 	for i := range sc.Steps {
@@ -165,10 +169,12 @@ func failed(checks []Check) bool {
 }
 
 type runner struct {
-	sb    *Sandbox
-	spans *SpanRecorder
-	calls map[string]*pendingCall // waiting calls by step name
-	order []string                // waiting call step names, oldest first
+	sb      *Sandbox
+	spans   *SpanRecorder
+	inbox   *HumanInbox
+	onHuman func(HumanPrompt)
+	calls   map[string]*pendingCall // waiting calls by step name
+	order   []string                // waiting call step names, oldest first
 }
 
 // pendingCall is a call waiting for a human.
@@ -230,6 +236,8 @@ func (r *runner) step(ctx context.Context, st *Step, sr *StepResult) {
 		case <-ctx.Done():
 		case <-time.After(st.Wait.Duration):
 		}
+	case st.Human != nil:
+		r.human(ctx, st, sr)
 	}
 }
 
@@ -391,32 +399,15 @@ func (r *runner) eventFor(ctx context.Context, session string) *audit.Event {
 // decide approves or denies a waiting call as a person, if the approver
 // policy lets them, then waits for the call to finish.
 func (r *runner) decide(ctx context.Context, d *DecideAction, approve bool, exp Expect, sr *StepResult) {
-	name := d.Step
-	if name == "" && len(r.order) > 0 {
-		name = r.order[len(r.order)-1]
-	}
-	p, ok := r.calls[name]
-	if !ok {
-		sr.Error = "no call is waiting for approval"
-		if d.Step != "" {
-			sr.Error = fmt.Sprintf("step %q isn't waiting for approval", d.Step)
-		}
+	name, p, errText := r.waiting(d.Step)
+	if p == nil {
+		sr.Error = errText
 		return
 	}
-	req := p.approval
-	dec, err := r.sb.opa.DecideApprover(ctx, policy.ApproverInput{
-		Approver: policy.Approver{Email: strings.ToLower(d.By)},
-		Request: policy.ApprovalRequest{
-			ID: req.ID, Upstream: req.Upstream, Tool: req.Tool, Class: req.Class,
-			Agent: req.Agent, OnBehalfOf: req.OnBehalfOf, Resources: req.Resources, Reasons: req.Reasons,
-		},
-	})
-	refused := err != nil || !dec.Allow
+	reasons := r.refusal(ctx, p.approval, d.By)
+	refused := len(reasons) > 0
 	if refused {
-		sr.Refused = dec.Reasons
-		if err != nil {
-			sr.Refused = []string{"the approver policy could not be evaluated: " + err.Error()}
-		}
+		sr.Refused = reasons
 	}
 	if exp.Refused != nil {
 		sr.Checks = append(sr.Checks, check("approver refused", fmt.Sprint(*exp.Refused), fmt.Sprint(refused)))
@@ -431,8 +422,51 @@ func (r *runner) decide(ctx context.Context, d *DecideAction, approve bool, exp 
 		}
 		return // the call keeps waiting
 	}
+	r.resolve(ctx, name, p, approve, d.By, d.Comment, exp, sr)
+}
 
-	if _, err := r.sb.approvals.ResolveVia(req.ID, approve, strings.ToLower(d.By), d.Comment, approval.ViaLab); err != nil {
+// waiting finds the waiting call a decision is for: the named step, or the
+// latest waiting call.
+func (r *runner) waiting(step string) (string, *pendingCall, string) {
+	name := step
+	if name == "" && len(r.order) > 0 {
+		name = r.order[len(r.order)-1]
+	}
+	p, ok := r.calls[name]
+	if !ok {
+		if step != "" {
+			return "", nil, fmt.Sprintf("step %q isn't waiting for approval", step)
+		}
+		return "", nil, "no call is waiting for approval"
+	}
+	return name, p, ""
+}
+
+// refusal asks the approver policy whether by may decide req, returning its
+// reasons if not (nil if they may).
+func (r *runner) refusal(ctx context.Context, req approval.Request, by string) []string {
+	dec, err := r.sb.opa.DecideApprover(ctx, policy.ApproverInput{
+		Approver: policy.Approver{Email: strings.ToLower(by)},
+		Request: policy.ApprovalRequest{
+			ID: req.ID, Upstream: req.Upstream, Tool: req.Tool, Class: req.Class,
+			Agent: req.Agent, OnBehalfOf: req.OnBehalfOf, Resources: req.Resources, Reasons: req.Reasons,
+		},
+	})
+	switch {
+	case err != nil:
+		return []string{"the approver policy could not be evaluated: " + err.Error()}
+	case !dec.Allow && len(dec.Reasons) == 0:
+		return []string{"the approver policy refused without a reason"}
+	case !dec.Allow:
+		return dec.Reasons
+	}
+	return nil
+}
+
+// resolve records the decision and waits for the call to finish, checking
+// the step's expectations against how it ended.
+func (r *runner) resolve(ctx context.Context, name string, p *pendingCall, approve bool, by, comment string, exp Expect, sr *StepResult) {
+	if _, err := r.sb.approvals.ResolveVia(p.approval.ID, approve, strings.ToLower(by), comment, approval.ViaLab); err != nil {
 		sr.Error = err.Error()
 		return
 	}
@@ -454,6 +488,54 @@ func (r *runner) decide(ctx context.Context, d *DecideAction, approve bool, exp 
 	case <-ctx.Done():
 		p.cancel()
 		sr.Error = ctx.Err().Error()
+	}
+}
+
+// human waits for a person in the console to decide the waiting call. A
+// person the approver policy refuses is told why, and the step keeps
+// waiting for someone who may decide.
+func (r *runner) human(ctx context.Context, st *Step, sr *StepResult) {
+	h := st.Human
+	if r.inbox == nil {
+		sr.Error = "a person must decide this step: run the scenario in the lab console (writ lab)"
+		return
+	}
+	name, p, errText := r.waiting(h.Step)
+	if p == nil {
+		sr.Error = errText
+		return
+	}
+	timeout := 10 * time.Minute
+	if h.Timeout.Duration > 0 {
+		timeout = h.Timeout.Duration
+	}
+	prompt := HumanPrompt{Step: sr.Index, Name: sr.Name, Prompt: h.Prompt, Call: name, Approval: p.approval, Expires: time.Now().Add(timeout)}
+	r.inbox.open(prompt)
+	defer r.inbox.close()
+	if r.onHuman != nil {
+		r.onHuman(prompt)
+	}
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		select {
+		case d := <-r.inbox.decisions:
+			if reasons := r.refusal(ctx, p.approval, d.By); len(reasons) > 0 {
+				sr.Refused = append(sr.Refused, reasons...)
+				d.reply <- DecisionReply{Refused: reasons}
+				continue
+			}
+			d.reply <- DecisionReply{Accepted: true}
+			r.inbox.close()
+			r.resolve(ctx, name, p, d.Approve, d.By, d.Comment, st.Expect, sr)
+			return
+		case <-deadline.C:
+			sr.Error = fmt.Sprintf("nobody decided within %s", timeout)
+			return
+		case <-ctx.Done():
+			sr.Error = ctx.Err().Error()
+			return
+		}
 	}
 }
 

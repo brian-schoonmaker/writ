@@ -118,7 +118,7 @@ paths:
       description: |
         Run a saved scenario (`scenario`) or an unsaved one (`scenarioSpec`), with its
         own setup, a saved setup (`setup`), or an unsaved one (`setupSpec`). Runs
-        happen in the background; follow them with /runs/{id}/events. At most 4 run at once.
+        happen in the background; follow them with /runs/{id}/events. At most 8 run at once.
       requestBody:
         required: true
         content:
@@ -153,10 +153,24 @@ paths:
       summary: Follow a run (server-sent events)
       description: |
         `event: step` with a StepResult for each finished step (earlier steps are replayed
-        first), then `event: done` with the Result. A finished run replays everything.
+        first), `event: human` with a HumanPrompt when a human step waits for a person,
+        then `event: done` with the Result. A finished run replays everything.
       responses:
         "200": {description: Event stream, content: {text/event-stream: {}}}
         "404": {$ref: "#/components/responses/Error"}
+  /api/v1/runs/{id}/decisions:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      summary: Decide the call a human step is waiting on
+      description: |
+        As the named person, with the approver policy applied. A person who may not
+        decide gets accepted false with the policy's reasons, and the step keeps waiting.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Decision"}}}}
+      responses:
+        "200": {description: Taken or refused, content: {application/json: {schema: {$ref: "#/components/schemas/DecisionReply"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /api/v1/traces/{traceId}:
     parameters: [{name: traceId, in: path, required: true, schema: {type: string}}]
     get:
@@ -224,6 +238,7 @@ components:
         verifyAudit: {type: object, additionalProperties: false}
         tamper: {type: object, required: [seq], properties: {seq: {type: integer}, set: {type: object, additionalProperties: {type: string}}, delete: {type: boolean}}}
         wait: {type: string, example: 2s}
+        human: {type: object, description: Wait for a person in the console to decide the waiting call, properties: {step: {type: string}, prompt: {type: string}, timeout: {type: string, example: 10m}}}
         expect:
           type: object
           properties:
@@ -280,6 +295,7 @@ components:
         started: {type: string, format: date-time}
         steps: {type: array, items: {$ref: "#/components/schemas/StepResult"}}
         result: {$ref: "#/components/schemas/Result"}
+        human: {$ref: "#/components/schemas/HumanPrompt"}
     Result:
       type: object
       properties:
@@ -296,7 +312,7 @@ components:
       properties:
         index: {type: integer}
         name: {type: string}
-        kind: {type: string, enum: [call, approve, deny, revoke, verifyAudit, tamper, wait]}
+        kind: {type: string, enum: [call, approve, deny, revoke, verifyAudit, tamper, wait, human]}
         status: {type: string, enum: [passed, failed, error]}
         durationMs: {type: integer}
         checks: {type: array, items: {type: object, properties: {what: {type: string}, want: {type: string}, got: {type: string}, ok: {type: boolean}}}}
@@ -370,3 +386,31 @@ components:
         signed: {type: boolean}
         problems: {type: array, items: {type: object, properties: {seq: {type: integer}, id: {type: integer}, kind: {type: string}, detail: {type: string}}}}
         more: {type: integer}
+    HumanPrompt:
+      type: object
+      description: A human step waiting for a person to decide a call.
+      properties:
+        step: {type: integer}
+        name: {type: string}
+        prompt: {type: string}
+        call: {type: string, description: The waiting call step's name}
+        expires: {type: string, format: date-time}
+        approval:
+          type: object
+          properties:
+            id: {type: string}
+            upstream: {type: string}
+            tool: {type: string}
+            class: {type: string}
+            args: {type: object, additionalProperties: true}
+            resources: {type: array, items: {type: object, additionalProperties: true}}
+            reasons: {type: array, items: {type: string}}
+            agent: {type: string}
+            onBehalfOf: {type: string}
+    Decision:
+      type: object
+      required: [approve, by]
+      properties: {approve: {type: boolean}, by: {type: string}, comment: {type: string}}
+    DecisionReply:
+      type: object
+      properties: {accepted: {type: boolean}, refused: {type: array, items: {type: string}}}

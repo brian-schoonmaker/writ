@@ -115,6 +115,7 @@ type Step struct {
 	VerifyAudit *struct{}     `json:"verifyAudit,omitempty"`
 	Tamper      *TamperAction `json:"tamper,omitempty"`
 	Wait        *Duration     `json:"wait,omitempty"`
+	Human       *HumanAction  `json:"human,omitempty"`
 
 	Expect Expect `json:"expect,omitzero"`
 }
@@ -135,6 +136,19 @@ type DecideAction struct {
 	Step    string `json:"step,omitempty"`
 	By      string `json:"by"`
 	Comment string `json:"comment,omitempty"`
+}
+
+// HumanAction pauses the run until a person decides the waiting call in
+// the lab console (approve or deny, signed in as someone), with the
+// approver policy applied: a refused person can't decide, and the run keeps
+// waiting for someone who can. Only runs in the lab can have human steps.
+type HumanAction struct {
+	// Step is the waiting call step's name (default: the latest waiting call).
+	Step string `json:"step,omitempty"`
+	// Prompt is shown to the person deciding.
+	Prompt string `json:"prompt,omitempty"`
+	// Timeout ends the wait as a step error (default 10m).
+	Timeout Duration `json:"timeout,omitzero"`
 }
 
 // RevokeAction revokes an agent's token; later calls as it are rejected.
@@ -259,13 +273,13 @@ func (s *Scenario) Validate() error {
 			names[st.Name] = true
 		}
 		n := 0
-		for _, set := range []bool{st.Call != nil, st.Approve != nil, st.Deny != nil, st.Revoke != nil, st.VerifyAudit != nil, st.Tamper != nil, st.Wait != nil} {
+		for _, set := range []bool{st.Call != nil, st.Approve != nil, st.Deny != nil, st.Revoke != nil, st.VerifyAudit != nil, st.Tamper != nil, st.Wait != nil, st.Human != nil} {
 			if set {
 				n++
 			}
 		}
 		if n != 1 {
-			errs = append(errs, fmt.Errorf("%s: exactly one of call, approve, deny, revoke, verifyAudit, tamper, wait is required (got %d)", where, n))
+			errs = append(errs, fmt.Errorf("%s: exactly one of call, approve, deny, revoke, verifyAudit, tamper, wait, human is required (got %d)", where, n))
 			continue
 		}
 		switch {
@@ -274,6 +288,8 @@ func (s *Scenario) Validate() error {
 		case st.Approve != nil && st.Approve.By == "", st.Deny != nil && st.Deny.By == "":
 			errs = append(errs, fmt.Errorf("%s: by (the approver's email) is required", where))
 		case st.Approve != nil && st.Approve.Step != "" && !names[st.Approve.Step], st.Deny != nil && st.Deny.Step != "" && !names[st.Deny.Step]:
+			errs = append(errs, fmt.Errorf("%s: no earlier step with that name to decide", where))
+		case st.Human != nil && st.Human.Step != "" && !names[st.Human.Step]:
 			errs = append(errs, fmt.Errorf("%s: no earlier step with that name to decide", where))
 		case st.Revoke != nil && st.Revoke.Agent == "":
 			errs = append(errs, fmt.Errorf("%s: revoke.agent is required", where))
@@ -331,6 +347,8 @@ func (st *Step) kind() string {
 		return "verifyAudit"
 	case st.Tamper != nil:
 		return "tamper"
+	case st.Human != nil:
+		return "human"
 	default:
 		return "wait"
 	}
@@ -360,6 +378,8 @@ func (st *Step) label(i int) string {
 		return fmt.Sprintf("tamper with audit event seq %d", st.Tamper.Seq)
 	case st.Wait != nil:
 		return "wait " + st.Wait.String()
+	case st.Human != nil:
+		return "a person decides"
 	}
 	return strings.TrimSpace(fmt.Sprintf("step %d", i+1))
 }

@@ -397,3 +397,59 @@ func TestRunRequestErrors(t *testing.T) {
 		t.Errorf("unknown run: %d", code)
 	}
 }
+
+// A human step: the stream says what's waiting, a refused person is told
+// why, an approver's decision finishes the run.
+func TestHumanDecisionOverHTTP(t *testing.T) {
+	ts, _ := newServer(t)
+	sc := `{"apiVersion":"writ.dev/v1alpha1","kind":"Scenario","name":"by-hand","setup":"render-prod-approval",
+	 "steps":[{"name":"deploy","call":{"agent":"deploy-bot","tool":"trigger_deploy","args":{"serviceId":"srv-sim-prod-api"}},"expect":{"waits":true}},
+	          {"human":{"prompt":"Ship it?"},"expect":{"outcome":"ok","approver":"bob@example.com"}}]}`
+	id := startRun(t, ts, `{"scenarioSpec":`+sc+`}`)
+
+	resp, err := http.Get(ts.URL + "/api/v1/runs/" + id + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	sc2 := bufio.NewScanner(resp.Body)
+	sc2.Buffer(make([]byte, 1<<20), 1<<22)
+	var name string
+	var prompt lab.HumanPrompt
+	var done *lab.Result
+	for sc2.Scan() && done == nil {
+		line := sc2.Text()
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			name = strings.TrimPrefix(line, "event: ")
+		case strings.HasPrefix(line, "data: ") && name == "human":
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &prompt)
+			if prompt.Prompt != "Ship it?" || prompt.Approval.Tool != "trigger_deploy" {
+				t.Fatalf("prompt: %+v", prompt)
+			}
+			if _, body := do(t, "GET", ts.URL+"/api/v1/runs/"+id, ""); !strings.Contains(body, `"prompt": "Ship it?"`) {
+				t.Errorf("the run shows what's waiting: %s", body)
+			}
+			code, body := do(t, "POST", ts.URL+"/api/v1/runs/"+id+"/decisions", `{"approve":true,"by":"alice@example.com"}`)
+			if r := decode[lab.DecisionReply](t, body); code != http.StatusOK || r.Accepted || !strings.Contains(strings.Join(r.Refused, ""), "two-person rule") {
+				t.Errorf("alice: %d %s", code, body)
+			}
+			code, body = do(t, "POST", ts.URL+"/api/v1/runs/"+id+"/decisions", `{"approve":true,"by":"bob@example.com","comment":"ok"}`)
+			if r := decode[lab.DecisionReply](t, body); code != http.StatusOK || !r.Accepted {
+				t.Errorf("bob: %d %s", code, body)
+			}
+		case strings.HasPrefix(line, "data: ") && name == "done":
+			done = &lab.Result{}
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), done)
+		}
+	}
+	if done == nil || !done.Passed {
+		t.Fatalf("run: %+v", done)
+	}
+	if code, _ := do(t, "POST", ts.URL+"/api/v1/runs/"+id+"/decisions", `{"approve":true,"by":"bob@example.com"}`); code != http.StatusConflict {
+		t.Errorf("nothing waiting: %d", code)
+	}
+	if code, _ := do(t, "POST", ts.URL+"/api/v1/runs/"+id+"/decisions", `{"approve":true}`); code != http.StatusBadRequest {
+		t.Errorf("no by: %d", code)
+	}
+}

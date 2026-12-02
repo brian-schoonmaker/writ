@@ -83,6 +83,7 @@ func (s *Server) routes() []route {
 		{"GET /api/v1/runs", s.listRuns},
 		{"GET /api/v1/runs/{id}", s.getRun},
 		{"GET /api/v1/runs/{id}/events", s.runEvents},
+		{"POST /api/v1/runs/{id}/decisions", s.decide},
 		{"GET /api/v1/traces/{traceId}", s.trace},
 	}
 }
