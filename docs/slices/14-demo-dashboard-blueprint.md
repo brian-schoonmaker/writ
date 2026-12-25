@@ -89,6 +89,7 @@ make stop
 
 The deployed demo uses simulated Render data and allows calls without a
 token. **Don't put a real `RENDER_API_KEY` behind it.** A gateway with a
-real key needs `allow_anonymous: false` and a private way to reach the admin
+real key needs `-policy-config=/opt/writ/policy/opa.yaml`, which requires a
+token, and a private way to reach the admin
 API to issue tokens (for example a private service plus Render Shell, or
 the Kubernetes deployment from slices 9 to 11b).

@@ -64,7 +64,8 @@ func serve(args []string) error {
 	oidcBackchannel := fs.String("oidc-backchannel", "", "reach the issuer at this base URL for server-to-server calls when it differs from what browsers use (e.g. http://idp:8796 in Docker)")
 	k8sApprovals := fs.Bool("k8s-approvals", false, "store approval requests as Kubernetes AccessRequests in the pod's namespace, decided on the cluster's approvals site (in a pod)")
 	webhookEnv := fs.String("approvals-webhook-env", "", "post approval requests and decisions to the Slack-compatible incoming webhook URL in this environment variable")
-	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle (empty disables policy); ${VAR} is expanded from the environment")
+	policyConfig := fs.String("policy-config", "", "OPA configuration file naming the policy bundle; ${VAR} is expanded from the environment")
+	noPolicy := fs.Bool("no-policy", false, "run without policy: every call is forwarded, whoever makes it")
 	otelEndpoint := fs.String("otel-endpoint", "", "export OpenTelemetry traces over OTLP/HTTP to this URL, e.g. http://localhost:4318 (default: $OTEL_EXPORTER_OTLP_ENDPOINT; tracing is off if neither is set)")
 	otelService := fs.String("otel-service", "", "service.name on exported traces (default: writ-<upstream>)")
 	verbose := fs.Bool("v", false, "log every forwarded call")
@@ -111,6 +112,13 @@ func serve(args []string) error {
 		return err
 	}
 
+	switch {
+	case *policyConfig == "" && !*noPolicy:
+		return errors.New("-policy-config is required (or -no-policy, to forward every call from anyone)")
+	case *policyConfig != "" && *noPolicy:
+		return errors.New("use one of -policy-config or -no-policy, not both")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -150,7 +158,7 @@ func serve(args []string) error {
 			return policy.NewOPA(ctx, b, "writ-"+up.Name())
 		}
 	} else {
-		log.Warn("policy disabled; pass -policy-config to enforce policy")
+		log.Warn("running with -no-policy: every call is forwarded, whoever makes it")
 	}
 	st, err := stack.Open(readyCtx, cfg)
 	if err != nil {

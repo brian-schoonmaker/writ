@@ -1,5 +1,5 @@
 {
-  "allow_anonymous": true,
+  "allow_anonymous": false,
   "default_mode": "readwrite",
   "upstreams": {
     "fake": {

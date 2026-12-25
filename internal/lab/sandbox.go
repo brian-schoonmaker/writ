@@ -188,30 +188,7 @@ func PolicyData(spec PolicySpec) ([]byte, error) {
 	if err := json.Unmarshal(b, &base); err != nil {
 		return nil, err
 	}
-	return json.MarshalIndent(merge(base, spec.Data), "", "  ")
-}
-
-// merge returns base with over merged in: objects merge key by key,
-// anything else (including arrays) replaces. A null removes the key.
-func merge(base, over map[string]any) map[string]any {
-	out := make(map[string]any, len(base))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range over {
-		if v == nil {
-			delete(out, k)
-			continue
-		}
-		if ov, ok := v.(map[string]any); ok {
-			if bv, ok := out[k].(map[string]any); ok {
-				out[k] = merge(bv, ov)
-				continue
-			}
-		}
-		out[k] = v
-	}
-	return out
+	return json.MarshalIndent(policy.MergeSettings(base, spec.Data), "", "  ")
 }
 
 // Close stops the sandbox and deletes its directory.

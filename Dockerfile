@@ -9,7 +9,7 @@ RUN npm ci --no-audit --no-fund
 COPY web/lab/ ./
 RUN npm run build
 
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 
@@ -21,8 +21,11 @@ COPY --from=web /src/internal/labui/dist/ ./internal/labui/dist/
 RUN go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/... && mkdir -p /data
 # The policy in ./policies, built into a bundle, for deployments without a
 # bundle server (the Render Blueprint): -policy-config=/opt/writ/policy/opa.yaml
+# simulators.yaml is the same policy, open to calls without a token.
 RUN mkdir -p /policy && /out/writ policy build -dir policies -out /policy/bundle.tar.gz && \
-    cp deploy/opa/bundled.yaml /policy/opa.yaml && chmod 0644 /policy/*
+    cp deploy/opa/bundled.yaml /policy/opa.yaml && \
+    /out/writ policy build -dir policies -settings deploy/opa/simulators.json -out /policy/simulators.tar.gz && \
+    cp deploy/opa/bundled-simulators.yaml /policy/simulators.yaml && chmod 0644 /policy/*
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/

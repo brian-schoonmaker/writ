@@ -2,7 +2,11 @@ package writ.authz_test
 
 import data.writ.authz
 
-call(upstream, tool, class) := {
+# A call by an agent whose token allows everything, so each test sees only the
+# rule it is about.
+call(upstream, tool, class) := as_agent(anonymous(upstream, tool, class), ["*"])
+
+anonymous(upstream, tool, class) := {
 	"upstream": upstream,
 	"client": "test/1",
 	"session": "s1",
@@ -183,19 +187,19 @@ as_agent(base, scopes) := object.union(base, {"agent": {
 }})
 
 test_anonymous_allowed_when_configured if {
-	authz.decision.allow with input as call("render", "list_services", "read")
+	authz.decision.allow with input as anonymous("render", "list_services", "read")
 		with data.writ.allow_anonymous as true
 }
 
 test_anonymous_denied_when_not_allowed if {
-	d := authz.decision with input as call("render", "list_services", "read")
+	d := authz.decision with input as anonymous("render", "list_services", "read")
 		with data.writ.allow_anonymous as false
 	not d.allow
 	d.reasons == ["this gateway requires a Writ agent token; anonymous calls are not allowed"]
 }
 
 test_agent_allowed_without_anonymous if {
-	authz.decision.allow with input as as_agent(call("render", "list_services", "read"), ["render:read"])
+	authz.decision.allow with input as as_agent(anonymous("render", "list_services", "read"), ["render:read"])
 		with data.writ.allow_anonymous as false
 }
 
@@ -233,20 +237,52 @@ test_scope_doesnt_bypass_protected_environments if {
 }
 
 test_null_agent_is_anonymous if {
-	inp := object.union(call("render", "list_services", "read"), {"agent": null})
+	inp := object.union(anonymous("render", "list_services", "read"), {"agent": null})
 	d := authz.decision with input as inp with data.writ.allow_anonymous as false
 	not d.allow
 	d.reasons == ["this gateway requires a Writ agent token; anonymous calls are not allowed"]
 }
 
 test_null_agent_allowed_when_anonymous_allowed if {
-	inp := object.union(call("render", "trigger_deploy", "destructive"), {"agent": null})
+	inp := object.union(anonymous("render", "trigger_deploy", "destructive"), {"agent": null})
 	authz.decision.allow with input as inp with data.writ.allow_anonymous as true
 }
 
 test_malformed_allow_anonymous_means_deny if {
-	not authz.decision.allow with input as call("render", "list_services", "read")
+	not authz.decision.allow with input as anonymous("render", "list_services", "read")
 		with data.writ.allow_anonymous as "yes"
-	not authz.decision.allow with input as call("render", "list_services", "read")
+	not authz.decision.allow with input as anonymous("render", "list_services", "read")
 		with data.writ.allow_anonymous as null
+}
+
+# A denial must not depend on facts that only its message needs: an undefined
+# message would drop the denial.
+test_nameless_service_is_still_protected if {
+	nameless := object.remove(service("srv-prd", "evm-prd"), ["name"])
+	d := authz.decision with input as on("trigger_deploy", "destructive", [nameless])
+		with data.writ.upstreams as render_envs
+	not d.allow
+	d.reasons == [`service srv-prd (unnamed) is in protected environment "production"; trigger_deploy is destructive`]
+}
+
+test_null_scopes_grant_nothing if {
+	d := authz.decision with input as as_agent(call("render", "list_services", "read"), null)
+	not d.allow
+}
+
+test_missing_scopes_grant_nothing if {
+	inp := object.union(anonymous("render", "list_services", "read"), {"agent": {"id": "a"}})
+	not authz.decision.allow with input as inp
+}
+
+test_malformed_upstream_settings_deny if {
+	every bad in [
+		null, [], {"render": null}, {"render": {"mode": null}},
+		{"render": {"mode": "readwrite", "protected_environments": "production"}},
+		{"render": {"mode": "readwrite", "protected_environments": null}},
+		{"render": {"mode": "readwrite", "environments": ["production"]}},
+	] {
+		not authz.decision.allow with input as on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")])
+			with data.writ.upstreams as bad
+	}
 }

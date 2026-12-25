@@ -87,4 +87,4 @@ security reasoning behind slices 0 to 14 was spread across fourteen ADRs.
 - Adding OpenTelemetry pulled in newer go-openapi modules (indirect, through
   the Kubernetes libraries). Tests and kind validation cover them.
 - govulncheck was considered for CI. Its released versions can't load
-  Go 1.27 packages yet, so it waits.
+  Go 1.27 packages yet, so it waits. (Added later: `make vuln`.)

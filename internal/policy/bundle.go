@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -23,9 +24,23 @@ var BundleRoots = []string{"writ", "system"}
 // OPA bundle tarball. Test files are left out. The bundle is compiled first,
 // so a broken policy is rejected here rather than in every gateway. The
 // revision is a hash of the contents.
-func BuildBundle(dir string) (tarball []byte, revision string, err error) {
+//
+// settings, if not empty, names a JSON file merged over writ/data.json (see
+// MergeSettings), so a deployment can differ from the directory's defaults
+// without a copy of them.
+func BuildBundle(dir, settings string) (tarball []byte, revision string, err error) {
+	var over map[string]any
+	if settings != "" {
+		b, err := os.ReadFile(settings) //nolint:gosec // the operator's own file
+		if err != nil {
+			return nil, "", fmt.Errorf("policy settings: %w", err)
+		}
+		if err := json.Unmarshal(b, &over); err != nil {
+			return nil, "", fmt.Errorf("policy settings in %s: %w", settings, err)
+		}
+	}
 	dir = filepath.Clean(dir) // a "//" in the path would leak into data paths
-	tarball, revision, err = BuildBundleFS(os.DirFS(dir))
+	tarball, revision, err = buildBundle(os.DirFS(dir), over)
 	if err != nil {
 		return nil, "", fmt.Errorf("policies in %s: %w", dir, err)
 	}
@@ -35,6 +50,10 @@ func BuildBundle(dir string) (tarball []byte, revision string, err error) {
 // BuildBundleFS is BuildBundle for any file system, e.g. embedded policies
 // with generated data (the Kubernetes controller).
 func BuildBundleFS(fsys fs.FS) (tarball []byte, revision string, err error) {
+	return buildBundle(fsys, nil)
+}
+
+func buildBundle(fsys fs.FS, settings map[string]any) (tarball []byte, revision string, err error) {
 	loader, err := bundle.NewFSLoader(fsys)
 	if err != nil {
 		return nil, "", err
@@ -46,6 +65,9 @@ func BuildBundleFS(fsys fs.FS) (tarball []byte, revision string, err error) {
 	b, err := bundle.NewCustomReader(loader).Read()
 	if err != nil {
 		return nil, "", fmt.Errorf("read policies: %w", err)
+	}
+	if len(settings) > 0 {
+		b.Data = MergeSettings(b.Data, map[string]any{"writ": settings})
 	}
 
 	modules := make(map[string]*ast.Module, len(b.Modules))
@@ -69,6 +91,29 @@ func BuildBundleFS(fsys fs.FS) (tarball []byte, revision string, err error) {
 	return tarball, b.Manifest.Revision, err
 }
 
+// MergeSettings returns base with over merged in: objects merge key by key,
+// anything else (including arrays) replaces. A null removes the key.
+func MergeSettings(base, over map[string]any) map[string]any {
+	out := make(map[string]any, len(base))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range over {
+		if v == nil {
+			delete(out, k)
+			continue
+		}
+		if ov, ok := v.(map[string]any); ok {
+			if bv, ok := out[k].(map[string]any); ok {
+				out[k] = MergeSettings(bv, ov)
+				continue
+			}
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func writeBundle(b bundle.Bundle) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := bundle.NewWriter(&buf).Write(b); err != nil {
@@ -85,6 +130,9 @@ func writeBundle(b bundle.Bundle) ([]byte, error) {
 // reports the error at /status; gateways keep enforcing the old policy.
 type BundleServer struct {
 	Dir string
+	// Settings optionally names a JSON file merged over the directory's
+	// data.json.
+	Settings string
 
 	mu       sync.Mutex
 	tarball  []byte
@@ -105,7 +153,7 @@ func (s *BundleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *BundleServer) refresh() {
-	tarball, rev, err := BuildBundle(s.Dir)
+	tarball, rev, err := BuildBundle(s.Dir, s.Settings)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastErr = err

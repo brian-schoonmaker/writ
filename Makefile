@@ -1,4 +1,5 @@
 GOLANGCI_LINT_VERSION := v2.14.0
+GOVULNCHECK_VERSION := v1.11.0
 # Build tools with the toolchain go.mod pins, not the tool's own minimum.
 GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' go.mod)
 # MCP Inspector is optional and requires Node.js 22+.
@@ -21,7 +22,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
-.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind lint fmt tidy start stop restart reset-data audit status logs demo policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
+.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind lint vuln fmt tidy start stop restart reset-data audit status logs demo policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -38,13 +39,17 @@ test-web: ## Type-check, test, and build the lab console, then drive it in a bro
 	cd web/lab && npm run e2e
 
 test-compose: ## Test the Docker servers and the demo, in a Compose project of their own (stop yours first: same ports)
-	go test -tags compose -count=1 -v ./test/compose
+	go test -tags compose -count=1 -timeout 30m -v ./test/compose
 
 test-kind: ## Test Writ on Kubernetes, on a kind cluster of its own
 	go test -tags kind -count=1 -timeout 30m -v ./test/kind
 
 lint: ## Run golangci-lint (pinned version, no global install needed)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+
+vuln: ## Check for known vulnerabilities in the Go code and the console's dependencies
+	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	cd web/lab && npm audit
 
 fmt: ## Format code
 	gofmt -w .
@@ -109,8 +114,8 @@ demo: build ## Run the scripted walkthrough of Writ (DEMO_PAUSE=0 to run straigh
 fake: ## Run the fake upstream locally over stdio (no Docker)
 	go run ./cmd/fakemcp
 
-fake-http: ## Run the fake upstream locally over HTTP on :8090 (no Docker)
-	go run ./cmd/fakemcp -http :8090
+fake-http: ## Run the fake upstream locally over HTTP on localhost:8090 (no Docker)
+	go run ./cmd/fakemcp -http 127.0.0.1:8090
 
 probe: build ## List the fake upstream's tools with mcpprobe
 	./bin/mcpprobe -cmd ./bin/fakemcp tools
@@ -160,12 +165,13 @@ render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=ma
 render-real: build policy-build ## Run the gateway on :8792 in front of the real Render MCP server (needs RENDER_API_KEY)
 	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
 	@mkdir -p .writ
-	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -upstream-preset render -listen :8792 \
+	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -upstream-preset render -listen 127.0.0.1:8792 \
 		-audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
 
-gateway: build policy-build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
+gateway: build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
 	@mkdir -p .writ
-	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -listen :8790 -upstream-name fake -upstream-cmd ./bin/fakemcp \
+	./bin/writ policy build -settings deploy/opa/simulators.json -out .writ/simulators-bundle.tar.gz
+	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/simulators-bundle.tar.gz ./bin/writ serve -listen 127.0.0.1:8790 -upstream-name fake -upstream-cmd ./bin/fakemcp \
 		-audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
 
 inspect: build ## Open MCP Inspector's web UI against the fake upstream (Node 22+)

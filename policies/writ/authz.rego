@@ -39,6 +39,19 @@ protected := {e | some e in object.get(upstream, "protected_environments", [])}
 # unmapped ID is used as-is, and a resource outside any environment is "".
 environment(r) := object.get(object.get(upstream, "environments", {}), object.get(r, "environmentId", ""), object.get(r, "environmentId", ""))
 
+# Fail closed on settings the rules below can't read. A rule that runs into an
+# undefined value doesn't fire, so a typo here would otherwise lift a
+# protection instead of reporting an error. For the same reason, messages use
+# object.get for anything that may be missing.
+settings_ok if {
+	is_object(upstream)
+	is_string(mode)
+	is_object(object.get(upstream, "environments", {}))
+	is_array(object.get(upstream, "protected_environments", []))
+}
+
+deny contains "the policy settings for this upstream are missing or malformed" if not settings_ok
+
 # True only when the input names a known class. Written as a separate rule so
 # a missing class (undefined) can't slip past the negation below.
 classified if input.tool.class in known_classes
@@ -65,7 +78,7 @@ protected_hits contains msg if {
 	some r in input.resources
 	r.resolved
 	environment(r) in protected
-	msg := sprintf("%s %s (%s) is in protected environment %q; %s is destructive", [r.type, r.id, r.name, environment(r), input.tool.name])
+	msg := sprintf("%s %s (%s) is in protected environment %q; %s is destructive", [r.type, r.id, object.get(r, "name", "unnamed"), environment(r), input.tool.name])
 }
 
 deny contains msg if {
@@ -87,7 +100,7 @@ deny contains msg if {
 }
 
 # Identity. Calls without a Writ token are allowed only if allow_anonymous is
-# true in data.json (set it to false in production).
+# true, which data.json leaves off.
 # True only for a verified agent. A missing or null "agent" is anonymous
 # (null is a defined value in Rego, so "not input.agent" wouldn't catch it).
 authenticated if is_object(input.agent)
@@ -103,15 +116,17 @@ deny contains "this gateway requires a Writ agent token; anonymous calls are not
 
 # A token's scopes say how far its agent may go on each upstream:
 # "<upstream>:read" < ":write" < ":destructive"; "<upstream>:*" or "*" for all.
+agent_scopes := [s | some s in input.agent.scopes]
+
 levels := {"read": 1, "write": 2, "destructive": 3}
 
 granted_level := max({levels[c] |
-	some s in input.agent.scopes
+	some s in agent_scopes
 	[u, c] := split(s, ":")
 	u == input.upstream
 	c in object.keys(levels)
 } | {3 |
-	some s in input.agent.scopes
+	some s in agent_scopes
 	s in {"*", sprintf("%s:*", [input.upstream])}
 } | {0})
 
@@ -119,7 +134,7 @@ deny contains msg if {
 	authenticated
 	classified
 	levels[input.tool.class] > granted_level
-	msg := sprintf("agent %q's token doesn't allow %s tools on %q (it grants: %s)", [input.agent.id, input.tool.class, input.upstream, concat(" ", input.agent.scopes)])
+	msg := sprintf("agent %q's token doesn't allow %s tools on %q (it grants: %s)", [object.get(input.agent, "id", "unnamed"), input.tool.class, input.upstream, concat(" ", agent_scopes)])
 }
 
 deny contains msg if {

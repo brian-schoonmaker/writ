@@ -93,14 +93,14 @@ func copyPolicies(t *testing.T) string {
 }
 
 func TestBuildBundle(t *testing.T) {
-	tarball, rev, err := policy.BuildBundle(policiesDir)
+	tarball, rev, err := policy.BuildBundle(policiesDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(tarball) == 0 || len(rev) != 12 {
 		t.Fatalf("tarball %d bytes, revision %q", len(tarball), rev)
 	}
-	_, rev2, _ := policy.BuildBundle(policiesDir)
+	_, rev2, _ := policy.BuildBundle(policiesDir, "")
 	if rev != rev2 {
 		t.Errorf("revision not stable: %s vs %s", rev, rev2)
 	}
@@ -112,7 +112,7 @@ func TestBuildBundleRejectsBrokenPolicy(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("package writ.authz\n\nnope := undefined_function(1)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := policy.BuildBundle(dir); err == nil || !strings.Contains(err.Error(), "compile policies") {
+	if _, _, err := policy.BuildBundle(dir, ""); err == nil || !strings.Contains(err.Error(), "compile policies") {
 		t.Fatalf("want a compile error, got %v", err)
 	}
 }
@@ -183,7 +183,8 @@ func newEngine(t *testing.T, config []byte) *policy.OPA {
 }
 
 func in(upstream, tool string, class policy.Class) policy.Input {
-	return policy.Input{Upstream: upstream, Tool: policy.ToolInput{Name: tool, Class: class}, Args: map[string]any{}}
+	return policy.Input{Upstream: upstream, Tool: policy.ToolInput{Name: tool, Class: class}, Args: map[string]any{},
+		Agent: &policy.Agent{ID: "test-bot", Scopes: []string{"*"}}}
 }
 
 func TestOPAFromBundleService(t *testing.T) {
@@ -229,7 +230,7 @@ func TestOPAFromBundleService(t *testing.T) {
 }
 
 func TestOPAFromFileBundle(t *testing.T) {
-	tarball, rev, err := policy.BuildBundle(policiesDir)
+	tarball, rev, err := policy.BuildBundle(policiesDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,6 +331,48 @@ func TestOPAViewerDecision(t *testing.T) {
 		d, err := e.DecideViewer(context.Background(), policy.ApproverInput{Approver: policy.Approver{Email: email}, Request: policy.ApprovalRequest{Upstream: "render"}})
 		if err != nil || d.Allow != want {
 			t.Errorf("%s: %+v %v", email, d, err)
+		}
+	}
+}
+
+// The repository's own settings require a token; simulators.json, which the
+// Docker setup and the public demo add, changes that and nothing else.
+func TestAnonymousCallsAreOptIn(t *testing.T) {
+	const simulators = "../../deploy/opa/simulators.json"
+	read := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}}
+	deploy := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "trigger_deploy", Class: policy.Destructive},
+		Resources: []policy.Resource{{Type: "service", ID: "srv-1", EnvironmentID: "evm-sim-production", Resolved: true}}}
+	for settings, open := range map[string]bool{"": false, simulators: true} {
+		tarball, _, err := policy.BuildBundle(policiesDir, settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "b.tar.gz")
+		if err := os.WriteFile(path, tarball, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e, err := policy.NewOPA(t.Context(), []byte("bundles: {writ: {resource: 'file://"+path+"'}}"), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer e.Close(context.Background())
+		if d, err := e.Decide(t.Context(), read); err != nil || d.Allow != open {
+			t.Errorf("settings %q: anonymous read: allow %v (%v), want %v", settings, d.Allow, err, open)
+		}
+		if d, err := e.Decide(t.Context(), deploy); err != nil || d.Allow || !strings.Contains(strings.Join(d.Reasons, " "), "protected environment") {
+			t.Errorf("settings %q: production deploy: %+v (%v)", settings, d, err)
+		}
+	}
+}
+
+func TestBrokenSettingsAreRejected(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "s.json")
+	if err := os.WriteFile(bad, []byte(`{"allow_anonymous": tru`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{bad, bad + ".missing"} {
+		if _, _, err := policy.BuildBundle(policiesDir, path); err == nil || !strings.Contains(err.Error(), "policy settings") {
+			t.Errorf("%s: %v", path, err)
 		}
 	}
 }

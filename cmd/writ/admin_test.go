@@ -87,7 +87,7 @@ func TestTokensAndLeastPrivilegeReport(t *testing.T) {
 	e2e.Contains(t, g.ok(t, "token", "list", "-all"), "revoked")
 
 	// Another gateway's token is no good here, whatever it grants.
-	other := serveGateway(t, nil, "-upstream-name", "fake", "-upstream-url", fakeUpstream(t))
+	other := serveGateway(t, nil, "-upstream-name", "fake", "-upstream-url", fakeUpstream(t), "-no-policy")
 	if _, err := e2e.Dial(g.mcp, other.issue(t, "-agent", "a", "-scope", "*")); err == nil {
 		t.Error("a writ:fake token opened a session on writ:render")
 	}

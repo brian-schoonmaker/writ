@@ -43,7 +43,7 @@ func main() {
 			os.Exit(1)
 		}
 		if *listen == "" {
-			*listen = ":8796"
+			*listen = "127.0.0.1:8796"
 		}
 		h = &devidp.Provider{Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
 			RedirectURIs: strings.Split(*redirects, ","), Users: strings.Split(*users, ",")}
@@ -51,7 +51,7 @@ func main() {
 	case "inbox":
 		_ = fs.Parse(os.Args[2:])
 		if *listen == "" {
-			*listen = ":8797"
+			*listen = "127.0.0.1:8797"
 		}
 		h = &devidp.Inbox{}
 		fmt.Fprintf(os.Stderr, "writ-dev inbox (DEVELOPMENT ONLY) on %s\n", *listen)

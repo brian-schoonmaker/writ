@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,6 +30,8 @@ commands:
 All commands default to -dir policies.
 
 `
+
+const settingsHelp = "JSON file of settings merged over writ/data.json, e.g. deploy/opa/simulators.json"
 
 func policyCmd(args []string) error {
 	if len(args) == 0 {
@@ -81,9 +84,10 @@ func policyBuild(args []string) error {
 	fs := flag.NewFlagSet("policy build", flag.ExitOnError)
 	dir := fs.String("dir", "policies", "policy directory")
 	out := fs.String("out", "bundle.tar.gz", "output file")
+	settings := fs.String("settings", "", settingsHelp)
 	_ = fs.Parse(args)
 
-	tarball, rev, err := policy.BuildBundle(*dir)
+	tarball, rev, err := policy.BuildBundle(*dir, *settings)
 	if err != nil {
 		return err
 	}
@@ -100,10 +104,11 @@ func policyBuild(args []string) error {
 func policyServe(args []string) error {
 	fs := flag.NewFlagSet("policy serve", flag.ExitOnError)
 	dir := fs.String("dir", "policies", "policy directory")
-	listen := fs.String("listen", ":8181", "listen address")
+	listen := fs.String("listen", "127.0.0.1:8181", "listen address")
+	settings := fs.String("settings", "", settingsHelp)
 	_ = fs.Parse(args)
 
-	_, rev, err := policy.BuildBundle(*dir)
+	_, rev, err := policy.BuildBundle(*dir, *settings)
 	if err != nil {
 		return err
 	}
@@ -114,7 +119,7 @@ func policyServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	return serveUntilDone(ctx, ln, &policy.BundleServer{Dir: *dir})
+	return serveUntilDone(ctx, ln, &policy.BundleServer{Dir: *dir, Settings: *settings})
 }
 
 func policyEval(args []string) error {
@@ -125,12 +130,17 @@ func policyEval(args []string) error {
 	class := fs.String("class", "", "tool class: read, write, destructive, unknown (required)")
 	argsJSON := fs.String("args", "{}", "tool arguments as a JSON object")
 	resourcesJSON := fs.String("resources", "[]", `resolved targets as a JSON array, e.g. [{"type":"service","id":"srv-1","environmentId":"evm-1","resolved":true}]`)
+	scopes := fs.String("scope", "*", "the calling agent's token scopes, comma-separated")
+	anonymous := fs.Bool("anonymous", false, "evaluate a call without a token")
 	_ = fs.Parse(args)
 	if *tool == "" || *class == "" {
 		return errors.New("-tool and -class are required")
 	}
 
 	in := policy.Input{Upstream: *upstreamName, Tool: policy.ToolInput{Name: *tool, Class: policy.Class(*class)}, Client: "writ-policy-eval"}
+	if !*anonymous {
+		in.Agent = &policy.Agent{ID: "writ-policy-eval", Scopes: strings.Split(*scopes, ",")}
+	}
 	if err := json.Unmarshal([]byte(*argsJSON), &in.Args); err != nil {
 		return fmt.Errorf("-args must be a JSON object: %w", err)
 	}

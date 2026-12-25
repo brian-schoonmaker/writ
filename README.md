@@ -30,7 +30,7 @@ public demo, deploy `render.yaml` as a Render Blueprint on a free account
 
 ## Quick start
 
-Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.4)
+Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.5)
 automatically.
 Docker with Compose v2, curl, and optionally jq.
 
@@ -84,8 +84,9 @@ inspect policy with `writ policy test` and `writ policy eval`.
 Agents identify themselves with short-lived tokens issued by the gateway:
 `writ token issue -agent deploy-bot -for alice -scope render:read` (then
 `Authorization: Bearer <token>`). Policy enforces the token's scopes; the
-audit log records `deploy-bot for alice`. Set `allow_anonymous` to `false` in
-`policies/writ/data.json` to require a token.
+audit log records `deploy-bot for alice`. The policy
+requires a token; only the Docker servers, which hold simulated data, also
+take calls without one (`deploy/opa/simulators.json`).
 
 Policy can also require a human: set `protected_action` to `"approve"` and
 production deploys wait for an approver. Approvers get a link (in Slack, or

@@ -31,9 +31,9 @@ agent can't forge and that stops working quickly if leaked.
   leeway, not revoked) or it gets 401 with an RFC 6750 challenge. Sessions are
   bound to the identity, so another caller can't reuse a session ID (403).
 - **Anonymous calls are a policy decision:** requests without a token reach
-  policy with no `agent`; `allow_anonymous` in `data.json` decides. The dev
-  setup allows them (earlier slices' demos keep working); production should
-  set it to `false`. A missing or malformed setting denies.
+  policy with no `agent`; `allow_anonymous` in `data.json` decides
+  (off by default since [ADR 0023](0023-safe-defaults.md)). The dev setup
+  allows them (earlier slices' demos keep working). A missing or malformed setting denies.
 - **Issuance and revocation live on the admin plane** (`writ token issue |
   list | revoke`), localhost-only, with the same CSRF header requirement as
   approvals. Every issued token is recorded (never the token itself);
