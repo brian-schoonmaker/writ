@@ -31,7 +31,7 @@ and a public URL helps people try it without installing anything.
 - **A Render Blueprint** (`render.yaml`) deploys the offline demo on one free
   web service. The gateway starts the Render simulator as a stdio child
   process (`-upstream-preset=render -upstream-cmd=rendersim`, with
-  `RENDERSIM_STDIO=1`), because free instances can't receive private-network
+  `RENDERSIM_STDIO=1` passed on by `-upstream-env`), because free instances can't receive private-network
   traffic and Render doesn't interpolate `dockerCommand`. The policy bundle
   is built into the image (`/opt/writ/policy`), since there's no bundle
   server. The admin API listens on the container's loopback only.

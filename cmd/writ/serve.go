@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -38,6 +39,7 @@ func serve(args []string) error {
 	listen := fs.String("listen", "", "serve streamable HTTP on this address (e.g. :8790); empty means stdio")
 	upURL := fs.String("upstream-url", "", "upstream MCP endpoint (streamable HTTP)")
 	upCmd := fs.String("upstream-cmd", "", "upstream MCP command (stdio), e.g. ./bin/fakemcp")
+	upEnv := fs.String("upstream-env", "", "comma-separated environment variables to pass to -upstream-cmd, which otherwise gets only PATH, HOME, and the like")
 	upName := fs.String("upstream-name", "", "name for the upstream in logs and errors (default: preset name or \"upstream\")")
 	upPreset := fs.String("upstream-preset", "", "adapter preset: \"render\" (Render MCP; key from $RENDER_API_KEY)")
 	upTokenEnv := fs.String("upstream-token-env", "", "send the token in this environment variable to the upstream as a bearer token (HTTP only)")
@@ -87,8 +89,8 @@ func serve(args []string) error {
 	// stdout carries the MCP protocol in stdio mode, so logs go to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	// Before the upstream starts, so a child process doesn't inherit
-	// $WRIT_ADMIN_TOKEN.
+	// Before the upstream is set up: this removes $WRIT_ADMIN_TOKEN from the
+	// environment, so not even -upstream-env can pass it to a child process.
 	var adminToken string
 	if *adminListen != "" {
 		path := adminTokenPath(*adminTokenFile, *identityDir, *auditDB)
@@ -105,8 +107,12 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	var cmdEnv []string
+	if *upEnv != "" {
+		cmdEnv = strings.Split(*upEnv, ",")
+	}
 	up, err := newUpstream(upstreamFlags{
-		name: *upName, preset: *upPreset, url: *upURL, cmd: *upCmd, tokenEnv: *upTokenEnv, creds: creds,
+		name: *upName, preset: *upPreset, url: *upURL, cmd: *upCmd, cmdEnv: cmdEnv, tokenEnv: *upTokenEnv, creds: creds,
 	})
 	if err != nil {
 		return err

@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -74,12 +75,15 @@ func Middleware(l Log, upstream string, log *slog.Logger) mcp.Middleware {
 	}
 }
 
+// classify records how a call that reached the upstream ended. What the
+// upstream said about an error isn't kept, like any other result: it can
+// quote connection strings, tokens, or records.
 func classify(ev *Event, res mcp.Result, err error) {
 	switch r, _ := res.(*mcp.CallToolResult); {
 	case err != nil:
-		ev.Outcome, ev.Error = ProtocolError, truncate(err.Error(), maxErrorLen)
+		ev.Outcome, ev.Error = ProtocolError, upstream.Cause(err)
 	case r != nil && r.IsError:
-		ev.Outcome, ev.Error = ToolError, truncate(upstream.Text(r), maxErrorLen)
+		ev.Outcome, ev.Error = ToolError, fmt.Sprintf("the tool returned an error (%d bytes, not recorded)", len(upstream.Text(r)))
 	default:
 		ev.Outcome = OK
 	}

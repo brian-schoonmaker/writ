@@ -88,8 +88,9 @@ the reason (protected environment "production"), and
 ### 5. Open the link as someone who can't approve
 
 Open the link in your browser. You land on the dev IdP's "Sign in as" page.
-Pick **mallory@example.net**. You come back to the request, which says
-*mallory@example.net is not an approver for "render"*, with no buttons.
+Pick **mallory@example.net**. Instead of the request you get *Not allowed:
+mallory@example.net is not an approver for "render"*. The list of approvals
+is empty for mallory too.
 
 Click **Sign out**, open the link again, and pick **alice@example.com**:
 *can't approve a call the agent made on their behalf (two-person rule)*.

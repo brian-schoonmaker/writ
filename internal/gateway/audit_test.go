@@ -3,11 +3,14 @@ package gateway_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
@@ -82,8 +85,11 @@ func TestAuditRecordsEveryCall(t *testing.T) {
 			t.Errorf("event %d: upstream=%q client=%q", i, ev.Upstream, ev.Client)
 		}
 	}
-	if !strings.Contains(events[1].Error, `item "nope" not found`) {
-		t.Errorf("tool error text not recorded: %q", events[1].Error)
+	if got := events[1].Error; got != "the tool returned an error (21 bytes, not recorded)" {
+		t.Errorf("tool error: %q", got)
+	}
+	if got := events[2].Error; got != "JSON-RPC error -32602" {
+		t.Errorf("protocol error: %q", got)
 	}
 	if strings.Contains(string(events[2].Args), "pw") {
 		t.Errorf("password stored: %s", events[2].Args)
@@ -103,6 +109,62 @@ func TestAuditRecordsUnavailableUpstream(t *testing.T) {
 	events, _ := db.List(context.Background(), audit.Query{})
 	if len(events) != 1 || events[0].Outcome != audit.Unavailable || events[0].Error == "" {
 		t.Fatalf("want one unavailable event with an error, got %+v", events)
+	}
+}
+
+// What an upstream says in an error can be sensitive, and so can its URL. The
+// agent gets the first, as it would a result, and the audit log neither.
+func TestUpstreamErrorsAreNotRecorded(t *testing.T) {
+	const secret = "postgres://admin:hunter2@db"
+	srv := mcp.NewServer(&mcp.Implementation{Name: "leaky"}, nil)
+	srv.AddTool(&mcp.Tool{Name: "tool_error", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: secret}}}, nil
+	})
+	srv.AddTool(&mcp.Tool{Name: "protocol_error", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return nil, &jsonrpc.Error{Code: -32050, Message: secret}
+	})
+	var broken atomic.Bool // drops connections mid-request
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if broken.Load() {
+			panic(http.ErrAbortHandler)
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	db := openAudit(t)
+	cs := auditedGateway(t, &upstream.HTTP{ID: "leaky", Endpoint: ts.URL + "/?key=url-secret"}, db)
+
+	try := func(tool string) string {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool})
+		if err != nil {
+			return err.Error()
+		}
+		return text(res)
+	}
+	for _, tool := range []string{"tool_error", "protocol_error"} {
+		if got := try(tool); !strings.Contains(got, secret) {
+			t.Errorf("%s: the agent got %q", tool, got)
+		}
+	}
+	broken.Store(true)
+	if got := try("tool_error"); strings.Contains(got, "url-secret") || !strings.Contains(got, `upstream "leaky"`) {
+		t.Errorf("dropped connection: the agent got %q", got)
+	}
+	ts.Close()
+	if got := try("tool_error"); strings.Contains(got, "url-secret") || !strings.Contains(got, `upstream "leaky"`) {
+		t.Errorf("upstream down: the agent got %q", got)
+	}
+
+	events, err := db.List(context.Background(), audit.Query{})
+	if err != nil || len(events) != 4 {
+		t.Fatalf("%d events, %v", len(events), err)
+	}
+	for _, ev := range events {
+		t.Logf("%s: %s: %s", ev.Tool, ev.Outcome, ev.Error)
+		if ev.Error == "" || strings.Contains(ev.Error, "hunter2") || strings.Contains(ev.Error, "url-secret") {
+			t.Errorf("%s (%s) recorded %q", ev.Tool, ev.Outcome, ev.Error)
+		}
 	}
 }
 

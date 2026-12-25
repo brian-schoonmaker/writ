@@ -58,6 +58,7 @@ table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;
 {{range .Pending}}<a class="card" href="/r/{{.ID}}">{{template "summary" .}}<div class="muted">{{left .Expires}}</div></a>
 {{else}}<p class="muted">Nothing is waiting. This page refreshes every 5 seconds.</p>{{end}}
 {{if .Recent}}<h2>Recent</h2>{{range .Recent}}<a class="card" href="/r/{{.ID}}">{{template "summary" .}}</a>{{end}}{{end}}
+<p class="muted">Only requests for upstreams you're an approver for are listed.</p>
 {{template "bottom" .}}{{end}}
 
 {{define "request"}}{{template "top" .}}{{with .Request}}

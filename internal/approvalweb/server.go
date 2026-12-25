@@ -165,7 +165,15 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var pending, recent []approval.Request
+	views := map[string]bool{}           // by upstream
 	for i := len(all) - 1; i >= 0; i-- { // newest first
+		up := all[i].Upstream
+		if _, asked := views[up]; !asked {
+			views[up], _ = s.mayView(r.Context(), sess, up)
+		}
+		if !views[up] {
+			continue
+		}
 		if all[i].Status == approval.Pending {
 			pending = append(pending, all[i])
 		} else if len(recent) < 20 {
@@ -186,6 +194,10 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 			s.Log.Error("get approval", "approval", r.PathValue("id"), "error", err)
 		}
 		s.page(w, http.StatusNotFound, "message", pageData{Title: "Not found", Session: sess, Message: "No approval request " + r.PathValue("id") + ". It may be old: the gateway keeps the most recent requests only.", Link: "/", LinkText: "All approvals"})
+		return
+	}
+	if ok, why := s.mayView(r.Context(), sess, req.Upstream); !ok {
+		s.notAllowed(w, sess, why)
 		return
 	}
 	d := pageData{Title: "Request " + req.ID, Session: sess, Request: &req, Resources: pretty(req.Resources), Args: pretty(req.Args)}

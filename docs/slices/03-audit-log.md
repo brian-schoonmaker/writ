@@ -32,6 +32,9 @@ Outcomes recorded:
 | `unauthorized` | Upstream rejected the gateway's credentials |
 | `started` | Forwarded but not finished (e.g. gateway stopped mid-call) |
 
+For an error, the event says what kind it was, not what the upstream said
+([ADR 0024](../adr/0024-secrets-stay-put.md)).
+
 ## Automated tests
 
 `internal/audit`, and `TestAuditTailAndVerify` in `cmd/writ`: `make test`. `make test-compose` checks that the log survives new containers.

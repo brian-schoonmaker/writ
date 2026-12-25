@@ -38,7 +38,7 @@ func checkToken(tok, source string) (string, error) {
 // or the one in path, created (0600) if it doesn't exist.
 //
 // The variable is removed from the environment, so that an upstream started
-// as a child process (-upstream-cmd) doesn't inherit it.
+// as a child process (-upstream-cmd) can't be given it.
 func ServerToken(path string) (string, error) {
 	if tok := strings.TrimSpace(os.Getenv(TokenEnv)); tok != "" {
 		if err := os.Unsetenv(TokenEnv); err != nil {

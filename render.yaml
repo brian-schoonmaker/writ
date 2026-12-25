@@ -15,7 +15,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    dockerCommand: writ serve -listen=:10000 -upstream-preset=render -upstream-cmd=rendersim -audit-db=/data/audit.db -identity-dir=/data -admin-listen=127.0.0.1:9790 -policy-config=/opt/writ/policy/simulators.yaml
+    dockerCommand: writ serve -listen=:10000 -upstream-preset=render -upstream-cmd=rendersim -upstream-env=RENDERSIM_STDIO -audit-db=/data/audit.db -identity-dir=/data -admin-listen=127.0.0.1:9790 -policy-config=/opt/writ/policy/simulators.yaml
     healthCheckPath: /healthz
     autoDeploy: false
     envVars:
