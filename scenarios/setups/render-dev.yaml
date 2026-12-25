@@ -3,7 +3,7 @@ kind: Setup
 name: render-dev
 description: >
   The development defaults: Writ in front of the Render simulator, production
-  protected (deploys there are denied), anonymous calls allowed.
+  protected (deploys there are denied), a Writ token required.
 upstream:
   kind: render-sim
 agents:

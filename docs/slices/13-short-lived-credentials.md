@@ -64,8 +64,8 @@ Expected: `200`, then `401`.
 In a second terminal (leave it running):
 
 ```sh
-cd ~/repos/writ && make policy-build
-WRIT_POLICY_BUNDLE=$PWD/.writ/policy-bundle.tar.gz WRIT_UPSTREAM_CLIENT_SECRET=sts_dev_secret_not_a_secret ./bin/writ serve -upstream-preset render -upstream-url http://localhost:8091/mcp -listen :8798 -admin-listen 127.0.0.1:9798 -admin-token-file .writ/admin-token -policy-config deploy/opa/local.yaml -upstream-oauth-token-url http://localhost:8091/oauth/token -upstream-oauth-client-id writ-gateway
+cd ~/repos/writ && make build && ./bin/writ policy build -settings deploy/opa/simulators.json -out .writ/simulators-bundle.tar.gz
+WRIT_POLICY_BUNDLE=$PWD/.writ/simulators-bundle.tar.gz WRIT_UPSTREAM_CLIENT_SECRET=sts_dev_secret_not_a_secret ./bin/writ serve -upstream-preset render -upstream-url http://localhost:8091/mcp -listen 127.0.0.1:8798 -admin-listen 127.0.0.1:9798 -admin-token-file .writ/admin-token -policy-config deploy/opa/local.yaml -upstream-oauth-token-url http://localhost:8091/oauth/token -upstream-oauth-client-id writ-gateway
 ```
 
 Its log shows `upstream credential refreshed … source=oauth fingerprint=… expires_in=15s`

@@ -172,7 +172,7 @@ Expected: `0`.
 ### 14. A wrong key fails fast (negative case)
 
 ```sh
-time ./bin/writ serve -upstream-preset render -upstream-url "$RS" -listen :8799 2>&1 | tail -n 1
+time ./bin/writ serve -upstream-preset render -upstream-url "$RS" -no-policy -listen 127.0.0.1:8799 2>&1 | tail -n 1
 ```
 
 This uses whatever `RENDER_API_KEY` your shell has (none, or a real one that

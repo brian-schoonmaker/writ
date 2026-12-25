@@ -68,7 +68,7 @@ and `exit=1`.
 ### 4. Over stdio, the gateway shows the upstream's tools
 
 ```sh
-./bin/mcpprobe -cmd "./bin/writ serve -upstream-cmd ./bin/fakemcp" tools 2>/dev/null
+./bin/mcpprobe -cmd "./bin/writ serve -no-policy -upstream-cmd ./bin/fakemcp" tools 2>/dev/null
 ```
 
 Expected: the same five-row table as `make probe`. Here `mcpprobe` spawns the

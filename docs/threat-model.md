@@ -52,7 +52,8 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Spoofing: hijacking another caller's session | Sessions are bound to the identity that opened them (403). |
 | A stolen token | Lifetime of 15 minutes by default (24 hours at most), scopes narrow it, `writ token revoke` ends it, and revocations survive restarts. |
 | Elevation: a workload asking for more than it was granted | RFC 8693 exchange accepts only a projected ServiceAccount token with the right audience, and scopes can only narrow what the grant allows ([ADR 0013](adr/0013-workload-identity.md)). |
-| Anonymous calls | Allowed only if policy says so (`allow_anonymous`), and missing or malformed settings deny. The dev setup allows them; production shouldn't. |
+| Anonymous calls | Allowed only if policy says so (`allow_anonymous`), and missing or malformed settings deny. Off by default; the simulator-only setups turn them on with `deploy/opa/simulators.json` ([ADR 0023](adr/0023-safe-defaults.md)). |
+| A gateway started without policy | `writ serve` refuses, unless `-no-policy` says it's intended. |
 
 ### Policy
 
@@ -62,6 +63,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Unclassified or new upstream tools | Denied until classified. An unknown target resource (e.g. a service the resolver can't find) is denied too ([ADR 0008](adr/0008-resource-resolution.md)). |
 | Arguments the upstream reads differently than policy did | Duplicate keys and other ambiguous JSON are refused, and the upstream gets the arguments re-encoded from what policy judged ([ADR 0022](adr/0022-admin-token.md)). |
 | Destructive Render tools that name no service (Blueprints, workflows) | Denied: which environment they touch is unknown. |
+| Malformed settings, or a fact missing from a lookup | Denied, not skipped: denials don't depend on values that only their message needs ([ADR 0023](adr/0023-safe-defaults.md)). |
 | Policy engine errors | Fail closed: a call is denied if the policy can't be evaluated. |
 | Information disclosure in decision logs | OPA's decision log masks arguments (`system/log/mask.rego`). |
 
@@ -156,8 +158,8 @@ What Writ doesn't defend against today, roughly in order of importance:
 7. **Denial of service**: Writ sets timeouts and limits approval waits, but
    it doesn't rate-limit agents yet.
 8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
-   golangci-lint, including gosec. govulncheck doesn't support Go 1.27 yet,
-   so it isn't in CI.
+   golangci-lint (including gosec), govulncheck, and `npm audit`. They only
+   know published vulnerabilities, and nothing runs them between pushes.
 9. **The lab doesn't audit its own users.** Runs live in memory, and who
    edited which file is left to version control. Saving a scenario writes
    the workspace directly.

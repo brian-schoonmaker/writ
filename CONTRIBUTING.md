@@ -19,7 +19,8 @@ To keep that model possible, every contributor must agree to the
 
 1. Open an issue first for anything larger than a small fix.
 2. Keep pull requests to one vertical slice or one fix.
-3. Run `make test` and `make lint` before pushing. CI runs them and the
+3. Run `make test` and `make lint` before pushing (`make vuln` too, if you
+   changed dependencies). CI runs them and the
    suites below.
 4. Include, in the PR description, the steps a reviewer can run to see the
    change working (see the slice checklists in [docs/ROADMAP.md](docs/ROADMAP.md)).

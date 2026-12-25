@@ -41,7 +41,7 @@ func TestBlueprint(t *testing.T) {
 	if strings.ContainsAny(s.DockerCommand, "$\"'|;&") {
 		t.Errorf("dockerCommand must be a plain argument list: %q", s.DockerCommand)
 	}
-	for _, want := range []string{"-listen=:10000", "-admin-listen=127.0.0.1:", "-policy-config=/opt/writ/policy/opa.yaml"} {
+	for _, want := range []string{"-listen=:10000", "-admin-listen=127.0.0.1:", "-policy-config=/opt/writ/policy/simulators.yaml"} {
 		if !strings.Contains(s.DockerCommand, want) {
 			t.Errorf("dockerCommand missing %s", want)
 		}

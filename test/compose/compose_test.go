@@ -80,15 +80,31 @@ func issue(t *testing.T, admin string, args ...string) string {
 	return strings.TrimSpace(writ(t, append([]string{"token", "issue", "-url", admin, "-q"}, args...)...))
 }
 
-// Admin APIs, the approvals site, and the lab are for this machine only.
-func TestPrivatePortsAreLoopbackOnly(t *testing.T) {
-	for _, p := range [][2]string{
-		{"gateway", "9790"}, {"gateway-render", "9791"}, {"gateway-files", "9793"},
-		{"gateway-render", "8795"}, {"lab", "8804"}, {"idp", "8796"}, {"policy", "8181"},
-	} {
-		if got := strings.TrimSpace(compose(t, "port", p[0], p[1])); got != "127.0.0.1:"+p[1] {
-			t.Errorf("%s %s is published on %s", p[0], p[1], got)
+// Nothing in the development setup is for other machines: the gateways take
+// calls without a token, and the dev IdP signs anyone in.
+func TestPortsAreLoopbackOnly(t *testing.T) {
+	var config struct {
+		Services map[string]struct {
+			Ports []struct {
+				HostIP    string `json:"host_ip"`
+				Published string `json:"published"`
+			} `json:"ports"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal([]byte(compose(t, "config", "--format", "json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for name, svc := range config.Services {
+		for _, p := range svc.Ports {
+			n++
+			if got := strings.TrimSpace(compose(t, "port", name, p.Published)); p.HostIP != "127.0.0.1" || got != "127.0.0.1:"+p.Published {
+				t.Errorf("%s %s is published on %s", name, p.Published, got)
+			}
 		}
+	}
+	if n < 13 {
+		t.Errorf("only %d published ports found", n)
 	}
 	// The generated token is what guards them, not an empty default.
 	resp, err := http.Get(renderAdmin + "/tokens")
@@ -204,6 +220,15 @@ func TestBlueprintBoots(t *testing.T) {
 	agent := e2e.Connect(t, base+"/mcp", "")
 	e2e.Contains(t, agent.MustCall(t, "list_services", ""), "srv-sim-prod-api")
 	agent.MustFail(t, "trigger_deploy", `{"serviceId":"srv-sim-prod-api"}`, `protected environment "production"`)
+}
+
+// The image's own policy bundle wants a token; only the demo's is open.
+func TestImagePolicyRequiresAToken(t *testing.T) {
+	out, err := e2e.Run(nil, "docker", "run", "--rm", "writ:dev", "mcpprobe", "-cmd",
+		"writ serve -upstream-name fake -upstream-cmd fakemcp -policy-config /opt/writ/policy/opa.yaml", "call", "list_items", "{}")
+	if !strings.Contains(out, "anonymous calls are not allowed") {
+		t.Errorf("a call without a token: %v\n%s", err, out)
+	}
 }
 
 func TestDemo(t *testing.T) {

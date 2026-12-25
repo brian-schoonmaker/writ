@@ -17,7 +17,7 @@ func TestLiveRender(t *testing.T) {
 		t.Skip("set WRIT_LIVE_RENDER_API_KEY to run")
 	}
 	g := serveGateway(t, []string{"RENDER_API_KEY=" + key}, "-upstream-preset", "render", "-policy-config", servePolicy(t).config)
-	agent := e2e.Connect(t, g.mcp, "")
+	agent := e2e.Connect(t, g.mcp, g.issue(t, "-agent", "live-test", "-scope", "render:read"))
 	agent.MustCall(t, "list_workspaces", "")
 
 	catalog, err := render.LoadCatalog()

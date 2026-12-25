@@ -128,7 +128,7 @@ Expected: a table of active tokens, `revoked tok_… (agent deploy-bot)`, then
 
 ```sh
 ASID=$(curl -s -D - -o /dev/null "$RG" "${H[@]}" -d "$INIT" | awk 'tolower($1)=="mcp-session-id:" {print $2}' | tr -d '\r')
-jq '.allow_anonymous = false' policies/writ/data.json > /tmp/writ-data.json && mv /tmp/writ-data.json policies/writ/data.json
+echo '{"allow_anonymous": false}' > deploy/opa/simulators.json
 sleep 3
 curl -s "$RG" "${H[@]}" -H "Mcp-Session-Id: $ASID" -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_services","arguments":{}}}' | jq -r '.result.content[0].text'
 ```
@@ -138,13 +138,13 @@ Expected: `writ: denied by policy: this gateway requires a Writ agent token; ano
 ### 10. Restore and stop
 
 ```sh
-git checkout policies/writ/data.json
+git checkout deploy/opa/simulators.json
 unset WRIT_ADMIN_URL
 make stop
-git status --short policies/
+git status --short deploy/opa
 ```
 
-Expected: no changes under `policies/`. Signing keys and issued tokens stay
+Expected: no changes under `deploy/opa`. Signing keys and issued tokens stay
 in the Docker volumes; `make reset-data` deletes them.
 
 ## Troubleshooting

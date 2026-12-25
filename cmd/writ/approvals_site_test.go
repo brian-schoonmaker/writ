@@ -106,7 +106,7 @@ func TestApprovalsSiteNeedsSignIn(t *testing.T) {
 	p := servePolicy(t)
 	base := []string{"serve", "-listen", "127.0.0.1:0", "-upstream-url", fakeUpstream(t), "-approvals-listen", "127.0.0.1:0"}
 	for want, args := range map[string][]string{
-		"needs -policy-config":                    {"-oidc-issuer", "http://x"},
+		"needs -policy-config":                    {"-no-policy", "-oidc-issuer", "http://x"},
 		"needs -oidc-issuer":                      {"-policy-config", p.config},
 		"WRIT_OIDC_CLIENT_SECRET is not set":      {"-policy-config", p.config, "-oidc-issuer", "http://x"},
 		`approvals URL "ftp://x" must be an http`: {"-policy-config", p.config, "-oidc-issuer", "http://x", "-approvals-url", "ftp://x", "-oidc-client-secret-env", "HOME"},

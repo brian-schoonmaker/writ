@@ -14,6 +14,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/lab"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/policies"
@@ -28,7 +29,16 @@ func renderGateway(t *testing.T) (*mcp.ClientSession, *audit.SQLite) {
 
 	octx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	engine, _, err := policy.NewOPAFromFS(octx, policies.FS, "test")
+	// The agent below has no token; who may call is tested elsewhere.
+	settings, err := lab.PolicyData(lab.PolicySpec{Data: map[string]any{"allow_anonymous": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := policies.WithData(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, _, err := policy.NewOPAFromFS(octx, fsys, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

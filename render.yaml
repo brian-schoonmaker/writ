@@ -5,8 +5,8 @@
 # Deploy: Render Dashboard → New → Blueprint → this repository.
 # Then:   mcpprobe -url https://<your-service>.onrender.com/mcp list
 #
-# This demo allows calls without a Writ token (policies/writ/data.json:
-# allow_anonymous), which is fine for simulated data only. Don't point a
+# This demo allows calls without a Writ token (deploy/opa/simulators.json),
+# which is fine for simulated data only. Don't point a
 # public, anonymous gateway at a real Render API key: see
 # docs/slices/14-demo-dashboard-blueprint.md.
 services:
@@ -15,7 +15,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    dockerCommand: writ serve -listen=:10000 -upstream-preset=render -upstream-cmd=rendersim -audit-db=/data/audit.db -identity-dir=/data -admin-listen=127.0.0.1:9790 -policy-config=/opt/writ/policy/opa.yaml
+    dockerCommand: writ serve -listen=:10000 -upstream-preset=render -upstream-cmd=rendersim -audit-db=/data/audit.db -identity-dir=/data -admin-listen=127.0.0.1:9790 -policy-config=/opt/writ/policy/simulators.yaml
     healthCheckPath: /healthz
     autoDeploy: false
     envVars:

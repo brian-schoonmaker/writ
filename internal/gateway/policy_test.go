@@ -66,7 +66,7 @@ func repoPolicy(t *testing.T, data string) policy.Engine {
 func TestPolicyDeniesUnclassifiedTools(t *testing.T) {
 	db := openAudit(t)
 	store := fakeupstream.NewStore()
-	cs := policyGateway(t, inMemory{fakeupstream.NewServer(store)}, repoPolicy(t, ""), db)
+	cs := policyGateway(t, inMemory{fakeupstream.NewServer(store)}, repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{}}`), db)
 
 	if res := call(t, cs, "create_item", map[string]any{"name": "gamma"}); res.IsError {
 		t.Fatalf("write should be allowed in readwrite mode: %s", text(res))

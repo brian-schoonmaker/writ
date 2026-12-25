@@ -17,7 +17,7 @@ func TestShortLivedCredentials(t *testing.T) {
 	t.Parallel()
 	sim, sts := simulateRender(t)
 	g := serveGateway(t, []string{"WRIT_UPSTREAM_CLIENT_SECRET=" + stsSecret}, "-upstream-preset", "render", "-upstream-url", sim+"/mcp",
-		"-upstream-oauth-token-url", sim+"/oauth/token", "-upstream-oauth-client-id", stsClient)
+		"-upstream-oauth-token-url", sim+"/oauth/token", "-upstream-oauth-client-id", stsClient, "-no-policy")
 	agent := e2e.Connect(t, g.mcp, "")
 
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
@@ -54,7 +54,7 @@ func TestCredentialFile(t *testing.T) {
 	sim, _ := simulateRender(t)
 	path := filepath.Join(t.TempDir(), "key")
 	writeFile(t, path, simKey+"\n")
-	g := serveGateway(t, nil, "-upstream-preset", "render", "-upstream-url", sim+"/mcp", "-upstream-token-file", path)
+	g := serveGateway(t, nil, "-upstream-preset", "render", "-upstream-url", sim+"/mcp", "-upstream-token-file", path, "-no-policy")
 	agent := e2e.Connect(t, g.mcp, "")
 	agent.MustCall(t, "list_services", "")
 

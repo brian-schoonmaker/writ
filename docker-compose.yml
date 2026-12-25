@@ -20,12 +20,16 @@ services:
   # rebuilt on every poll, so policy edits apply to running gateways within
   # seconds. In production this is S3, an OCI registry, or similar; the
   # gateways' OPA config (deploy/opa/*.yaml) is the only thing that changes.
+  #
+  # Every upstream here is a simulator or a sandbox, so simulators.json lets
+  # calls in without a Writ token. ./policies alone requires one.
   policy:
     build: .
     image: writ:dev
-    command: ["writ", "policy", "serve", "-dir", "/policies", "-listen", ":8181"]
+    command: ["writ", "policy", "serve", "-dir", "/policies", "-settings", "/settings/simulators.json", "-listen", ":8181"]
     volumes:
       - ./policies:/policies:ro
+      - ./deploy/opa:/settings:ro
     ports:
       - "127.0.0.1:8181:8181"
     restart: unless-stopped
@@ -35,7 +39,7 @@ services:
     image: writ:dev
     command: ["fakemcp", "-http", ":8090"]
     ports:
-      - "8090:8090"
+      - "127.0.0.1:8090:8090"
     restart: unless-stopped
 
   # Writ in front of the generic upstream (generic adapter).
@@ -55,7 +59,7 @@ services:
     environment:
       WRIT_ADMIN_TOKEN: *admin-token
     ports:
-      - "8790:8790"
+      - "127.0.0.1:8790:8790"
       # Admin API: published on the host's loopback only.
       - "127.0.0.1:9790:9790"
     volumes:
@@ -77,7 +81,7 @@ services:
       RENDERSIM_API_KEY: *sim-key
       RENDERSIM_STS_SECRET: sts_dev_secret_not_a_secret
     ports:
-      - "8091:8091"
+      - "127.0.0.1:8091:8091"
     depends_on:
       - policy # only to build the shared image first
     restart: unless-stopped
@@ -113,7 +117,7 @@ services:
       WRIT_OIDC_CLIENT_SECRET: *dev-oidc-secret
       WRIT_APPROVALS_WEBHOOK: http://inbox:8797/hook
     ports:
-      - "8791:8791"
+      - "127.0.0.1:8791:8791"
       # Admin API: published on the host's loopback only.
       - "127.0.0.1:9791:9791"
       # Approvals site: loopback here; put it behind your SSO-aware ingress
@@ -213,7 +217,7 @@ services:
     environment:
       WRIT_ADMIN_TOKEN: *admin-token
     ports:
-      - "8793:8793"
+      - "127.0.0.1:8793:8793"
       - "127.0.0.1:9793:9793"
     volumes:
       - audit-files:/data

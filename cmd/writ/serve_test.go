@@ -61,7 +61,7 @@ func TestServeOverStdio(t *testing.T) {
 	childEnv := filepath.Join(dir, "child-env")
 	const adminToken = "WRIT_ADMIN_TOKEN=an-admin-token-for-this-test"
 	cmd := writCmd(dir, []string{adminToken, dumpEnvTo + "=" + childEnv}, "serve",
-		"-upstream-name", "fake", "-upstream-cmd", os.Args[0]+" "+stdioFake, "-audit-db", "audit.db", "-admin-listen", "127.0.0.1:0")
+		"-upstream-name", "fake", "-upstream-cmd", os.Args[0]+" "+stdioFake, "-audit-db", "audit.db", "-admin-listen", "127.0.0.1:0", "-no-policy")
 	agent := e2e.ConnectStdio(t, cmd)
 	if name := agent.InitializeResult().ServerInfo.Name; name != "writ" {
 		t.Errorf("the gateway says it is %q", name)
@@ -81,7 +81,7 @@ func TestPolicyEditsReachARunningGateway(t *testing.T) {
 	t.Parallel()
 	p := servePolicy(t)
 	g := serveRender(t, p)
-	agent := e2e.Connect(t, g.mcp, "")
+	agent := e2e.Connect(t, g.mcp, g.issue(t, "-agent", "deploy-bot", "-scope", "render:destructive"))
 	revision := func() string {
 		tail := g.ok(t, "audit", "tail", "-url", g.admin, "-json", "-n", "1")
 		_, rest, _ := strings.Cut(tail, `"policyRevision":"`)
@@ -122,9 +122,12 @@ func TestServeGenericUpstream(t *testing.T) {
 	t.Parallel()
 	upstream := fakeUpstream(t)
 	g := serveGateway(t, nil, "-upstream-name", "fake", "-upstream-url", upstream, "-policy-config", servePolicy(t).config)
-	e2e.Connect(t, g.mcp, "").MustCall(t, "create_item", `{"name":"gamma"}`)
+	token := g.issue(t, "-agent", "writer-bot", "-scope", "fake:*")
+	e2e.Connect(t, g.mcp, token).MustCall(t, "create_item", `{"name":"gamma"}`)
 	e2e.Contains(t, e2e.Connect(t, upstream, "").MustCall(t, "list_items", ""), "gamma")
-	e2e.Connect(t, g.mcp, "").MustFail(t, "reset_store", "", "unclassified")
+	e2e.Connect(t, g.mcp, token).MustFail(t, "reset_store", "", "unclassified")
+	// The repository's policy, as it is, wants a token for every call.
+	e2e.Connect(t, g.mcp, "").MustFail(t, "list_items", "", "anonymous calls are not allowed")
 	e2e.Contains(t, e2e.Connect(t, upstream, "").MustCall(t, "list_items", ""), "gamma")
 	if code, _ := e2e.Get(t, e2e.NewClient(), g.base+"/audit/events"); code != 404 {
 		t.Errorf("the MCP port serves the admin API: %d", code)

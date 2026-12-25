@@ -163,7 +163,7 @@ Expected: `5` (the three calls from step 5, step 10, and step 11).
 ### 13. No audit, no gateway (negative case)
 
 ```sh
-./bin/writ serve -upstream-cmd ./bin/fakemcp -audit-db /nonexistent/dir/audit.db 2>&1 | tail -n 1
+./bin/writ serve -no-policy -upstream-cmd ./bin/fakemcp -audit-db /nonexistent/dir/audit.db 2>&1 | tail -n 1
 ```
 
 Expected: `writ: init audit db /nonexistent/dir/audit.db: ...`. The gateway

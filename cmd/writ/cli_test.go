@@ -22,6 +22,8 @@ func TestCommandLineMistakes(t *testing.T) {
 		"unknown command":            {nil, "sevre", 2, `unknown command "sevre"`},
 		"no upstream":                {nil, "serve", 1, "one of -upstream-url, -upstream-cmd, or -upstream-preset is required"},
 		"two upstreams":              {nil, "serve -upstream-url http://x -upstream-cmd y", 1, "not both"},
+		"no policy":                  {nil, "serve -upstream-url http://x", 1, "-policy-config is required (or -no-policy"},
+		"policy and no policy":       {nil, "serve -upstream-url http://x -policy-config p -no-policy", 1, "not both"},
 		"unknown preset":             {nil, "serve -upstream-preset heroku", 1, "unknown -upstream-preset"},
 		"no Render key":              {nil, "serve -upstream-preset render", 1, "RENDER_API_KEY is not set"},
 		"two credentials":            {[]string{secret}, "serve -upstream-preset render -upstream-token-file k -upstream-oauth-token-url http://x", 1, "use one of -upstream-token-env"},
@@ -77,6 +79,9 @@ func TestPolicyCommands(t *testing.T) {
 	e2e.Contains(t, eval("destructive", service("evm-sim-staging")), `"allow": true`)
 	e2e.Contains(t, eval("destructive", service("evm-sim-production")), `"allow": false`, "protected environment")
 	e2e.Contains(t, eval("unknown", "[]"), `"allow": false`, "unclassified")
+	staging := []string{"eval", "-tool", "trigger_deploy", "-class", "destructive", "-resources", service("evm-sim-staging")}
+	e2e.Contains(t, run(append(staging, "-anonymous")...).stdout, `"allow": false`, "anonymous calls are not allowed")
+	e2e.Contains(t, run(append(staging, "-scope", "render:read")...).stdout, `"allow": false`, "it grants: render:read")
 	p.edit(t, askForProduction)
 	e2e.Contains(t, eval("destructive", service("evm-sim-production")), `"require_approval": true`, `"approval_timeout": "2m0s"`)
 

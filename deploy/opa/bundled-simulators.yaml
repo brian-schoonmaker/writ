@@ -1,0 +1,6 @@
+# Like bundled.yaml, with deploy/opa/simulators.json merged into the policy:
+# calls without a Writ token are allowed. For public demos of simulated data
+# (render.yaml), never in front of a real upstream.
+bundles:
+  writ:
+    resource: file:///opt/writ/policy/simulators.tar.gz
