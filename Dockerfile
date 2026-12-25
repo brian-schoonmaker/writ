@@ -9,7 +9,7 @@ RUN npm ci --no-audit --no-fund
 COPY web/lab/ ./
 RUN npm run build
 
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 

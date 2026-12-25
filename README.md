@@ -30,7 +30,7 @@ public demo, deploy `render.yaml` as a Render Blueprint on a free account
 
 ## Quick start
 
-Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.4)
+Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.5)
 automatically.
 Docker with Compose v2, curl, and optionally jq.
 
