@@ -2,6 +2,10 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated by [ADR 0022](0022-admin-token.md):** the admin API needs a token, its web page and
+> `X-Writ-Approval` header are gone, the approver policy applies to it, and an
+> approved call is checked again before it is forwarded.
+
 ## Context
 
 Some agent actions are fine *if a person agrees*: deploying production during

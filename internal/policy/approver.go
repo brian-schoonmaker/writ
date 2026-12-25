@@ -47,28 +47,6 @@ func (o *OPA) DecideApprover(ctx context.Context, in ApproverInput) (Decision, e
 	return decisionFrom(res)
 }
 
-// decisionFrom reads {"allow": bool, "reasons": [string]}.
-func decisionFrom(res *sdk.DecisionResult) (Decision, error) {
-	d := Decision{ID: res.ID, Reasons: []string{}}
-	for _, b := range res.Provenance.Bundles {
-		d.Revision = b.Revision
-	}
-	m, ok := res.Result.(map[string]any)
-	if !ok {
-		return d, ErrNoDecision
-	}
-	if d.Allow, ok = m["allow"].(bool); !ok {
-		return d, ErrNoDecision
-	}
-	reasons, _ := m["reasons"].([]any)
-	for _, r := range reasons {
-		if s, ok := r.(string); ok {
-			d.Reasons = append(d.Reasons, s)
-		}
-	}
-	return d, nil
-}
-
 // ViewerPath is the Rego rule that decides who may view a dashboard.
 const ViewerPath = "/writ/dashboard/decision"
 

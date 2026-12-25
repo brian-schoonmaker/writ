@@ -42,7 +42,7 @@ test("an operator decides waiting calls as themself", async ({ page, request }) 
 test("a viewer may look but not change or run anything", async ({ page }) => {
   await signInAs(page, "carol@example.com");
   await expect(page.getByText("viewer", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("scenario-item")).toHaveCount(9);
+  await expect(page.getByTestId("scenario-item")).toHaveCount(11);
   await expect(page.getByRole("button", { name: /^Run / })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New scenario" })).toHaveCount(0);
   await page.goto("/setups/render-dev");

@@ -1,6 +1,6 @@
 # Slice 12: Least-privilege report
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-12.sh`](../../scripts/validate/slice-12.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -24,15 +24,9 @@ successful calls), **needs-review** (denied calls its scopes didn't allow;
 Writ never suggests more access), **right-sized**, **inactive** (no
 current access).
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=12
-```
-
-Expected: `All 27 checks passed.` The script runs its own gateway with a
-fresh audit log on :8798/:9798, so the numbers are exact.
+`internal/privilege`, and `TestTokensAndLeastPrivilegeReport` in `cmd/writ`: `make test`.
 
 ## Validate by hand
 
@@ -86,8 +80,8 @@ everything it did).
 ### 5. The same over HTTP
 
 ```sh
-curl -s 'http://localhost:9791/report/privileges?since=1d' | jq '.agents[] | {agent, granted, used, verdict}'
-curl -s -o /dev/null -w '%{http_code}\n' 'http://localhost:9791/report/privileges?since=400d'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" 'http://localhost:9791/report/privileges?since=1d' | jq '.agents[] | {agent, granted, used, verdict}'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" -o /dev/null -w '%{http_code}\n' 'http://localhost:9791/report/privileges?since=400d'
 ```
 
 Expected: the agents as JSON, then `400` (windows are limited to a year).

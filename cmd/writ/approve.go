@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -17,21 +15,17 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approval"
 )
 
-// defaultAdminURL is the Render gateway's admin API in docker-compose.yml.
-func defaultAdminURL() string {
-	if u := os.Getenv("WRIT_ADMIN_URL"); u != "" {
-		return u
-	}
-	return "http://localhost:9791"
-}
-
 func approvalsCmd(args []string) error {
 	fs := flag.NewFlagSet("approvals", flag.ExitOnError)
-	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
+	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
 	status := fs.String("status", "pending", "pending, approved, denied, expired, canceled, or all")
 	asJSON := fs.Bool("json", false, "print JSON")
 	_ = fs.Parse(args)
 
+	c, err := admin()
+	if err != nil {
+		return err
+	}
 	q := url.Values{}
 	if *status != "all" {
 		q.Set("status", *status)
@@ -39,7 +33,7 @@ func approvalsCmd(args []string) error {
 	var body struct {
 		Approvals []approval.Request `json:"approvals"`
 	}
-	if err := adminDo(http.MethodGet, strings.TrimRight(*adminURL, "/")+"/approvals?"+q.Encode(), nil, &body); err != nil {
+	if err := c.get(context.Background(), "/approvals", q, &body); err != nil {
 		return err
 	}
 	if *asJSON {
@@ -66,8 +60,8 @@ func approvalsCmd(args []string) error {
 
 func resolveCmd(action string, args []string) error {
 	fs := flag.NewFlagSet(action, flag.ExitOnError)
-	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
-	as := fs.String("as", os.Getenv("USER"), "approver name recorded in the audit log")
+	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
+	as := fs.String("as", os.Getenv("USER"), "who is deciding, by email; the approver policy must allow them")
 	comment := fs.String("comment", "", "optional comment shown to the agent and recorded")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: writ %s <approval-id> [flags]\n", action)
@@ -87,44 +81,14 @@ func resolveCmd(action string, args []string) error {
 		return errors.New("missing approval ID (see: writ approvals)")
 	}
 
-	payload, _ := json.Marshal(map[string]string{"approver": *as, "comment": *comment})
+	c, err := admin()
+	if err != nil {
+		return err
+	}
 	var req approval.Request
-	if err := adminDo(http.MethodPost, strings.TrimRight(*adminURL, "/")+"/approvals/"+url.PathEscape(id)+"/"+action, payload, &req); err != nil {
+	if err := c.post(context.Background(), "/approvals/"+url.PathEscape(id)+"/"+action, map[string]string{"approver": *as, "comment": *comment}, &req); err != nil {
 		return err
 	}
 	fmt.Printf("%s %s: %s by %s\n", req.ID, req.Tool, req.Status, req.Approver)
 	return nil
-}
-
-func adminDo(method, u string, body []byte, out any) error {
-	return adminCall(method, u, body, approval.CSRFHeader, out)
-}
-
-// adminCall sends a request to a gateway's admin API. Requests with a body
-// carry the JSON content type and the given CSRF header.
-func adminCall(method, u string, body []byte, csrfHeader string, out any) error {
-	req, err := http.NewRequest(method, u, bytes.NewReader(body)) //nolint:gosec // operator-supplied admin URL
-	if err != nil {
-		return err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(csrfHeader, "1")
-	}
-	resp, err := http.DefaultClient.Do(req) //nolint:gosec // operator-supplied admin URL
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Error != "" {
-			return errors.New(e.Error)
-		}
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
-	}
-	return json.Unmarshal(b, out)
 }

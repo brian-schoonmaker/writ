@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"testing/fstest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,12 +20,11 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/fakeupstream"
-	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/rendersim"
-	"github.com/brian-schoonmaker/writ/internal/telemetry"
+	"github.com/brian-schoonmaker/writ/internal/stack"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 	"github.com/brian-schoonmaker/writ/policies"
 )
@@ -38,12 +36,9 @@ type Sandbox struct {
 	// URL is the gateway's MCP endpoint (on 127.0.0.1).
 	URL string
 
+	stack     *stack.Stack
 	dir       string
-	gw        *gateway.Gateway
-	opa       *policy.OPA
-	audit     *audit.SQLite
 	auditPath string
-	issuer    *identity.Issuer
 	approvals *approval.Store
 	agents    map[string]agentToken
 	servers   []*http.Server
@@ -83,29 +78,19 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 		return nil, fmt.Errorf("upstream: %w", err)
 	}
 
-	sb.gw = gateway.New(up, log)
-	if setup.Upstream.Kind == UpstreamRenderSim {
-		sb.gw.SetProfile(render.Profile())
-		sb.gw.SetResolver(render.NewResolver(30 * time.Second))
-	}
-
-	// The audit log, signed and hash-chained, as in writ serve.
 	sb.auditPath = filepath.Join(dir, "audit.db")
-	if sb.audit, err = audit.Open(sb.auditPath); err != nil {
-		return nil, err
-	}
-	key, err := identity.LoadOrCreateKey(filepath.Join(dir, "audit-signing.key"))
+	sb.stack, err = stack.Open(ctx, stack.Config{
+		Upstream: up, Render: setup.Upstream.Kind == UpstreamRenderSim,
+		AuditDB: sb.auditPath, IdentityDir: dir,
+		Policy: func(ctx context.Context) (o *policy.OPA, err error) {
+			o, sb.revision, err = startPolicy(ctx, setup)
+			return o, err
+		},
+		Log: log,
+	})
 	if err != nil {
 		return nil, err
 	}
-	sb.audit.SetSigningKey(key)
-	sb.gw.EnableAudit(sb.audit)
-	sb.gw.Server().AddReceivingMiddleware(telemetry.Middleware(up.Name()))
-
-	if sb.opa, sb.revision, err = startPolicy(ctx, dir, setup.Policy, setup.Name); err != nil {
-		return nil, fmt.Errorf("policy: %w", err)
-	}
-	sb.gw.EnablePolicy(sb.opa)
 
 	timeout, maxTimeout := 2*time.Minute, time.Hour
 	if d := setup.Approvals.Timeout.Duration; d > 0 {
@@ -115,13 +100,10 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 		maxTimeout = d
 	}
 	sb.approvals = approval.NewStore()
-	sb.gw.EnableApprovals(sb.approvals, timeout, maxTimeout)
+	sb.stack.Gateway.EnableApprovals(sb.approvals, timeout, maxTimeout)
 
-	if sb.issuer, err = identity.Open(filepath.Join(dir, "signing.key"), filepath.Join(dir, "tokens.db"), "writ:"+up.Name()); err != nil {
-		return nil, err
-	}
 	for _, a := range setup.Agents {
-		tok, rec, err := sb.issuer.Issue(ctx, identity.Grant{
+		tok, rec, err := sb.stack.Issuer.Issue(ctx, identity.Grant{
 			Agent: a.Name, OnBehalfOf: a.OnBehalfOf, Task: a.Task, Scopes: a.Scopes, TTL: a.TTL.Duration, IssuedBy: "writ-lab",
 		})
 		if err != nil {
@@ -132,11 +114,11 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 
 	readyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := sb.gw.WaitReady(readyCtx); err != nil {
+	if err := sb.stack.Gateway.WaitReady(readyCtx); err != nil {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", sb.gw.HTTPHandler(sb.issuer))
+	mux.Handle("/mcp", sb.stack.Gateway.HTTPHandler(sb.stack.Issuer))
 	if sb.URL, err = sb.serve(mux); err != nil {
 		return nil, err
 	}
@@ -180,40 +162,20 @@ func (sb *Sandbox) serve(h http.Handler) (string, error) {
 	return "http://" + ln.Addr().String(), nil
 }
 
-// startPolicy builds a bundle from Writ's embedded Rego and the default
-// settings with spec.Data merged in, and starts embedded OPA on it.
-func startPolicy(ctx context.Context, dir string, spec PolicySpec, name string) (*policy.OPA, string, error) {
-	data, err := PolicyData(spec)
+// startPolicy starts embedded OPA on Writ's own Rego with the default
+// settings and the setup's merged over them.
+func startPolicy(ctx context.Context, setup *Setup) (*policy.OPA, string, error) {
+	data, err := PolicyData(setup.Policy)
 	if err != nil {
 		return nil, "", err
 	}
-	overlay := fstest.MapFS{"writ/data.json": &fstest.MapFile{Data: data}}
-	err = fs.WalkDir(policies.FS, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || path == "writ/data.json" {
-			return err
-		}
-		b, err := fs.ReadFile(policies.FS, path)
-		if err != nil {
-			return err
-		}
-		overlay[path] = &fstest.MapFile{Data: b}
-		return nil
-	})
+	overlay, err := policies.WithData(data)
 	if err != nil {
-		return nil, "", err
-	}
-	tarball, revision, err := policy.BuildBundleFS(overlay)
-	if err != nil {
-		return nil, "", err
-	}
-	path := filepath.Join(dir, "bundle.tar.gz")
-	if err := os.WriteFile(path, tarball, 0o600); err != nil {
 		return nil, "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	o, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "writ-lab-"+name)
-	return o, revision, err
+	return policy.NewOPAFromFS(ctx, overlay, "writ-lab-"+setup.Name)
 }
 
 // PolicyData is Writ's default settings with spec.Data merged in, as JSON.
@@ -259,17 +221,8 @@ func (sb *Sandbox) Close() {
 	for _, hs := range sb.servers {
 		_ = hs.Shutdown(ctx)
 	}
-	if sb.gw != nil {
-		_ = sb.gw.Close()
-	}
-	if sb.opa != nil {
-		sb.opa.Close(ctx)
-	}
-	if sb.issuer != nil {
-		_ = sb.issuer.Close()
-	}
-	if sb.audit != nil {
-		_ = sb.audit.Close()
+	if sb.stack != nil {
+		_ = sb.stack.Close()
 	}
 	_ = os.RemoveAll(sb.dir)
 }
@@ -278,7 +231,7 @@ func (sb *Sandbox) Close() {
 func (sb *Sandbox) PolicyRevision() string { return sb.revision }
 
 // Audit is the sandbox's audit log.
-func (sb *Sandbox) Audit() *audit.SQLite { return sb.audit }
+func (sb *Sandbox) Audit() *audit.SQLite { return sb.stack.Audit }
 
 // Approvals is the sandbox's approval queue.
 func (sb *Sandbox) Approvals() *approval.Store { return sb.approvals }

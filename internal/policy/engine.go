@@ -66,7 +66,10 @@ type Engine interface {
 }
 
 // OPA is an Engine backed by an embedded OPA instance.
-type OPA struct{ opa *sdk.OPA }
+type OPA struct {
+	opa     *sdk.OPA
+	cleanup func() // set by NewOPAFromFS
+}
 
 // NewOPA starts an embedded OPA from standard OPA configuration (YAML or
 // JSON) and waits until its bundles are loaded, so the gateway never serves
@@ -136,6 +139,31 @@ func (o *OPA) Decide(ctx context.Context, in Input) (Decision, error) {
 	if err != nil {
 		return Decision{}, fmt.Errorf("evaluate policy: %w", err)
 	}
+	d, err := decisionFrom(res)
+	if err != nil {
+		return d, err
+	}
+	m := res.Result.(map[string]any) // decisionFrom checked it
+	d.RequireApproval, _ = m["require_approval"].(bool)
+	if d.Allow && d.RequireApproval {
+		return Decision{ID: d.ID, Revision: d.Revision}, fmt.Errorf("%w: allow and require_approval are both true", ErrNoDecision)
+	}
+	var secs float64
+	switch v := m["approval_timeout_seconds"].(type) {
+	case json.Number:
+		secs, _ = v.Float64()
+	case float64:
+		secs = v
+	}
+	if secs > 0 {
+		d.ApprovalTimeout = time.Duration(secs * float64(time.Second))
+	}
+	return d, nil
+}
+
+// decisionFrom reads the part every Writ decision has:
+// {"allow": bool, "reasons": [string]}.
+func decisionFrom(res *sdk.DecisionResult) (Decision, error) {
 	d := Decision{ID: res.ID, Reasons: []string{}}
 	for _, b := range res.Provenance.Bundles {
 		d.Revision = b.Revision
@@ -144,21 +172,8 @@ func (o *OPA) Decide(ctx context.Context, in Input) (Decision, error) {
 	if !ok {
 		return d, ErrNoDecision
 	}
-	allow, ok := m["allow"].(bool)
-	if !ok {
+	if d.Allow, ok = m["allow"].(bool); !ok {
 		return d, ErrNoDecision
-	}
-	d.Allow = allow
-	d.RequireApproval, _ = m["require_approval"].(bool)
-	if d.Allow && d.RequireApproval {
-		return d, fmt.Errorf("%w: allow and require_approval are both true", ErrNoDecision)
-	}
-	if secs, ok := m["approval_timeout_seconds"].(json.Number); ok {
-		if f, err := secs.Float64(); err == nil && f > 0 {
-			d.ApprovalTimeout = time.Duration(f * float64(time.Second))
-		}
-	} else if f, ok := m["approval_timeout_seconds"].(float64); ok && f > 0 {
-		d.ApprovalTimeout = time.Duration(f * float64(time.Second))
 	}
 	reasons, _ := m["reasons"].([]any)
 	for _, r := range reasons {
@@ -170,4 +185,9 @@ func (o *OPA) Decide(ctx context.Context, in Input) (Decision, error) {
 }
 
 // Close implements Engine.
-func (o *OPA) Close(ctx context.Context) { o.opa.Stop(ctx) }
+func (o *OPA) Close(ctx context.Context) {
+	o.opa.Stop(ctx)
+	if o.cleanup != nil {
+		o.cleanup()
+	}
+}

@@ -1,6 +1,6 @@
 # Slice 20: Guided tour, docs, and a lab teams can share
 
-**Status:** done · **Cost:** offline (Docker for the team-mode checks; Node 22.12+) · **Script:** [`scripts/validate/slice-20.sh`](../../scripts/validate/slice-20.sh)
+**Status:** done · **Cost:** offline (Docker for the team-mode checks; Node 22.12+)
 
 ## Goal
 
@@ -21,16 +21,9 @@ provider.
 | Team mode in Docker | `docker-compose.yml` service `lab` on :8804 | The image's example workspace, signing in through the dev IdP: alice and bob (operators), carol (viewer), mallory (not listed). |
 | Docs | [docs/lab.md](../lab.md) (with screenshots), [ADR 0021](../adr/0021-lab-sign-in.md), the threat model's lab section | What the lab is, how to run it for a team, and what it doesn't do yet. |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-nvm use
-make validate SLICE=20
-```
-
-Expected: `All 31 checks passed.` It starts the Docker servers, which
-include the team-mode lab.
+`internal/labapi` and `policies/writ/lab_test.rego`: `make test`. The tour and sign-in in a browser: `make test-web`. The Docker lab: `make test-compose`.
 
 ## Validate by hand
 

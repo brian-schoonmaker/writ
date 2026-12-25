@@ -270,6 +270,17 @@ func TestLoadOPAConfigExpandsEnv(t *testing.T) {
 	}
 }
 
+// engineFor runs the policy in a directory.
+func engineFor(t *testing.T, dir string) *policy.OPA {
+	t.Helper()
+	e, _, err := policy.NewOPAFromFS(t.Context(), os.DirFS(dir), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close(context.Background()) })
+	return e
+}
+
 func TestOPAApprovalDecision(t *testing.T) {
 	dir := copyPolicies(t)
 	data := `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{"render":{"mode":"readwrite",
@@ -278,13 +289,7 @@ func TestOPAApprovalDecision(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "writ", "data.json"), []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tarball, _, err := policy.BuildBundle(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	_ = os.WriteFile(path, tarball, 0o600)
-	e := newEngine(t, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"))
+	e := engineFor(t, dir)
 
 	in := in("render", "trigger_deploy", policy.Destructive)
 	in.Resources = []policy.Resource{{Type: "service", ID: "srv-1", Name: "api", EnvironmentID: "evm-p", Resolved: true}}
@@ -298,14 +303,7 @@ func TestOPAApprovalDecision(t *testing.T) {
 }
 
 func TestOPAApproverDecision(t *testing.T) {
-	dir := copyPolicies(t)
-	tarball, _, err := policy.BuildBundle(dir) // the repo's data.json: alice and bob approve render
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	_ = os.WriteFile(path, tarball, 0o600)
-	e := newEngine(t, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"))
+	e := engineFor(t, policiesDir) // the repo's data.json: alice and bob approve render
 
 	req := policy.ApprovalRequest{ID: "a1", Upstream: "render", Tool: "trigger_deploy", Class: "destructive", Agent: "deploy-bot", OnBehalfOf: "alice"}
 	for _, tc := range []struct {
@@ -327,13 +325,7 @@ func TestOPAApproverDecision(t *testing.T) {
 }
 
 func TestOPAViewerDecision(t *testing.T) {
-	tarball, _, err := policy.BuildBundle(copyPolicies(t)) // repo data: alice and bob approve render
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	_ = os.WriteFile(path, tarball, 0o600)
-	e := newEngine(t, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"))
+	e := engineFor(t, policiesDir) // repo data: alice and bob approve render
 	for email, want := range map[string]bool{"bob@example.com": true, "alice@example.com": true, "mallory@example.net": false} {
 		d, err := e.DecideViewer(context.Background(), policy.ApproverInput{Approver: policy.Approver{Email: email}, Request: policy.ApprovalRequest{Upstream: "render"}})
 		if err != nil || d.Allow != want {

@@ -74,7 +74,7 @@ func (q *Queue) Submit(ctx context.Context, r approval.Request, timeout time.Dur
 			"writ.dev/upstream": r.Upstream, "app.kubernetes.io/managed-by": "writ-gateway",
 		}},
 		Spec: v1.AccessRequestSpec{
-			Upstream: r.Upstream, Tool: r.Tool, Class: r.Class, Args: string(r.Args), Resources: string(r.Resources),
+			Upstream: r.Upstream, Tool: r.Tool, Class: r.Class, Args: string(r.Args), Hidden: r.Hidden, Resources: string(r.Resources),
 			Reasons: r.Reasons, Agent: r.Agent, OnBehalfOf: r.OnBehalfOf, Client: r.Client,
 			Expires: local.Expires.UTC().Format(time.RFC3339Nano),
 		},
@@ -261,7 +261,7 @@ func (s *Store) toRequest(o v1.AccessRequest) approval.Request {
 	r := approval.Request{
 		ID: o.Name, Created: o.CreationTimestamp.Time, Expires: expires,
 		Upstream: o.Spec.Upstream, Tool: o.Spec.Tool, Class: o.Spec.Class,
-		Args: rawJSON(o.Spec.Args), Resources: rawJSON(o.Spec.Resources), Reasons: o.Spec.Reasons,
+		Args: rawJSON(o.Spec.Args), Hidden: o.Spec.Hidden, Resources: rawJSON(o.Spec.Resources), Reasons: o.Spec.Reasons,
 		Client: o.Spec.Client, Agent: o.Spec.Agent, OnBehalfOf: o.Spec.OnBehalfOf,
 		Approver: o.Status.Approver, Via: o.Status.Via, Comment: o.Status.Comment, Resolved: resolved,
 		Namespace: o.Namespace,

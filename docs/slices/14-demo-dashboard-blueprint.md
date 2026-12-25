@@ -1,6 +1,6 @@
 # Slice 14: Demo, dashboard, and Render Blueprint
 
-**Status:** done · **Cost:** offline (Render deploy: free account, optional) · **Script:** [`scripts/validate/slice-14.sh`](../../scripts/validate/slice-14.sh)
+**Status:** done · **Cost:** offline (Render deploy: free account, optional)
 
 ## Goal
 
@@ -19,14 +19,9 @@ public demo URL possible on a free Render account.
 | Simulator over stdio | `rendersim -stdio` / `RENDERSIM_STDIO=1` | Lets the gateway start the simulator itself (`-upstream-preset=render -upstream-cmd=rendersim`). |
 | Decision record | [ADR 0018](../adr/0018-demo-dashboard-blueprint.md) | Why one service, why no real key in the Blueprint. |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=14
-```
-
-Expected: `All 30 checks passed.`
+`internal/approvalweb` (dashboard) and `tools/blueprint`: `make test`. The demo and the Blueprint's container: `make test-compose`.
 
 ## Validate by hand
 

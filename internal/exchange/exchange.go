@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/k8sauth"
 )
@@ -141,7 +142,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Log.Info("token exchanged", "agent", rec.Agent, "token", rec.ID, "scopes", strings.Join(scopes, " "), "task", task)
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.JSON(w, http.StatusOK, map[string]any{
 		"access_token":      tok,
 		"issued_token_type": TokenTypeJWT,
 		"token_type":        "Bearer",
@@ -178,11 +179,5 @@ func Covers(granted []string, requested string) bool {
 
 func oauthError(w http.ResponseWriter, status int, code, desc string) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, status, map[string]string{"error": code, "error_description": desc})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpx.JSON(w, status, map[string]string{"error": code, "error_description": desc})
 }

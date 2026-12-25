@@ -178,3 +178,13 @@ func (b bearer) send(r *http.Request, tok string) (*http.Response, error) {
 func rejected(resp *http.Response) bool {
 	return resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
 }
+
+// Text is a tool result's first text content, or "".
+func Text(res *mcp.CallToolResult) string {
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			return t.Text
+		}
+	}
+	return ""
+}

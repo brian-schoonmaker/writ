@@ -82,6 +82,7 @@ type actor struct {
 // Errors.
 var (
 	ErrRevoked     = errors.New("token has been revoked")
+	ErrExpired     = errors.New("token has expired")
 	ErrUnknown     = errors.New("token was not issued by this gateway")
 	ErrNotFound    = errors.New("token not found")
 	ErrInvalidName = errors.New("agent and on-behalf-of names must be 1-64 characters of letters, digits, . _ @ -")
@@ -228,6 +229,22 @@ func (i *Issuer) Verify(tok string) (Identity, time.Time, error) {
 		id.Agent, id.OnBehalfOf = c.Act.Sub, c.Subject
 	}
 	return id, c.ExpiresAt.Time, nil
+}
+
+// Active reports whether an issued token may still be used, by ID: nil, or
+// why not. The gateway asks after a call waited for approval, since the
+// token may have been revoked or have expired in the meantime.
+func (i *Issuer) Active(ctx context.Context, id string) error {
+	rec, err := i.Get(ctx, id)
+	switch {
+	case err != nil:
+		return err
+	case rec.Revoked != nil:
+		return ErrRevoked
+	case !i.now().Before(rec.Expires):
+		return ErrExpired
+	}
+	return nil
 }
 
 // Revoke marks a token revoked; later requests with it are rejected.

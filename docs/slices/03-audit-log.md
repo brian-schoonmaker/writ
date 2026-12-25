@@ -1,6 +1,6 @@
 # Slice 3: Audit log
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-03.sh`](../../scripts/validate/slice-03.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -32,16 +32,9 @@ Outcomes recorded:
 | `unauthorized` | Upstream rejected the gateway's credentials |
 | `started` | Forwarded but not finished (e.g. gateway stopped mid-call) |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=3
-```
-
-Expected: `All 34 checks passed.` and a note that audit data is kept. The
-script never deletes audit data; it only checks events recorded during the
-run, so it is safe to run repeatedly.
+`internal/audit`, and `TestAuditTailAndVerify` in `cmd/writ`: `make test`. `make test-compose` checks that the log survives new containers.
 
 ## Validate by hand
 
@@ -71,7 +64,7 @@ API is reachable only from this machine.
 RG=http://localhost:8791/mcp
 ADMIN=http://localhost:9791
 H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
-BASE=$(curl -s "$ADMIN/audit/events?limit=1" | jq '.events[-1].id // 0'); echo "BASE=$BASE"
+BASE=$(curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?limit=1" | jq '.events[-1].id // 0'); echo "BASE=$BASE"
 ```
 
 Expected: `BASE=<number>` (0 on a fresh install).
@@ -98,7 +91,7 @@ Expected: no output.
 ### 6. Read the audit log with curl
 
 ```sh
-curl -s "$ADMIN/audit/events?after=$BASE" | jq -c '.events[] | {id, client, tool, outcome, args}'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?after=$BASE" | jq -c '.events[] | {id, client, tool, outcome, args}'
 ```
 
 Expected: three events from `curl-demo/1.0`:
@@ -108,7 +101,7 @@ Expected: three events from `curl-demo/1.0`:
 ### 7. The secret is not stored anywhere (negative case)
 
 ```sh
-curl -s "$ADMIN/audit/events?limit=1000" | grep -c hunter2
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?limit=1000" | grep -c hunter2
 ```
 
 Expected: `0`.
@@ -116,7 +109,7 @@ Expected: `0`.
 ### 8. Filter by outcome
 
 ```sh
-curl -s "$ADMIN/audit/events?after=$BASE&outcome=protocol_error" | jq -r '.events[] | "\(.tool): \(.error)"'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?after=$BASE&outcome=protocol_error" | jq -r '.events[] | "\(.tool): \(.error)"'
 ```
 
 Expected: `delete_everything: unknown tool "delete_everything"`.
@@ -153,7 +146,7 @@ second. Stop it with Ctrl-C.
 docker compose stop rendersim
 curl -s -o /dev/null "$RG" "${H[@]}" -H "Mcp-Session-Id: $SID" -d '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_services","arguments":{}}}'
 docker compose start rendersim
-curl -s "$ADMIN/audit/events?limit=1" | jq -r '.events[0] | "\(.tool) \(.outcome)"'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?limit=1" | jq -r '.events[0] | "\(.tool) \(.outcome)"'
 ```
 
 Expected: `list_services unavailable`.
@@ -162,7 +155,7 @@ Expected: `list_services unavailable`.
 
 ```sh
 make restart
-curl -s "$ADMIN/audit/events?after=$BASE" | jq '.events | length'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?after=$BASE" | jq '.events | length'
 ```
 
 Expected: `5` (the three calls from step 5, step 10, and step 11).
@@ -189,6 +182,6 @@ The audit logs stay in Docker volumes `writ_audit-generic` and
 
 - **Port 9790 or 9791 busy:** `lsof -nP -iTCP:9791 -sTCP:LISTEN`.
 - **Step 12 shows a different count:** you made extra calls; compare
-  `curl -s "$ADMIN/audit/events?after=$BASE" | jq -r '.events[].tool'`.
+  `curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" "$ADMIN/audit/events?after=$BASE" | jq -r '.events[].tool'`.
 - **`make audit` prints nothing new:** it follows the Render gateway; use
   `make audit ADMIN=http://localhost:9790` for the generic one.

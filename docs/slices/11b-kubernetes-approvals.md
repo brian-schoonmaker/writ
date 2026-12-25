@@ -1,6 +1,6 @@
 # Slice 11b: Approvals on Kubernetes
 
-**Status:** done · **Cost:** offline (kind) · **Script:** [`scripts/validate/slice-11b.sh`](../../scripts/validate/slice-11b.sh)
+**Status:** done · **Cost:** offline (kind)
 
 ## Goal
 
@@ -29,16 +29,9 @@ agent Job ──▶ gateway pod A or B ── creates ──▶ AccessRequest ap
           API server: spec immutable · decision final · only the site approves (admission policy)
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make stop   # the Docker servers use the same local ports
-make validate SLICE=11b
-```
-
-Expected: `All 42 checks passed.` It creates the `writ` kind cluster and
-deletes it at the end; `KEEP_RUNNING=1` keeps it.
+`internal/k8sapprove`: `make test`. On a real cluster, `test/kind/approvals_test.go`: `make test-kind` (run `make stop` first: the ports are the same).
 
 ## Validate by hand
 

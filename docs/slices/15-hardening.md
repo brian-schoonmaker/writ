@@ -1,6 +1,6 @@
 # Slice 15: Hardening
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-15.sh`](../../scripts/validate/slice-15.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -26,15 +26,9 @@ event n:  hash_n = sha256(hash_{n-1} ‖ json(seq, id, time, agent, tool, args, 
 edit any field → hash mismatch · delete a row → seq gap · recompute hashes → bad signature · cut the tail → misses the saved head
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=15
-```
-
-Expected: `All 38 checks passed.` It needs `sqlite3`, which is preinstalled
-on macOS.
+`internal/audit`, `internal/telemetry`, and `TestAuditTailAndVerify` in `cmd/writ`: `make test`. Traces in a real Jaeger: `make test-compose`.
 
 ## Validate by hand
 
@@ -55,7 +49,7 @@ Expected: a deploy ID, then `writ: denied by policy: … protected environment "
 
 ```sh
 ./bin/writ audit verify -url http://localhost:9791
-curl -s http://localhost:9791/audit/head | jq
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" http://localhost:9791/audit/head | jq
 ./bin/writ audit tail -url http://localhost:9791 -n 3 -json | jq -c '{seq, tool, outcome, traceId}'
 ```
 
@@ -67,7 +61,7 @@ and the last three calls, each with a `seq` and a `traceId`.
 ```sh
 mkdir -p .writ/audit-check
 docker compose cp gateway-render:/data/audit.db .writ/audit-check/audit.db
-curl -s http://localhost:9791/audit/public-key > .writ/audit-check/audit.pub
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" http://localhost:9791/audit/public-key > .writ/audit-check/audit.pub
 ./bin/writ audit verify -db .writ/audit-check/audit.db -public-key .writ/audit-check/audit.pub
 ```
 

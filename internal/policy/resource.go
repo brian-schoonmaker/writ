@@ -24,8 +24,23 @@ type Resource struct {
 // agent's): it bypasses policy and isn't recorded as an agent call.
 type CallFunc func(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error)
 
+// Lookup is a tool call whose targets a Resolver must find.
+type Lookup struct {
+	Tool ToolInput
+	Args map[string]any
+	// Fresh skips cached facts. The gateway sets it when it checks a call
+	// again after a human approved it.
+	Fresh bool
+	// Call reaches the upstream's lookup tools.
+	Call CallFunc
+}
+
 // Resolver finds the resources a tool call acts on. Each adapter may provide
 // one; without it, calls carry no resources.
+//
+// A resolver must not stay silent about a destructive call whose target it
+// can't work out: it returns a resource with Resolved false, so policy sees
+// an unknown target rather than no target.
 type Resolver interface {
-	Resolve(ctx context.Context, tool string, args map[string]any, call CallFunc) []Resource
+	Resolve(ctx context.Context, l Lookup) []Resource
 }

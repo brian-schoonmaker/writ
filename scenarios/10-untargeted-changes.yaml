@@ -1,0 +1,18 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: untargeted-changes
+description: >
+  Some destructive tools don't name a service: approving a blueprint can
+  change every service in it, production included. Writ can't look up what
+  such a call would touch, so it denies it.
+setup: setups/render-dev.yaml
+steps:
+  - name: approve a blueprint
+    call: {agent: deploy-bot, tool: approve_blueprint, args: {blueprintId: exs-everything}}
+    expect: {decision: deny, textContains: "could not determine the environment of blueprint exs-everything"}
+  - name: deploy without saying what
+    call: {agent: deploy-bot, tool: trigger_deploy}
+    expect: {decision: deny, textContains: "the call names no serviceId"}
+  - name: reads need no target
+    call: {agent: deploy-bot, tool: list_services}
+    expect: {outcome: ok}

@@ -59,7 +59,7 @@ func resolveWhenPending(t *testing.T, s *approval.Store, approve bool, comment s
 	go func() {
 		for range 200 {
 			if p := s.List(approval.Pending); len(p) > 0 {
-				_, _ = s.Resolve(p[0].ID, approve, "alice", comment)
+				_, _ = s.ResolveVia(p[0].ID, approve, "alice", comment, approval.ViaSSO)
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -131,7 +131,7 @@ func TestApprovalRequestCarriesContext(t *testing.T) {
 		for range 200 {
 			if p := store.List(approval.Pending); len(p) > 0 {
 				got <- p[0]
-				_, _ = store.Resolve(p[0].ID, false, "alice", "")
+				_, _ = store.ResolveVia(p[0].ID, false, "alice", "", approval.ViaSSO)
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -142,7 +142,20 @@ func TestApprovalRequestCarriesContext(t *testing.T) {
 	if r.Tool != "delete_item" || r.Upstream != "mem" || r.Client != "agent" || r.Reasons[0] != "deletes need a human" {
 		t.Errorf("request: %+v", r)
 	}
-	if strings.Contains(string(r.Args), "pw") {
-		t.Errorf("approvers must see redacted args: %s", r.Args)
+	if strings.Contains(string(r.Args), "pw") || len(r.Hidden) != 1 || r.Hidden[0] != "password" {
+		t.Errorf("secrets must be left out, and the approver told: args %s, hidden %v", r.Args, r.Hidden)
+	}
+}
+
+// Nobody is asked to approve arguments that can't be shown to them.
+func TestUnreadableArgumentsAreNotPutUpForApproval(t *testing.T) {
+	store := approval.NewStore()
+	cs, _, _ := approvalGateway(t, store, time.Minute)
+	res := call(t, cs, "delete_item", map[string]any{"id": "item-1", "note": strings.Repeat("x", audit.MaxReviewBytes)})
+	if !res.IsError || !strings.Contains(text(res), "too long to show an approver in full") {
+		t.Fatalf("want a denial, got %.200q", text(res))
+	}
+	if n := len(store.List("")); n != 0 {
+		t.Errorf("%d approval requests created", n)
 	}
 }

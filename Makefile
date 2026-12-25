@@ -21,7 +21,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
-.PHONY: lab lab-ui lab-dev help build test lint fmt tidy start stop restart reset-data audit status logs validate validate-all policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
+.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind lint fmt tidy start stop restart reset-data audit status logs demo policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -29,8 +29,19 @@ help: ## Show available targets
 build: ## Build all binaries into ./bin
 	go build -o bin/ ./cmd/...
 
-test: ## Run tests with the race detector
+test: ## Run the Go tests with the race detector: units, scenarios, and the writ program (no Docker)
 	go test -race ./...
+
+test-web: ## Type-check, test, and build the lab console, then drive it in a browser (Node 22.12+)
+	cd web/lab && npm run check:api && npm test && npm run build
+	go build -o bin/ ./cmd/...
+	cd web/lab && npm run e2e
+
+test-compose: ## Test the Docker servers and the demo, in a Compose project of their own (stop yours first: same ports)
+	go test -tags compose -count=1 -v ./test/compose
+
+test-kind: ## Test Writ on Kubernetes, on a kind cluster of its own
+	go test -tags kind -count=1 -timeout 30m -v ./test/kind
 
 lint: ## Run golangci-lint (pinned version, no global install needed)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
@@ -41,8 +52,13 @@ fmt: ## Format code
 tidy: ## Tidy go.mod/go.sum
 	go mod tidy
 
-start: ## Build and start the servers in Docker, then wait until they answer
-	$(COMPOSE) up -d --build
+# The admin token of the Docker gateways; the writ CLI reads it from here.
+.writ/admin-token:
+	@mkdir -p .writ
+	@umask 077 && openssl rand -hex 32 > $@
+
+start: .writ/admin-token ## Build and start the servers in Docker, then wait until they answer
+	@WRIT_ADMIN_TOKEN="$$(cat .writ/admin-token)" $(COMPOSE) up -d --build
 	@# Progress dots only on a terminal; scripts and CI get one clean line per URL.
 	@tty=0; if [ -t 1 ]; then tty=1; fi; \
 	for url in $(READY_URLS); do \
@@ -87,15 +103,8 @@ status: ## Show the Docker servers' state and ports
 logs: ## Follow the Docker servers' logs (Ctrl-C to exit)
 	$(COMPOSE) logs -f
 
-SLICE ?= 0
 demo: build ## Run the scripted walkthrough of Writ (DEMO_PAUSE=0 to run straight through)
 	@bash scripts/demo.sh
-
-validate: ## Run one slice's validation script: make validate SLICE=0
-	@s=$(SLICE); case $$s in *[!0-9]*) ;; *) s=$$(printf '%02d' $$s) ;; esac; bash scripts/validate/slice-$$s.sh
-
-validate-all: ## Run every slice's validation script in order
-	@set -e; for s in scripts/validate/slice-*.sh; do bash "$$s"; done
 
 fake: ## Run the fake upstream locally over stdio (no Docker)
 	go run ./cmd/fakemcp

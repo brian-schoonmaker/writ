@@ -1,6 +1,6 @@
 # Slice 0: Skeleton
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-00.sh`](../../scripts/validate/slice-00.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -28,16 +28,9 @@ The fake upstream's tools:
 | `delete_item` | false | true | Needs approval or is denied |
 | `reset_store` | – | – | Unannotated: Writ must treat it as Unknown and fail closed |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=0
-```
-
-Expected: every step prints its command, the output, and `PASS` lines, ending
-with `All 25 checks passed.` The script starts the Docker servers and stops
-them at the end. Use `KEEP_RUNNING=1 make validate SLICE=0` to leave them up.
+`internal/fakeupstream` and `cmd/writ` tests: `make test`.
 
 ## Validate by hand
 

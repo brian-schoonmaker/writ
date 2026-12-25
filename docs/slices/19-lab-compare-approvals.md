@@ -1,6 +1,6 @@
 # Slice 19: Decide by hand, compare setups, edit policy settings
 
-**Status:** done · **Cost:** offline, no Docker (needs Node 22.12+) · **Script:** [`scripts/validate/slice-19.sh`](../../scripts/validate/slice-19.sh)
+**Status:** done · **Cost:** offline, no Docker (needs Node 22.12+)
 
 ## Goal
 
@@ -32,15 +32,9 @@ call (waits) ─▶ human step ── HumanInbox ◀── POST /runs/{id}/decis
                     └─ SSE "human" {prompt, approval{tool, agent, onBehalfOf, resources, reasons}} ─▶ console panel
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-nvm use
-make validate SLICE=19
-```
-
-Expected: `All 21 checks passed.`
+`internal/lab` and `internal/labapi`: `make test`. The console's own tests and Playwright: `make test-web` (Node 22.12+: `nvm use`).
 
 ## Validate by hand
 

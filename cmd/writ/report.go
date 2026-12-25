@@ -1,17 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/privilege"
 )
@@ -31,7 +30,7 @@ allowed every call.
 func reportCmd(args []string) error {
 	fs := flag.NewFlagSet("report", flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, reportUsage); fs.PrintDefaults() }
-	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
+	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
 	since := fs.String("since", "14d", "how far back to look, e.g. 14d or 36h")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	_ = fs.Parse(args)
@@ -39,26 +38,20 @@ func reportCmd(args []string) error {
 		return err
 	}
 
-	c := &http.Client{Timeout: 30 * time.Second}
-	resp, err := c.Get(strings.TrimRight(*adminURL, "/") + "/report/privileges?since=" + url.QueryEscape(*since))
+	gw, err := admin()
 	if err != nil {
-		return fmt.Errorf("admin API: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return errors.New("this gateway has no report: it needs both -audit-db and -identity-dir")
-	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("admin API: %s: %s", resp.Status, strings.TrimSpace(string(body)))
-	}
-	if *asJSON {
-		_, err := os.Stdout.Write(body)
 		return err
 	}
 	var rep privilege.Report
-	if err := json.Unmarshal(body, &rep); err != nil {
+	err = gw.get(context.Background(), "/report/privileges", url.Values{"since": {*since}}, &rep)
+	switch {
+	case errors.Is(err, errNoSuchEndpoint):
+		return errors.New("this gateway has no report: it needs both -audit-db and -identity-dir")
+	case err != nil:
 		return err
+	}
+	if *asJSON {
+		return json.NewEncoder(os.Stdout).Encode(rep)
 	}
 	printReport(os.Stdout, rep)
 	return nil

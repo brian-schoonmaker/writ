@@ -148,7 +148,8 @@ type AccessRequestSpec struct {
 	Upstream   string   `json:"upstream"`
 	Tool       string   `json:"tool"`
 	Class      string   `json:"class,omitempty"`
-	Args       string   `json:"args,omitempty"`      // redacted JSON
+	Args       string   `json:"args,omitempty"`      // JSON, except for the values in Hidden
+	Hidden     []string `json:"hidden,omitempty"`    // paths in Args left out because they look like secrets
 	Resources  string   `json:"resources,omitempty"` // resolved targets, JSON
 	Reasons    []string `json:"reasons,omitempty"`
 	Agent      string   `json:"agent,omitempty"`

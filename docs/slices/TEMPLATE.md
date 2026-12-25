@@ -1,6 +1,6 @@
 # Slice N: Title
 
-**Status:** planned | in progress | done · **Cost:** offline | free account | paid, optional · **Script:** [`scripts/validate/slice-NN.sh`](../../scripts/validate/slice-NN.sh)
+**Status:** planned | in progress | done · **Cost:** offline | free account | paid, optional
 
 ## Goal
 
@@ -11,14 +11,10 @@ One paragraph: what a user can do after this slice that they couldn't before.
 | Piece | Where | Why it matters |
 |---|---|---|
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=N
-```
-
-Expected: `All <n> checks passed.`
+Which packages, scenarios, or suites cover it, and the make target that runs
+them. Where each kind of test goes: [CONTRIBUTING.md](../../CONTRIBUTING.md#tests).
 
 ## Validate by hand
 

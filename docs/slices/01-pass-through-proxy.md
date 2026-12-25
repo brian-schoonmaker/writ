@@ -1,6 +1,6 @@
 # Slice 1: Pass-through proxy
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-01.sh`](../../scripts/validate/slice-01.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -32,15 +32,9 @@ Behavior worth knowing:
 Known limits, handled in later slices: the tool list is synced at startup
 only, there is one shared upstream session, and nothing is authenticated yet.
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=1
-```
-
-Expected: `All 32 checks passed.` The script starts the Docker servers, stops
-and restarts the upstream mid-run, and stops everything at the end.
+`internal/gateway` (mirroring, errors, reconnects) and `cmd/writ` (HTTP and stdio, end to end): `make test`.
 
 ## Validate by hand
 

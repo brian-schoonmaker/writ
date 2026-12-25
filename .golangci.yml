@@ -1,5 +1,9 @@
 version: "2"
 
+run:
+  # The suites that need Docker or a cluster are linted too.
+  build-tags: [compose, kind]
+
 linters:
   default: standard
   enable:

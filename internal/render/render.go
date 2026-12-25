@@ -4,8 +4,8 @@
 // It composes the generic pieces from package upstream: a streamable-HTTP
 // upstream plus a credential source holding the Render API key. Agents talk to
 // Writ and never see the key. The tool catalog (catalog.json) is generated from
-// Render's source and backs the offline simulator (package rendersim) and, in
-// later slices, the Render policy profile.
+// Render's source; the offline simulator (package rendersim) and the Render
+// policy profile use it.
 package render
 
 import (

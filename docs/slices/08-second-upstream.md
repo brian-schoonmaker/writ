@@ -1,6 +1,6 @@
 # Slice 8: A second real upstream, config only
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-08.sh`](../../scripts/validate/slice-08.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -31,15 +31,9 @@ How the server's own annotations classify its tools:
 | write (3) | `append_file`, `create_directory`, `copy_file` |
 | destructive (3) | `write_file`, `edit_file`, `move_file` |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=8
-```
-
-Expected: `All 34 checks passed.` and a note about `make reset-data`. The
-first run builds the files gateway image (a minute or two).
+`TestThirdPartyServerOverStdio` in `test/compose`: `make test-compose`.
 
 ## Validate by hand
 

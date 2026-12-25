@@ -1180,6 +1180,8 @@ export interface components {
                 args?: {
                     [key: string]: unknown;
                 };
+                /** @description Arguments left out of args because they look like secrets */
+                hidden?: string[];
                 resources?: {
                     [key: string]: unknown;
                 }[];

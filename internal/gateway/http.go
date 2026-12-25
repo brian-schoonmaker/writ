@@ -10,7 +10,8 @@ import (
 
 // HTTPHandler serves the gateway as streamable HTTP MCP. With an issuer,
 // bearer tokens are verified (and sessions bound to them); without one, any
-// request carrying a token is refused, since nothing could verify it.
+// request carrying a token is refused, since nothing could verify it. Call it
+// before serving.
 // writ serve and the scenario lab both use it, so they share one request
 // path.
 func (g *Gateway) HTTPHandler(issuer *identity.Issuer) http.Handler {
@@ -20,6 +21,7 @@ func (g *Gateway) HTTPHandler(issuer *identity.Issuer) http.Handler {
 		&mcp.StreamableHTTPOptions{JSONResponse: true},
 	)
 	if issuer != nil {
+		g.tokens = issuer
 		return issuer.Middleware(h)
 	}
 	return rejectTokens(h)

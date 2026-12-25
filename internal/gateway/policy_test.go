@@ -3,8 +3,7 @@ package gateway_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
+	"github.com/brian-schoonmaker/writ/policies"
 )
 
 // policyGateway returns an agent session to an audited gateway in front of
@@ -46,30 +46,16 @@ func policyGateway(t *testing.T, up upstream.Upstream, e policy.Engine, l audit.
 // replaced by data if non-empty.
 func repoPolicy(t *testing.T, data string) policy.Engine {
 	t.Helper()
-	dir := t.TempDir()
-	for _, f := range []string{"writ/authz.rego", "writ/data.json", "system/log/mask.rego"} {
-		b, err := os.ReadFile(filepath.Join("../../policies", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if f == "writ/data.json" && data != "" {
-			b = []byte(data)
-		}
-		_ = os.MkdirAll(filepath.Join(dir, filepath.Dir(f)), 0o755)
-		if err := os.WriteFile(filepath.Join(dir, f), b, 0o600); err != nil {
+	fsys := fs.FS(policies.FS)
+	if data != "" {
+		var err error
+		if fsys, err = policies.WithData([]byte(data)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	tarball, _, err := policy.BuildBundle(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "bundle.tar.gz")
-	_ = os.WriteFile(path, tarball, 0o600)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	e, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "test")
+	e, _, err := policy.NewOPAFromFS(ctx, fsys, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +155,7 @@ func TestPolicyInput(t *testing.T) {
 	if in.Upstream != "mem" || in.Tool.Name != "delete_item" || in.Tool.Class != policy.Destructive {
 		t.Errorf("input: %+v", in)
 	}
-	// Session IDs exist only on HTTP transports; slice-04.sh checks them.
+	// Session IDs exist only on HTTP transports: see identity_test.go.
 	if in.Args["id"] != "item-1" || in.Client != "test-agent/1.2" {
 		t.Errorf("input args/client: %+v", in)
 	}

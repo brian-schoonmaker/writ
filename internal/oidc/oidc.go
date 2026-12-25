@@ -7,11 +7,9 @@ package oidc
 import (
 	"context"
 	"crypto/rsa"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/http"
 	"strings"
 	"sync"
@@ -96,28 +94,13 @@ func (p *Provider) Discover(ctx context.Context) error {
 	if strings.TrimRight(d.Issuer, "/") != strings.TrimRight(p.Issuer, "/") {
 		return fmt.Errorf("oidc discovery: issuer %q doesn't match configured %q", d.Issuer, p.Issuer)
 	}
-	var set struct {
-		Keys []struct {
-			Kid, Kty, Use, N, E string
-		} `json:"keys"`
-	}
+	var set JWKS
 	if err := p.getJSON(ctx, p.back(d.JWKS), &set); err != nil {
 		return fmt.Errorf("oidc keys: %w", err)
 	}
-	keys := map[string]*rsa.PublicKey{}
-	for _, k := range set.Keys {
-		if k.Kty != "RSA" || (k.Use != "" && k.Use != "sig") {
-			continue
-		}
-		n, err1 := base64.RawURLEncoding.DecodeString(k.N)
-		e, err2 := base64.RawURLEncoding.DecodeString(k.E)
-		if err1 != nil || err2 != nil || len(e) == 0 || len(e) > 4 {
-			continue
-		}
-		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
-	}
-	if len(keys) == 0 {
-		return errors.New("oidc keys: no usable RSA keys")
+	keys, err := set.RSA()
+	if err != nil {
+		return fmt.Errorf("oidc keys: %w", err)
 	}
 	p.mu.Lock()
 	p.authURL, p.tokenURL, p.jwksURL, p.keys, p.fetchedAt = d.Authorization, d.Token, d.JWKS, keys, time.Now()

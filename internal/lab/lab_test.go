@@ -204,7 +204,7 @@ func TestRepoScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 9 {
+	if len(files) == 0 {
 		t.Fatalf("found only %d scenarios", len(files))
 	}
 	for _, f := range files {

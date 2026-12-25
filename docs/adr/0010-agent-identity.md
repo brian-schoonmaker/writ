@@ -2,6 +2,9 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated by [ADR 0022](0022-admin-token.md):** issuing and revoking need the admin token, not a
+> CSRF header.
+
 ## Context
 
 Until now Writ knew callers only by the `clientInfo` they claimed during

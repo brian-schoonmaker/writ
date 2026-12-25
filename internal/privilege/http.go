@@ -2,7 +2,6 @@ package privilege
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 )
 
@@ -34,8 +34,7 @@ func Handler(upstream string, l audit.Log, tokens Tokens, now func() time.Time) 
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(rep)
+		httpx.JSON(w, http.StatusOK, rep)
 	}
 }
 

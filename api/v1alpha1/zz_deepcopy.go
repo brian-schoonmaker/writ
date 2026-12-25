@@ -187,6 +187,9 @@ func (in *MCPUpstreamList) DeepCopyObject() runtime.Object { return in.DeepCopy(
 // DeepCopyInto copies the receiver into out.
 func (in *AccessRequestSpec) DeepCopyInto(out *AccessRequestSpec) {
 	*out = *in
+	if in.Hidden != nil {
+		out.Hidden = append([]string(nil), in.Hidden...)
+	}
 	if in.Reasons != nil {
 		out.Reasons = append([]string(nil), in.Reasons...)
 	}

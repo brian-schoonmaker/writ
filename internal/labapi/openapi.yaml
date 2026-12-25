@@ -428,6 +428,7 @@ components:
             tool: {type: string}
             class: {type: string}
             args: {type: object, additionalProperties: true}
+            hidden: {type: array, items: {type: string}, description: Arguments left out of args because they look like secrets}
             resources: {type: array, items: {type: object, additionalProperties: true}}
             reasons: {type: array, items: {type: string}}
             agent: {type: string}

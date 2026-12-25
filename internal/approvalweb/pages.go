@@ -78,6 +78,7 @@ table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;
 {{end}}
 {{if .Resources}}<h2>Targets</h2><pre>{{.Resources}}</pre>{{end}}
 {{if .Args}}<h2>Arguments</h2><pre>{{.Args}}</pre>{{end}}
+{{if .Request.Hidden}}<p class="notice">Not shown, because the names look like secrets: {{range $i, $h := .Request.Hidden}}{{if $i}}, {{end}}<code>{{$h}}</code>{{end}}. Approving allows whatever values the agent sent.</p>{{end}}
 {{if eq .Request.Status "pending"}}
 {{if .Allowed}}<form method="post" action="/r/{{.Request.ID}}">
 <input type="hidden" name="csrf" value="{{.Session.CSRF}}">

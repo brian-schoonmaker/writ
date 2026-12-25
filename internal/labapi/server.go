@@ -20,11 +20,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
 
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/lab"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 )
@@ -224,7 +224,7 @@ func guard(publicHost string, next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
-		if !loopbackHost(r.Host) && (publicHost == "" || !strings.EqualFold(r.Host, publicHost)) {
+		if !httpx.Loopback(r.Host) && (publicHost == "" || !strings.EqualFold(r.Host, publicHost)) {
 			writeError(w, http.StatusForbidden, "the lab doesn't answer to Host "+r.Host)
 			return
 		}
@@ -240,19 +240,6 @@ func guard(publicHost string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-func loopbackHost(hostport string) bool {
-	host, _, err := net.SplitHostPort(hostport)
-	if err != nil {
-		host = hostport
-	}
-	host = strings.Trim(host, "[]")
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // --- small endpoints ---

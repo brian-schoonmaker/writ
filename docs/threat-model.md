@@ -3,7 +3,7 @@
 Writ sits between AI agents and the MCP servers that can change real
 infrastructure. This document lists what it protects, who it protects it
 from, how each part defends itself, and what it doesn't defend against yet.
-It covers the open-source gateway as of slice 15. Each mitigation links to
+It covers the open-source gateway. Each mitigation links to
 the decision record that explains it.
 
 ## What we protect
@@ -39,7 +39,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
                                  │ identity → policy → approval →  │
  approver ─(2) SSO, browser────▶ │ audit (hash chain) → forward    │ ──(5) OTLP traces──▶ collector
                                  └─────┬──────────────────┬────────┘
- operator ─(3) admin API (loopback / port-forward only)   │ policy bundle (OPA / controller)
+ operator ─(3) admin API (admin token, loopback only)      │ policy bundle (OPA / controller)
 ```
 
 ## By component (STRIDE)
@@ -60,6 +60,8 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 |---|---|
 | Tampering: a modified policy bundle | Bundles come from the operator's bundle server, a file, or the controller's CRD ([ADR 0007](adr/0007-opa-policy.md), [ADR 0012](adr/0012-kubernetes-controller.md)). Each decision records the bundle revision in the audit log. |
 | Unclassified or new upstream tools | Denied until classified. An unknown target resource (e.g. a service the resolver can't find) is denied too ([ADR 0008](adr/0008-resource-resolution.md)). |
+| Arguments the upstream reads differently than policy did | Duplicate keys and other ambiguous JSON are refused, and the upstream gets the arguments re-encoded from what policy judged ([ADR 0022](adr/0022-admin-token.md)). |
+| Destructive Render tools that name no service (Blueprints, workflows) | Denied: which environment they touch is unknown. |
 | Policy engine errors | Fail closed: a call is denied if the policy can't be evaluated. |
 | Information disclosure in decision logs | OPA's decision log masks arguments (`system/log/mask.rego`). |
 
@@ -71,6 +73,8 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Approving your own request | The two-person rule: the person an agent acts for can't approve its call. |
 | CSRF or clickjacking on the approvals site | CSRF tokens, Origin check, `SameSite` cookies, a strict CSP, `frame-ancestors 'none'`. |
 | Forging a decision on Kubernetes | A ValidatingAdmissionPolicy lets only the approvals site's ServiceAccount set Approved or Denied. Even cluster admins using `kubectl` can't ([ADR 0015](adr/0015-kubernetes-approvals.md)). |
+| An approval outliving what it was based on | Before forwarding, the gateway checks the token, the target, and the policy again. A revoked token, a policy that now denies, or new reasons to ask stop the call ([ADR 0022](adr/0022-admin-token.md)). |
+| An approver who isn't shown everything | The request lists every value that was redacted and shows invisible characters as escapes. Arguments too long to show in full can't be approved. |
 | A request waiting forever | Every approval times out (the policy's timeout, capped by the gateway), and a timeout denies. |
 | Notification links leaking | A link only opens the request. Acting on it needs an approver's SSO sign-in. Webhook URLs are kept out of logs and errors. |
 
@@ -96,8 +100,9 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 
 | Threat | Mitigation |
 |---|---|
-| Unauthorized token issuance or approval | Listens on loopback only (Docker publishes it on the host's loopback; on Kubernetes it's the pod's loopback, reachable only with RBAC on `pods/portforward`). State-changing requests need a CSRF header. |
-| Self-asserted operator names | Known gap: the admin plane trusts `issuedBy` and the approver name it's given. Approvers should use the SSO site instead. |
+| Another process or user on the machine issuing tokens, approving, or reading the audit log | Every request needs the admin token, from a file only the gateway's user can read ([ADR 0022](adr/0022-admin-token.md)). It also listens on loopback only (Docker publishes it on the host's loopback; on Kubernetes it's the pod's loopback, reachable with RBAC on `pods/portforward`). |
+| A web page driving it through the operator's browser, including by DNS rebinding | Pages don't have the token, and requests with browser headers (`Origin`, `Sec-Fetch-Site`) are refused. |
+| Approving under someone else's name | With an approvals site, decisions are only made there, signed in. Without one, the approver name is claimed, but the approver list and the two-person rule still apply, and the record says `via: admin`. `issuedBy` on a token is claimed too. |
 
 ### Kubernetes
 
@@ -143,8 +148,9 @@ What Writ doesn't defend against today, roughly in order of importance:
    log or a write-once bucket).
 4. **Audit storage on Kubernetes is an `emptyDir`.** It's lost when the pod
    is replaced. Production needs a PersistentVolume or audit export.
-5. **The admin plane** has no authentication beyond network reachability,
-   and its operator names are self-asserted.
+5. **The admin token** is one shared secret with full rights over its
+   gateway. A process running as the gateway's user can read it, and it
+   doesn't say which operator acted.
 6. **A malicious cluster admin** can change the ValidatingAdmissionPolicy
    or the controller. Kubernetes trusts cluster admins, and so does Writ.
 7. **Denial of service**: Writ sets timeouts and limits approval waits, but

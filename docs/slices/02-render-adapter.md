@@ -1,6 +1,6 @@
 # Slice 2: Render adapter and simulator
 
-**Status:** done · **Cost:** offline (real Render: free account, optional) · **Script:** [`scripts/validate/slice-02.sh`](../../scripts/validate/slice-02.sh)
+**Status:** done · **Cost:** offline (real Render: free account, optional)
 
 ## Goal
 
@@ -44,28 +44,9 @@ will be able to override hints like these.
 Right now any agent connected to the gateway can deploy to production. Slices
 4–6 add policy and approval at exactly this point.
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=2
-```
-
-Expected: `All 36 checks passed.` and one `NOTE` saying the real-Render step
-was skipped. Extra, opt-in checks:
-
-```sh
-CHECK_CATALOG=1 make validate SLICE=2
-```
-
-Regenerates the catalog from GitHub and confirms it is byte-identical.
-
-```sh
-RENDER_API_KEY=rnd_your_real_key make validate SLICE=2
-```
-
-Also runs read-only checks against the real `mcp.render.com` through Writ and
-reports any drift between Render's live tool list and the catalog.
+`internal/render` and `internal/rendersim`; `cmd/writ` checks that a missing or rejected key stops startup: `make test`. `WRIT_LIVE_RENDER_API_KEY=rnd_... go test ./cmd/writ -run LiveRender -v` compares the catalog with the real Render, read-only. To check the catalog against GitHub, run `make render-catalog` and look for a diff.
 
 ## Validate by hand
 

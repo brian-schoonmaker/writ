@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"html/template"
 	"math/big"
 	"net/http"
@@ -22,6 +21,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 )
 
 // Provider is the dev IdP.
@@ -67,7 +68,7 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.init()
 	switch r.URL.Path {
 	case "/.well-known/openid-configuration":
-		writeJSON(w, http.StatusOK, map[string]any{
+		httpx.JSON(w, http.StatusOK, map[string]any{
 			"issuer":                                p.Issuer,
 			"authorization_endpoint":                p.Issuer + "/authorize",
 			"token_endpoint":                        p.Issuer + "/token",
@@ -78,7 +79,7 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"code_challenge_methods_supported":      []string{"S256"},
 		})
 	case "/jwks":
-		writeJSON(w, http.StatusOK, map[string]any{"keys": []map[string]string{{
+		httpx.JSON(w, http.StatusOK, map[string]any{"keys": []map[string]string{{
 			"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "dev-1",
 			"n": base64.RawURLEncoding.EncodeToString(p.key.N.Bytes()),
 			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(p.key.E)).Bytes()),
@@ -147,7 +148,7 @@ func (p *Provider) signInAs(w http.ResponseWriter, r *http.Request) {
 
 func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.ParseForm() != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
 	}
 	f := r.PostForm
@@ -158,16 +159,16 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(f.Get("code_verifier")))
 	switch {
 	case f.Get("grant_type") != "authorization_code" || !ok || time.Now().After(req.expires):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 		return
 	case f.Get("client_id") != p.ClientID || subtle.ConstantTimeCompare([]byte(f.Get("client_secret")), []byte(p.ClientSecret)) != 1:
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
+		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
 		return
 	case f.Get("redirect_uri") != req.redirectURI:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": "redirect_uri mismatch"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": "redirect_uri mismatch"})
 		return
 	case base64.RawURLEncoding.EncodeToString(sum[:]) != req.challenge:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": "PKCE verification failed"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": "PKCE verification failed"})
 		return
 	}
 	now := time.Now()
@@ -180,19 +181,13 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	idTok.Header["kid"] = "dev-1"
 	signed, err := idTok.SignedString(p.key)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
+		httpx.JSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.JSON(w, http.StatusOK, map[string]any{
 		"access_token": random(), "token_type": "Bearer", "expires_in": 300, "id_token": signed,
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>

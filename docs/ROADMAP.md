@@ -40,7 +40,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 3 ✅ | Audit log (`writ audit tail`) | offline | Every call recorded (incl. unknown tools) with client, session, redacted args, outcome; fail-closed; readable via curl and `writ audit tail` |
 | 4 ✅ | Tool classes + policy (embedded OPA, bundles) | offline | Unclassified tools denied; switching Render to read-only in `policies/` denies `trigger_deploy` within ~2s, no restart |
 | 5 ✅ | Resource-aware Rego policies (protected environments) | offline | Staging deploy allowed, production deploy denied with service + environment named; unknown targets denied; Rego tests |
-| 6 ✅ | Human approval (`writ approve`, admin web page) | offline | Production deploy waits → approve → proceeds; deny shows approver + comment; timeout denies; audit records approver |
+| 6 ✅ | Human approval (`writ approve`) | offline | Production deploy waits → approve → proceeds; deny shows approver + comment; timeout denies; audit records approver |
 | 7 ✅ | Agent identity: short-lived Writ tokens (RFC 8693 delegation, scopes) | offline | Read-scoped token can't deploy; bad/foreign/revoked tokens → 401; session reuse → 403; audit shows `agent for person`; anonymous access is a policy switch |
 | 8 ✅ | Second real upstream (official filesystem MCP server, stdio) | offline | Same policy, scopes, read-only mode, and audit with a config-only change (no Go code); server pinned via lockfile |
 | 9 ✅ | K8s controller: `WritPolicy`, `MCPUpstream` CRDs | offline (kind) | `kubectl patch` a WritPolicy → gateway enforces it in ~2s; status shows Ready + revision; MCPUpstream → hardened gateway, garbage-collected on delete |
@@ -51,7 +51,7 @@ profile from MCP tool annotations and treats anything unannotated as
 | 13 ✅ | Short-lived upstream credentials (token service or rotating file; Secret mounted as a file on Kubernetes) | offline | One agent session runs across several rotations; the first key is dead; revoking every key costs the agent nothing |
 | 14 ✅ | `make demo`, single-tenant dashboard, Render Blueprint deploy | offline / free account | `make demo` tells the whole story; the dashboard shows one gateway to its approvers; `render.yaml` boots as written on one free web service |
 | 15 ✅ | Hardening: OTel tracing, hash-chained signed audit log, threat model | offline | Tampering with the audit DB makes `writ audit verify` fail, naming the event; one trace per call (policy, approval, upstream) linked to its audit event |
-| 16 ✅ | Scenario engine: setup and scenario files, sandboxed gateways, `writ scenario run` | offline | `writ scenario run scenarios/` passes 9 scenarios (each guarantee as a regression test); a wrong expectation fails naming want vs. got |
+| 16 ✅ | Scenario engine: setup and scenario files, sandboxed gateways, `writ scenario run` | offline | `writ scenario run scenarios/` passes every scenario (each guarantee as a regression test); a wrong expectation fails naming want vs. got |
 | 17 ✅ | Lab API: `/api/v1` (OpenAPI), setups and scenarios over the files, live runs (SSE), per-step traces | offline | curl creates a setup, runs a scenario, and streams its steps; the result matches the CLI's |
 | 18 ✅ | Lab console (React + TypeScript, embedded): setups, scenario builder, run view | offline | In a browser, build and run a scenario; each step shows the request path (identity, policy, approval, upstream, audit) |
 | 19 ✅ | Lab console: policy editor, approvals in place, compare setups | offline | Compare one scenario across two setups and see exactly which steps change |
@@ -65,30 +65,32 @@ Slice 13's open question, answered: Render's documentation describes
 creating API keys only in the Dashboard, so Writ rotates credentials from a
 token service or a rotating file instead (ADR 0017).
 
-## Per-slice docs and validation
+## Per-slice docs
 
-Each slice has:
+Each slice has a doc with its goal, what shipped, the tests that cover it, and
+copy-pasteable steps to try it by hand (template:
+[slices/TEMPLATE.md](slices/TEMPLATE.md)). The tests are organized by what
+they need, not by slice: see [CONTRIBUTING.md](../CONTRIBUTING.md#tests).
 
-- `docs/slices/NN-name.md`: goal, what shipped, and copy-pasteable manual
-  validation steps (template: [slices/TEMPLATE.md](slices/TEMPLATE.md)).
-- `scripts/validate/slice-NN.sh`: the same checks, automated. Run with
-  `make validate SLICE=N`, or `make validate-all`. CI runs them too.
-
-| Slice | Doc | Script |
-|---|---|---|
-| 0 | [00-skeleton.md](slices/00-skeleton.md) | [slice-00.sh](../scripts/validate/slice-00.sh) |
-| 1 | [01-pass-through-proxy.md](slices/01-pass-through-proxy.md) | [slice-01.sh](../scripts/validate/slice-01.sh) |
-| 2 | [02-render-adapter.md](slices/02-render-adapter.md) | [slice-02.sh](../scripts/validate/slice-02.sh) |
-| 3 | [03-audit-log.md](slices/03-audit-log.md) | [slice-03.sh](../scripts/validate/slice-03.sh) |
-| 4 | [04-policy.md](slices/04-policy.md) | [slice-04.sh](../scripts/validate/slice-04.sh) |
-| 5 | [05-resource-policy.md](slices/05-resource-policy.md) | [slice-05.sh](../scripts/validate/slice-05.sh) |
-| 6 | [06-approval.md](slices/06-approval.md) | [slice-06.sh](../scripts/validate/slice-06.sh) |
-| 7 | [07-agent-identity.md](slices/07-agent-identity.md) | [slice-07.sh](../scripts/validate/slice-07.sh) |
-| 8 | [08-second-upstream.md](slices/08-second-upstream.md) | [slice-08.sh](../scripts/validate/slice-08.sh) |
-| 9 | [09-kubernetes-controller.md](slices/09-kubernetes-controller.md) | [slice-09.sh](../scripts/validate/slice-09.sh) |
-| 10 | [10-workload-identity.md](slices/10-workload-identity.md) | [slice-10.sh](../scripts/validate/slice-10.sh) |
-| 11 | [11-approver-experience.md](slices/11-approver-experience.md) | [slice-11.sh](../scripts/validate/slice-11.sh) |
-| 11b | [11b-kubernetes-approvals.md](slices/11b-kubernetes-approvals.md) | [slice-11b.sh](../scripts/validate/slice-11b.sh) |
-| 12 | [12-least-privilege-report.md](slices/12-least-privilege-report.md) | [slice-12.sh](../scripts/validate/slice-12.sh) |
-| 13 | [13-short-lived-credentials.md](slices/13-short-lived-credentials.md) | [slice-13.sh](../scripts/validate/slice-13.sh) |
-| 14 | [14-demo-dashboard-blueprint.md](slices/14-demo-dashboard-blueprint.md) | [slice-14.sh](../scripts/validate/slice-14.sh) |
+- 0: [00-skeleton.md](slices/00-skeleton.md)
+- 1: [01-pass-through-proxy.md](slices/01-pass-through-proxy.md)
+- 2: [02-render-adapter.md](slices/02-render-adapter.md)
+- 3: [03-audit-log.md](slices/03-audit-log.md)
+- 4: [04-policy.md](slices/04-policy.md)
+- 5: [05-resource-policy.md](slices/05-resource-policy.md)
+- 6: [06-approval.md](slices/06-approval.md)
+- 7: [07-agent-identity.md](slices/07-agent-identity.md)
+- 8: [08-second-upstream.md](slices/08-second-upstream.md)
+- 9: [09-kubernetes-controller.md](slices/09-kubernetes-controller.md)
+- 10: [10-workload-identity.md](slices/10-workload-identity.md)
+- 11: [11-approver-experience.md](slices/11-approver-experience.md)
+- 11b: [11b-kubernetes-approvals.md](slices/11b-kubernetes-approvals.md)
+- 12: [12-least-privilege-report.md](slices/12-least-privilege-report.md)
+- 13: [13-short-lived-credentials.md](slices/13-short-lived-credentials.md)
+- 14: [14-demo-dashboard-blueprint.md](slices/14-demo-dashboard-blueprint.md)
+- 15: [15-hardening.md](slices/15-hardening.md)
+- 16: [16-scenario-engine.md](slices/16-scenario-engine.md)
+- 17: [17-lab-api.md](slices/17-lab-api.md)
+- 18: [18-lab-console.md](slices/18-lab-console.md)
+- 19: [19-lab-compare-approvals.md](slices/19-lab-compare-approvals.md)
+- 20: [20-lab-tour-production.md](slices/20-lab-tour-production.md)

@@ -1,6 +1,6 @@
 # Slice 11: The approver experience
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-11.sh`](../../scripts/validate/slice-11.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -37,15 +37,9 @@ approver ── opens link ──▶ approvals site ─┼─▶ not signed in? 
 inbox on <http://localhost:8797>. The demo approvers for Render are alice and
 bob; mallory can sign in but isn't an approver.
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=11
-```
-
-Expected: `All 43 checks passed.` The script signs in as each person with
-curl, exactly as a browser would.
+`internal/approvalweb`, `internal/websession`, `internal/oidc`, `internal/notify`, and `TestApprovalsSite` in `cmd/writ`: `make test`.
 
 ## Validate by hand (in your browser)
 

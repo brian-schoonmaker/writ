@@ -1,0 +1,110 @@
+//go:build kind
+
+package kind
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brian-schoonmaker/writ/internal/e2e"
+)
+
+const (
+	staging    = `{"serviceId":"srv-sim-staging-api"}`
+	production = `{"serviceId":"srv-sim-prod-api"}`
+	ready      = `jsonpath={.status.conditions[?(@.type=="Ready")].status} {.status.conditions[?(@.type=="Ready")].reason}`
+)
+
+func TestResourcesReportReady(t *testing.T) {
+	for want, args := range map[string][]string{
+		"True Compiled":         {"get", "writpolicy", "default"},
+		"True GatewayAvailable": {"-n", demo, "get", "mcpupstream", "render"},
+	} {
+		e2e.Eventually(t, 30*time.Second, want, func() bool {
+			out, _ := try(append(args, "-o", ready)...)
+			return out == want
+		})
+	}
+	if got := kubectl(t, "-n", demo, "get", "mcpupstream", "render", "-o", "jsonpath={.status.endpoint}"); got != "http://writ-gw-render.writ-demo.svc:8080/mcp" {
+		t.Errorf("endpoint: %s", got)
+	}
+}
+
+func TestLeastPrivilege(t *testing.T) {
+	const controller, gateway, site = "writ-system:writ-controller", "writ-demo:writ-gw-render", "writ-system:writ-approvals"
+	for _, tc := range []struct {
+		who  string
+		may  bool
+		what []string
+	}{
+		{controller, false, []string{"get", "secrets", "-n", demo}},
+		{gateway, false, []string{"get", "secrets", "-n", demo}},
+		{gateway, false, []string{"create", "pods", "-n", demo}},
+		{gateway, true, []string{"create", "accessrequests.writ.dev", "-n", demo}},
+		{gateway, false, []string{"create", "accessrequests.writ.dev", "-n", "default"}},
+		{gateway, false, []string{"delete", "accessrequests.writ.dev", "-n", demo}},
+		{site, true, []string{"list", "accessrequests.writ.dev", "-A"}},
+		{site, false, []string{"create", "accessrequests.writ.dev", "-n", demo}},
+		{site, false, []string{"update", "accessrequests.writ.dev", "-n", demo}},
+		{site, false, []string{"get", "secrets", "-n", "writ-system"}},
+	} {
+		if can(tc.who, tc.what...) != tc.may {
+			t.Errorf("%s may %v: want %v", tc.who, tc.what, tc.may)
+		}
+	}
+	if ports := kubectl(t, "-n", demo, "get", "svc", "writ-gw-render", "-o", "jsonpath={.spec.ports[*].port}"); ports != "8080" {
+		t.Errorf("the gateway's Service exposes %s, want only MCP", ports)
+	}
+	for _, ns := range []string{"writ-system", demo} {
+		if got := kubectl(t, "get", "ns", ns, "-o", `jsonpath={.metadata.labels.pod-security\.kubernetes\.io/enforce}`); got != "restricted" {
+			t.Errorf("%s enforces Pod Security %q", ns, got)
+		}
+	}
+}
+
+func TestPolicyEditsReachTheGateway(t *testing.T) {
+	restoreDemo(t)
+	settled(t, 1)
+	agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
+	agent.MustCall(t, "trigger_deploy", staging)
+	agent.MustFail(t, "trigger_deploy", production, `protected environment "production"`)
+	becomes := func(tool, args, want string) {
+		t.Helper()
+		e2e.Eventually(t, time.Minute, want, func() bool { return strings.Contains(agent.Call(tool, args).Text, want) })
+	}
+
+	kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":{"mode":"readonly"}}}}`)
+	becomes("trigger_deploy", staging, `upstream "render" is read-only`)
+	refused(t, `Unsupported value: "chaos"`, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":{"mode":"chaos"}}}}`)
+
+	// Without the default WritPolicy, the strict built-in one applies.
+	kubectl(t, "delete", "writpolicy", "default")
+	becomes("list_services", "", "requires a Writ agent token")
+	kubectl(t, "apply", "-f", "deploy/k8s/demo/writpolicy.yaml")
+	becomes("list_services", "", "srv-sim-prod-api")
+	e2e.Contains(t, cli(t, "audit", "tail"), "render", "requires a Writ agent token")
+}
+
+func TestDeletingAnUpstreamRemovesItsGateway(t *testing.T) {
+	// One of its own: other tests use the demo's gateway.
+	b, err := os.ReadFile(e2e.Root + "/deploy/k8s/demo/mcpupstream-render.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := tempFile(t, "scratch.yaml", []byte(strings.Replace(string(b), "name: render\n", "name: scratch\n", 1)))
+	kubectl(t, "apply", "-f", manifest)
+	t.Cleanup(func() { kubectl(t, "delete", "-f", manifest, "--ignore-not-found") })
+	e2e.Eventually(t, time.Minute, "its gateway", func() bool {
+		_, err := try("-n", demo, "get", "deploy,svc,cm", "writ-gw-scratch")
+		return err == nil
+	})
+	kubectl(t, "-n", demo, "rollout", "status", "deploy/writ-gw-scratch", "--timeout=100s")
+
+	kubectl(t, "-n", demo, "delete", "mcpupstream", "scratch")
+	e2e.Eventually(t, time.Minute, "its gateway to go", func() bool {
+		out, err := try("-n", demo, "get", "deploy,svc,cm", "writ-gw-scratch", "--ignore-not-found", "-o", "name")
+		return err == nil && out == ""
+	})
+}

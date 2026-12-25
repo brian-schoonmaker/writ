@@ -9,31 +9,34 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  go:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race ./...
+      # With the tags, so the Docker and Kubernetes suites always compile.
+      - run: go vet -tags compose,kind ./...
+      - run: make test
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/lab/package-lock.json
-      - name: Install the lab console's dependencies and a browser (slice 18)
+      - name: Install the console's dependencies and a browser
         run: |
           cd web/lab && npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
-      - name: Install sqlite3 (slice 15 tampers with the audit file)
-        run: command -v sqlite3 || (sudo apt-get update -q && sudo apt-get install -yq sqlite3)
-      - name: Validate all slices (Docker)
-        run: SKIP_GO_TEST=1 SKIP_K8S=1 make validate-all
-      - name: Server logs
-        if: failure()
-        run: docker compose logs
+      - run: make test-web
       - name: Browser test report
         if: failure()
         uses: actions/upload-artifact@v5
@@ -43,9 +46,15 @@ jobs:
             web/lab/playwright-report
             web/lab/test-results
           if-no-files-found: ignore
-      - name: Stop servers
-        if: always()
-        run: make stop
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make test-compose
 
   kind:
     runs-on: ubuntu-latest
@@ -56,16 +65,7 @@ jobs:
           go-version-file: go.mod
       - name: Install kind
         run: go install sigs.k8s.io/kind@v0.31.0
-      - name: Validate the Kubernetes slices (9, 10, 11b) on a kind cluster
-        run: |
-          SKIP_GO_TEST=1 make validate SLICE=9
-          SKIP_GO_TEST=1 make validate SLICE=10
-          SKIP_GO_TEST=1 make validate SLICE=11b
-      - name: Controller and gateway logs
-        if: failure()
-        run: |
-          kubectl --kubeconfig .writ/kubeconfig -n writ-system logs deploy/writ-controller --tail=100 || true
-          kubectl --kubeconfig .writ/kubeconfig -n writ-demo logs deploy/writ-gw-render --tail=100 || true
+      - run: make test-kind
 
   lint:
     runs-on: ubuntu-latest

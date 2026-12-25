@@ -1,9 +1,6 @@
 // Package gateway is the core of Writ: an MCP server that mirrors an
-// upstream's tools and forwards calls to it.
-//
-// Slice 1 forwards everything unchanged. Later slices insert policy,
-// approval, audit, and credential handling into Gateway.call without the
-// upstream knowing.
+// upstream's tools and forwards the calls that policy, and where policy says
+// so a human, allow.
 package gateway
 
 import (
@@ -13,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -47,10 +45,18 @@ type Gateway struct {
 	approvals       approval.Queue
 	approvalDefault time.Duration // when the policy names no timeout
 	approvalMax     time.Duration // cap on any timeout
+	// tokens re-checks a caller's token after an approval; set by HTTPHandler.
+	tokens tokenChecker
 
 	mu      sync.Mutex
 	session *mcp.ClientSession      // nil until connected, and after a failure
 	tools   map[string]policy.Class // tools registered on server, by class
+}
+
+// tokenChecker says whether an issued token may still be used
+// (*identity.Issuer).
+type tokenChecker interface {
+	Active(ctx context.Context, tokenID string) error
 }
 
 // New returns a gateway for up. Call Sync (or WaitReady) before serving.
@@ -195,38 +201,31 @@ func (g *Gateway) syncTools(ctx context.Context, cs *mcp.ClientSession) error {
 func (g *Gateway) handler(name string, class policy.Class) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		audit.SetClass(ctx, string(class))
-		if denied := g.authorize(ctx, name, class, req); denied != nil {
+		args, err := parseArgs(req.Params.Arguments)
+		if err != nil {
+			return g.deny(ctx, name, err.Error()), nil
+		}
+		// The one encoding of the arguments that leaves the gateway, made
+		// from the value everything below judges.
+		forward, err := encodeArgs(args)
+		if err != nil {
+			return g.deny(ctx, name, "arguments could not be encoded"), nil
+		}
+		if denied := g.authorize(ctx, policyInput(g.up.Name(), name, class, args, req)); denied != nil {
 			return denied, nil
 		}
-		return g.call(ctx, name, req.Params.Arguments)
+		return g.call(ctx, name, forward)
 	}
 }
 
-// authorize asks the policy engine about a call. It returns nil to proceed,
-// or the tool error to send the agent instead. Policy errors deny.
-func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class, req *mcp.CallToolRequest) *mcp.CallToolResult {
-	if g.engine == nil {
-		return nil
-	}
+// policyInput describes a call to policy, except for the resources it acts
+// on, which decide looks up.
+func policyInput(upstreamName, tool string, class policy.Class, args map[string]any, req *mcp.CallToolRequest) policy.Input {
 	in := policy.Input{
-		Upstream:  g.up.Name(),
-		Tool:      policy.ToolInput{Name: name, Class: class},
-		Args:      map[string]any{},
+		Upstream:  upstreamName,
+		Tool:      policy.ToolInput{Name: tool, Class: class},
+		Args:      args,
 		Resources: []policy.Resource{},
-	}
-	if len(req.Params.Arguments) > 0 {
-		if err := json.Unmarshal(req.Params.Arguments, &in.Args); err != nil {
-			return g.deny(ctx, name, nil, "arguments must be a JSON object")
-		}
-	}
-	if g.resolver != nil {
-		rctx, span := telemetry.Tracer().Start(ctx, "writ.resolve")
-		in.Resources = g.resolver.Resolve(rctx, name, in.Args, g.internalCall)
-		span.SetAttributes(attribute.Int("writ.resources", len(in.Resources)))
-		span.End()
-		if b, err := json.Marshal(in.Resources); err == nil && len(in.Resources) > 0 {
-			audit.SetResources(ctx, b)
-		}
 	}
 	if req.Extra != nil {
 		if id, ok := identity.FromTokenInfo(req.Extra.TokenInfo); ok {
@@ -239,8 +238,50 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 			in.Client = strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/")
 		}
 	}
+	return in
+}
+
+// authorize asks policy about a call and, if policy says so, a human. It
+// returns nil to proceed, or the tool error to send the agent instead.
+func (g *Gateway) authorize(ctx context.Context, in policy.Input) *mcp.CallToolResult {
+	if g.engine == nil {
+		return nil
+	}
+	in, d, err := g.decide(ctx, in, false)
+	switch {
+	case err != nil:
+		return g.deny(ctx, in.Tool.Name, "the policy could not be evaluated")
+	case d.RequireApproval:
+		given, denied := g.awaitApproval(ctx, in, d)
+		if denied != nil {
+			return denied
+		}
+		if problem := g.recheck(ctx, in, d); problem != "" {
+			return g.deny(ctx, in.Tool.Name, fmt.Sprintf("approval %s was given by %s, but %s", given.ID, given.Approver, problem))
+		}
+		return nil
+	case !d.Allow:
+		return g.deny(ctx, in.Tool.Name, denialReasons(d))
+	}
+	return nil
+}
+
+// decide looks up the resources a call acts on and asks policy about it. It
+// returns the input with those resources. Callers must treat an error as a
+// denial. fresh skips cached resource facts.
+func (g *Gateway) decide(ctx context.Context, in policy.Input, fresh bool) (policy.Input, policy.Decision, error) {
+	if g.resolver != nil {
+		rctx, span := telemetry.Tracer().Start(ctx, "writ.resolve")
+		in.Resources = g.resolver.Resolve(rctx, policy.Lookup{Tool: in.Tool, Args: in.Args, Fresh: fresh, Call: g.internalCall})
+		span.SetAttributes(attribute.Int("writ.resources", len(in.Resources)))
+		span.End()
+		if b, err := json.Marshal(in.Resources); err == nil && len(in.Resources) > 0 {
+			audit.SetResources(ctx, b)
+		}
+	}
 
 	pctx, span := telemetry.Tracer().Start(ctx, "writ.policy")
+	defer span.End()
 	d, err := g.engine.Decide(pctx, in)
 	audit.SetDecision(ctx, d.ID, d.Revision)
 	span.SetAttributes(
@@ -251,31 +292,30 @@ func (g *Gateway) authorize(ctx context.Context, name string, class policy.Class
 	)
 	if err != nil {
 		span.SetStatus(codes.Error, "policy evaluation failed")
+		g.log.Error("policy evaluation failed; denying", "tool", in.Tool.Name, "error", err)
 	}
-	span.End()
-	if err != nil {
-		g.log.Error("policy evaluation failed; denying", "tool", name, "error", err)
-		return g.deny(ctx, name, nil, "the policy could not be evaluated")
+	return in, d, err
+}
+
+func denialReasons(d policy.Decision) string {
+	if len(d.Reasons) == 0 {
+		return "no reason given"
 	}
-	if d.RequireApproval {
-		return g.awaitApproval(ctx, in, d)
-	}
-	if !d.Allow {
-		reasons := d.Reasons
-		if len(reasons) == 0 {
-			reasons = []string{"no reason given"}
-		}
-		return g.deny(ctx, name, reasons, "")
-	}
-	return nil
+	return strings.Join(d.Reasons, "; ")
 }
 
 // awaitApproval parks the call until a human approves or denies it, or it
-// times out. It returns nil to proceed, or the denial to send the agent.
-func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.Decision) *mcp.CallToolResult {
+// times out. It returns the approval, or the denial to send the agent.
+func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.Decision) (approval.Request, *mcp.CallToolResult) {
 	name := in.Tool.Name
+	why := strings.Join(d.Reasons, "; ")
 	if g.approvals == nil {
-		return g.deny(ctx, name, nil, "approval required ("+strings.Join(d.Reasons, "; ")+"), but this gateway has no approval channel")
+		return approval.Request{}, g.deny(ctx, name, "approval required ("+why+"), but this gateway has no approval channel")
+	}
+	// Nobody should approve what they can't see.
+	shown, hidden, err := audit.Review(in.Args)
+	if err != nil {
+		return approval.Request{}, g.deny(ctx, name, "approval required ("+why+"), but "+err.Error())
 	}
 	timeout := d.ApprovalTimeout
 	if timeout <= 0 {
@@ -284,27 +324,30 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	timeout = min(timeout, g.approvalMax)
 
 	ctx, span := telemetry.Tracer().Start(ctx, "writ.approval", trace.WithAttributes(
-		attribute.String("writ.approval.reasons", strings.Join(d.Reasons, "; ")),
+		attribute.String("writ.approval.reasons", why),
 		attribute.Int64("writ.approval.timeout_seconds", int64(timeout.Seconds()))))
 	defer span.End()
 
-	raw, _ := json.Marshal(in.Args)
 	resources, _ := json.Marshal(in.Resources)
+	var agent policy.Agent
+	if in.Agent != nil {
+		agent = *in.Agent
+	}
 	req, err := g.approvals.Submit(ctx, approval.Request{
 		Upstream: in.Upstream, Tool: name, Class: string(in.Tool.Class),
-		Args: audit.Redact(raw), Resources: resources, Reasons: d.Reasons,
-		Client: in.Client, Session: in.Session, Agent: agentID(in.Agent), OnBehalfOf: onBehalfOf(in.Agent),
+		Args: shown, Hidden: hidden, Resources: resources, Reasons: d.Reasons,
+		Client: in.Client, Session: in.Session, Agent: agent.ID, OnBehalfOf: agent.OnBehalfOf,
 	}, timeout)
 	if err != nil {
 		g.log.Error("could not create approval request; denying", "tool", name, "error", err)
-		return g.deny(ctx, name, nil, "approval required, but the request could not be created")
+		return approval.Request{}, g.deny(ctx, name, "approval required, but the request could not be created")
 	}
 	audit.SetApproval(ctx, req.ID, "")
-	g.log.Info("awaiting approval", "tool", name, "approval", req.ID, "timeout", timeout, "reasons", strings.Join(d.Reasons, "; "))
+	g.log.Info("awaiting approval", "tool", name, "approval", req.ID, "timeout", timeout, "reasons", why)
 
 	final, err := g.approvals.Wait(ctx, req.ID)
 	if err != nil {
-		return g.deny(ctx, name, nil, "approval "+req.ID+" could not be tracked: "+err.Error())
+		return approval.Request{}, g.deny(ctx, name, "approval "+req.ID+" could not be tracked: "+err.Error())
 	}
 	audit.SetApproval(ctx, req.ID, final.Approver)
 	span.SetAttributes(attribute.String("writ.approval.id", req.ID),
@@ -313,18 +356,46 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	switch final.Status {
 	case approval.Approved:
 		g.log.Info("approved", "tool", name, "approval", req.ID, "approver", final.Approver)
-		return nil
+		return final, nil
 	case approval.Denied:
 		msg := fmt.Sprintf("approval %s denied by %s", req.ID, final.Approver)
 		if final.Comment != "" {
 			msg += ": " + final.Comment
 		}
-		return g.deny(ctx, name, []string{msg}, "")
+		return approval.Request{}, g.deny(ctx, name, msg)
 	case approval.Expired:
-		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s timed out after %s with no decision", req.ID, timeout)}, "")
+		return approval.Request{}, g.deny(ctx, name, fmt.Sprintf("approval %s timed out after %s with no decision", req.ID, timeout))
 	default:
-		return g.deny(ctx, name, []string{fmt.Sprintf("approval %s ended: %s", req.ID, final.Status)}, "")
+		return approval.Request{}, g.deny(ctx, name, fmt.Sprintf("approval %s ended: %s", req.ID, final.Status))
 	}
+}
+
+// recheck decides an approved call again, since it may have waited up to an
+// hour: the token may have been revoked or have expired, the policy may have
+// changed, and so may the target. It returns "" if the approval still covers
+// the call, or what changed.
+func (g *Gateway) recheck(ctx context.Context, was policy.Input, d policy.Decision) string {
+	if was.Agent != nil {
+		if g.tokens == nil {
+			return "the agent's token could not be checked again"
+		}
+		if err := g.tokens.Active(ctx, was.Agent.TokenID); err != nil {
+			g.log.Warn("token no longer usable after approval", "token", was.Agent.TokenID, "error", err)
+			return "the agent's token is no longer valid: " + err.Error()
+		}
+	}
+	now, again, err := g.decide(ctx, was, true)
+	switch {
+	case err != nil:
+		return "the policy could not be evaluated again"
+	case again.Allow:
+		return ""
+	case !again.RequireApproval:
+		return "policy no longer allows the call: " + denialReasons(again)
+	case !slices.Equal(now.Resources, was.Resources) || !slices.Equal(again.Reasons, d.Reasons):
+		return "what the call acts on changed while it waited; ask again"
+	}
+	return ""
 }
 
 func decisionName(d policy.Decision, err error) string {
@@ -340,20 +411,6 @@ func decisionName(d policy.Decision, err error) string {
 	}
 }
 
-func agentID(a *policy.Agent) string {
-	if a == nil {
-		return ""
-	}
-	return a.ID
-}
-
-func onBehalfOf(a *policy.Agent) string {
-	if a == nil {
-		return ""
-	}
-	return a.OnBehalfOf
-}
-
 // internalCall calls an upstream tool for the gateway itself, e.g. to look up
 // a resource's environment. It skips policy and the agent audit trail.
 func (g *Gateway) internalCall(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error) {
@@ -366,20 +423,16 @@ func (g *Gateway) internalCall(ctx context.Context, tool string, args map[string
 	return res, err
 }
 
-func (g *Gateway) deny(ctx context.Context, name string, reasons []string, internal string) *mcp.CallToolResult {
-	detail := strings.Join(reasons, "; ")
-	if internal != "" {
-		detail = internal
-	}
-	g.log.Info("denied by policy", "tool", name, "reasons", detail)
-	audit.SetOutcome(ctx, audit.Denied, detail)
-	return toolError("writ: denied by policy: " + detail)
+func (g *Gateway) deny(ctx context.Context, name, reason string) *mcp.CallToolResult {
+	g.log.Info("denied by policy", "tool", name, "reasons", reason)
+	audit.SetOutcome(ctx, audit.Denied, reason)
+	return toolError("writ: denied by policy: " + reason)
 }
 
 // call forwards one tool call. Upstream results, including tool errors
 // (IsError), pass through unchanged; upstream protocol errors are returned as
 // protocol errors.
-func (g *Gateway) call(ctx context.Context, name string, args any) (*mcp.CallToolResult, error) {
+func (g *Gateway) call(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	params := &mcp.CallToolParams{Name: name, Arguments: args}
 	start := time.Now()
 	ctx, span := telemetry.Tracer().Start(ctx, "upstream tools/call "+name, trace.WithSpanKind(trace.SpanKindClient),

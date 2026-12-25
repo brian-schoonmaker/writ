@@ -1,6 +1,6 @@
 # Slice 18: Lab console
 
-**Status:** done · **Cost:** offline, no Docker (needs Node 22.12+) · **Script:** [`scripts/validate/slice-18.sh`](../../scripts/validate/slice-18.sh)
+**Status:** done · **Cost:** offline, no Docker (needs Node 22.12+)
 
 ## Goal
 
@@ -40,16 +40,9 @@ Decisions:
   hints in `aria-describedby`. The browser tests find controls by label,
   which keeps that honest.
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-nvm use            # Node 22 (.nvmrc); skip if node --version is already ≥ 22.12
-make validate SLICE=18
-```
-
-Expected: `All 17 checks passed.` The first run also runs `npm ci`, and
-`npx playwright install chromium` if Playwright asks for it.
+`internal/labui`: `make test`. The console's own tests and Playwright: `make test-web` (Node 22.12+: `nvm use`).
 
 ## Validate by hand
 

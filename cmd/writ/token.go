@@ -1,11 +1,10 @@
 package main
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -24,7 +23,8 @@ commands:
   revoke   revoke a token by ID (writ token revoke <id>)
 
 Tokens are issued by a gateway's admin API (-url, default $WRIT_ADMIN_URL or
-http://localhost:9791) and accepted only by that gateway.
+http://localhost:9791) and accepted only by that gateway. The admin API needs
+the gateway's admin token: $WRIT_ADMIN_TOKEN or -admin-token-file.
 
 `
 
@@ -48,7 +48,7 @@ func tokenCmd(args []string) error {
 
 func tokenIssue(args []string) error {
 	fs := flag.NewFlagSet("token issue", flag.ExitOnError)
-	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
+	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
 	agent := fs.String("agent", "", "agent name (required), e.g. deploy-bot")
 	forWhom := fs.String("for", "", "person the agent acts for (RFC 8693 sub; the agent becomes act.sub)")
 	task := fs.String("task", "", "what the token is for, shown in approvals and the audit log")
@@ -61,15 +61,19 @@ func tokenIssue(args []string) error {
 		return errors.New("-agent and -scope are required")
 	}
 
-	payload, _ := json.Marshal(map[string]any{
+	c, err := admin()
+	if err != nil {
+		return err
+	}
+	grant := map[string]any{
 		"agent": *agent, "onBehalfOf": *forWhom, "task": *task,
 		"scopes": strings.Split(*scope, ","), "ttl": ttl.String(), "issuedBy": os.Getenv("USER"),
-	})
+	}
 	var out struct {
 		Token  string          `json:"token"`
 		Record identity.Record `json:"record"`
 	}
-	if err := adminCall(http.MethodPost, strings.TrimRight(*adminURL, "/")+"/tokens", payload, identity.CSRFHeader, &out); err != nil {
+	if err := c.post(context.Background(), "/tokens", grant, &out); err != nil {
 		return err
 	}
 	if *quiet {
@@ -88,9 +92,13 @@ func tokenIssue(args []string) error {
 
 func tokenList(args []string) error {
 	fs := flag.NewFlagSet("token list", flag.ExitOnError)
-	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
+	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
 	all := fs.Bool("all", false, "include expired and revoked tokens")
 	_ = fs.Parse(args)
+	c, err := admin()
+	if err != nil {
+		return err
+	}
 	q := url.Values{}
 	if *all {
 		q.Set("all", "1")
@@ -98,7 +106,7 @@ func tokenList(args []string) error {
 	var out struct {
 		Tokens []identity.Record `json:"tokens"`
 	}
-	if err := adminDo(http.MethodGet, strings.TrimRight(*adminURL, "/")+"/tokens?"+q.Encode(), nil, &out); err != nil {
+	if err := c.get(context.Background(), "/tokens", q, &out); err != nil {
 		return err
 	}
 	if len(out.Tokens) == 0 {
@@ -123,7 +131,7 @@ func tokenList(args []string) error {
 
 func tokenRevoke(args []string) error {
 	fs := flag.NewFlagSet("token revoke", flag.ExitOnError)
-	adminURL := fs.String("url", defaultAdminURL(), "gateway admin API base URL ($WRIT_ADMIN_URL)")
+	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
 	// IDs may come before or after the flags: writ token revoke tok_a tok_b -url …
 	var ids []string
 	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -134,9 +142,13 @@ func tokenRevoke(args []string) error {
 	if len(ids) == 0 {
 		return errors.New("usage: writ token revoke <token-id>... (see: writ token list)")
 	}
+	c, err := admin()
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		var r identity.Record
-		if err := adminCall(http.MethodPost, strings.TrimRight(*adminURL, "/")+"/tokens/"+url.PathEscape(id)+"/revoke", []byte("{}"), identity.CSRFHeader, &r); err != nil {
+		if err := c.post(context.Background(), "/tokens/"+url.PathEscape(id)+"/revoke", nil, &r); err != nil {
 			return fmt.Errorf("%s: %w", id, err)
 		}
 		fmt.Printf("revoked %s (agent %s)\n", r.ID, r.Agent)

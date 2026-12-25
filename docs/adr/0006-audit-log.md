@@ -2,6 +2,8 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated by [ADR 0022](0022-admin-token.md):** the admin listener needs a token.
+
 ## Context
 
 Every later control in Writ (policy, approval, least-privilege analysis)

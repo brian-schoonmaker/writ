@@ -19,7 +19,7 @@ async function expectRunPassed(page: Page, steps: number) {
 test("run a saved scenario and see each call's path through Writ", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/scenarios$/);
-  await expect(page.getByTestId("scenario-item")).toHaveCount(9);
+  await expect(page.getByTestId("scenario-item")).toHaveCount(11);
   await page.getByRole("button", { name: "Run sso-approval" }).click();
 
   await expect(page).toHaveURL(/\/runs\/run_/);

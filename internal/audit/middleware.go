@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/brian-schoonmaker/writ/internal/identity"
+	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
 // Middleware records every tools/call handled by an MCP server, including
@@ -78,19 +79,10 @@ func classify(ev *Event, res mcp.Result, err error) {
 	case err != nil:
 		ev.Outcome, ev.Error = ProtocolError, truncate(err.Error(), maxErrorLen)
 	case r != nil && r.IsError:
-		ev.Outcome, ev.Error = ToolError, truncate(firstText(r), maxErrorLen)
+		ev.Outcome, ev.Error = ToolError, truncate(upstream.Text(r), maxErrorLen)
 	default:
 		ev.Outcome = OK
 	}
-}
-
-func firstText(r *mcp.CallToolResult) string {
-	for _, c := range r.Content {
-		if t, ok := c.(*mcp.TextContent); ok {
-			return t.Text
-		}
-	}
-	return ""
 }
 
 // annotate links the call's span (if it's traced) to its audit event.

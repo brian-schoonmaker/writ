@@ -49,7 +49,11 @@ spec:
                 upstream: {type: string}
                 tool: {type: string}
                 class: {type: string}
-                args: {type: string, description: Redacted JSON arguments.}
+                args: {type: string, description: "The JSON arguments, except for the values listed in hidden."}
+                hidden:
+                  description: Arguments left out of args because they look like secrets.
+                  type: array
+                  items: {type: string}
                 resources: {type: string, description: Resolved targets (JSON).}
                 reasons:
                   type: array

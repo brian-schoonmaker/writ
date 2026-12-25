@@ -2,11 +2,13 @@ package v1alpha1_test
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
@@ -145,5 +147,31 @@ func TestDeepCopyIsDeep(t *testing.T) {
 	uc.Spec.CredentialsSecretRef.Name = "changed"
 	if *up.Spec.Replicas != 2 || up.Spec.CredentialsSecretRef.Name != "a" {
 		t.Fatal("MCPUpstream copy shares memory with the original")
+	}
+}
+
+// The API server refuses a CRD with a field it doesn't know, e.g. from an
+// unquoted comma in a one-line schema.
+func TestCRDsDecodeStrictly(t *testing.T) {
+	paths, err := filepath.Glob("../../deploy/k8s/crds/*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "kind: CustomResourceDefinition") {
+			continue
+		}
+		found++
+		if err := yaml.UnmarshalStrict(b, &apiextensionsv1.CustomResourceDefinition{}); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	if found != 3 {
+		t.Errorf("found %d CRDs, want 3", found)
 	}
 }

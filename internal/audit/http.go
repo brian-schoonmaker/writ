@@ -1,18 +1,18 @@
 package audit
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 )
 
-// Handler serves events as JSON on the gateway's admin listener:
+// Handler serves events as JSON:
 //
 //	GET /audit/events?limit=20&after=41&tool=trigger_deploy&outcome=ok
 //
-// The admin listener is separate from the agent-facing MCP endpoint and is
-// published only on localhost; it gains authentication in slice 7.
+// The admin API (package adminapi) puts it behind the admin token.
 func Handler(l Log) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q, err := parseQuery(r)
@@ -28,8 +28,7 @@ func Handler(l Log) http.Handler {
 		if events == nil {
 			events = []Event{}
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"events": events})
+		httpx.JSON(w, http.StatusOK, map[string]any{"events": events})
 	})
 }
 
@@ -50,7 +49,7 @@ func parseQuery(r *http.Request) (Query, error) {
 	return q, nil
 }
 
-// RegisterChain serves the hash chain on the admin listener:
+// RegisterChain serves the hash chain:
 //
 //	GET /audit/head                 the newest sealed event (seq and hash)
 //	GET /audit/verify?head=SEQ:HASH  walk the chain; ok=false names each problem
@@ -62,8 +61,7 @@ func parseQuery(r *http.Request) (Query, error) {
 func RegisterChain(mux *http.ServeMux, db *SQLite) {
 	mux.HandleFunc("GET /audit/head", func(w http.ResponseWriter, _ *http.Request) {
 		h := db.Head()
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"seq": h.Seq, "hash": h.Hash, "head": h.String()})
+		httpx.JSON(w, http.StatusOK, map[string]any{"seq": h.Seq, "hash": h.Hash, "head": h.String()})
 	})
 	mux.HandleFunc("GET /audit/verify", func(w http.ResponseWriter, r *http.Request) {
 		opts := VerifyOptions{PublicKey: db.PublicKey()}
@@ -80,8 +78,7 @@ func RegisterChain(mux *http.ServeMux, db *SQLite) {
 			http.Error(w, "audit log unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(rep)
+		httpx.JSON(w, http.StatusOK, rep)
 	})
 	mux.HandleFunc("GET /audit/public-key", func(w http.ResponseWriter, _ *http.Request) {
 		pub := db.PublicKey()

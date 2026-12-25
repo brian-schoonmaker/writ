@@ -1,6 +1,6 @@
 # Slice 17: Lab API
 
-**Status:** done · **Cost:** offline, no Docker · **Script:** [`scripts/validate/slice-17.sh`](../../scripts/validate/slice-17.sh)
+**Status:** done · **Cost:** offline, no Docker
 
 ## Goal
 
@@ -21,15 +21,9 @@ live, and see each call's path through Writ.
 | Per-call traces | `lab.SpanRecorder` | Each call's spans (resolve, policy, approval, upstream, HTTP) are attached to its result and served at `/traces/{id}`, with no Jaeger needed. |
 | Browser protections | `labapi.guard` | Loopback `Host` only (no DNS rebinding). Writes must be JSON (no cross-site form posts), and any `Origin` must be the API's own. |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=17
-```
-
-Expected: `All 31 checks passed.` It takes a few seconds and needs no
-Docker.
+`internal/labapi`, and `TestLabServesAWorkspace` in `cmd/writ`: `make test`.
 
 ## Validate by hand
 

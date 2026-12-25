@@ -1,6 +1,6 @@
 # Slice 16: Scenario engine
 
-**Status:** done · **Cost:** offline, no Docker · **Script:** [`scripts/validate/slice-16.sh`](../../scripts/validate/slice-16.sh)
+**Status:** done · **Cost:** offline, no Docker
 
 ## Goal
 
@@ -21,15 +21,9 @@ engine and these files.
 | Nine scenarios | `scenarios/*.yaml` | The demo's story and the threat model's guarantees, run by `go test` as regression tests. |
 | Decision record | [ADR 0020](../adr/0020-scenario-lab.md) | Files as the source of truth, sandboxes, and the API-first React console. |
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=16
-```
-
-Expected: `All 17 checks passed.` It takes about 15 seconds and needs no
-Docker.
+`internal/lab` runs every file in `scenarios/`; `TestScenarioRun` in `cmd/writ` checks the command: `make test`.
 
 ## Validate by hand
 

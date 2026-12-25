@@ -8,16 +8,15 @@ package k8sauth
 import (
 	"context"
 	"crypto/rsa"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"math/big"
 	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/brian-schoonmaker/writ/internal/k8sapi"
+	"github.com/brian-schoonmaker/writ/internal/oidc"
 )
 
 // Subject is the workload a verified token belongs to.
@@ -145,33 +144,13 @@ func (v *Verifier) load(ctx context.Context, force bool) error {
 	}
 	// Fetch keys from the API server we already trust (the discovery
 	// document's jwks_uri may name a node address).
-	var set struct {
-		Keys []struct {
-			Kid string `json:"kid"`
-			Kty string `json:"kty"`
-			Alg string `json:"alg"`
-			Use string `json:"use"`
-			N   string `json:"n"`
-			E   string `json:"e"`
-		} `json:"keys"`
-	}
+	var set oidc.JWKS
 	if err := v.API.Do(ctx, "GET", "/openid/v1/jwks", "", nil, &set); err != nil {
 		return fmt.Errorf("service account signing keys: %w", err)
 	}
-	keys := map[string]*rsa.PublicKey{}
-	for _, k := range set.Keys {
-		if k.Kty != "RSA" || (k.Use != "" && k.Use != "sig") {
-			continue
-		}
-		n, err1 := base64.RawURLEncoding.DecodeString(k.N)
-		e, err2 := base64.RawURLEncoding.DecodeString(k.E)
-		if err1 != nil || err2 != nil || len(e) == 0 || len(e) > 4 {
-			continue
-		}
-		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
-	}
-	if len(keys) == 0 {
-		return errors.New("service account signing keys: no usable RSA keys")
+	keys, err := set.RSA()
+	if err != nil {
+		return fmt.Errorf("service account signing keys: %w", err)
 	}
 	v.mu.Lock()
 	v.issuer, v.keys, v.fetched = disc.Issuer, keys, v.clock()

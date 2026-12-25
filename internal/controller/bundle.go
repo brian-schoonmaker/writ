@@ -9,10 +9,8 @@ package controller
 
 import (
 	"encoding/json"
-	"io/fs"
 	"net/http"
 	"sync"
-	"testing/fstest"
 
 	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
 	"github.com/brian-schoonmaker/writ/internal/policy"
@@ -64,18 +62,7 @@ func BuildBundle(spec v1.WritPolicySpec) (tarball []byte, revision string, err e
 	if err != nil {
 		return nil, "", err
 	}
-	overlay := fstest.MapFS{"writ/data.json": &fstest.MapFile{Data: data}}
-	err = fs.WalkDir(policies.FS, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || path == "writ/data.json" {
-			return err
-		}
-		b, err := fs.ReadFile(policies.FS, path)
-		if err != nil {
-			return err
-		}
-		overlay[path] = &fstest.MapFile{Data: b}
-		return nil
-	})
+	overlay, err := policies.WithData(data)
 	if err != nil {
 		return nil, "", err
 	}

@@ -39,12 +39,10 @@ key the way Render does.
 
 ## Consequences
 
-- The Render demo, CI, and every validation script run offline.
+- The Render demo, CI, and the tests run offline.
 - Upgrading is `make render-catalog RENDER_MCP_COMMIT=main` plus a reviewable
   diff. `internal/render` tests fail if tools that policies depend on change
   their names, hints, or required parameters.
-- With a real key, `make validate SLICE=2` reports drift between the live
-  tool list and the catalog.
 - The catalog contains text from an Apache-2.0 project; attribution is in
   `NOTICE`.
 - The simulator's behavior is approximate. It is for exercising Writ, not for

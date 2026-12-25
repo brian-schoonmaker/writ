@@ -1,6 +1,6 @@
 # Slice 6: Human approval
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-06.sh`](../../scripts/validate/slice-06.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -15,7 +15,7 @@ the audit log.
 |---|---|---|
 | Approval decisions | `policies/writ/authz.rego` | `require_approval` + `approval_timeout_seconds`; a denial always wins. `protected_action: "approve"` per upstream (default `"deny"`). 5 new Rego tests (24 total). |
 | Approval store | `internal/approval` | Pending requests the call waits on; approve, deny, expire, cancel; no late approvals. |
-| Admin API and page | `internal/approval/http.go`, `ui.html` | `GET /approvals`, `POST /approvals/{id}/approve|deny`, and a web page at the admin listener's `/`. JSON + `X-Writ-Approval` header required. |
+| Admin API | `internal/adminapi` | `GET /approvals`, `POST /approvals/{id}/approve\|deny`. Needs the admin token; the approver policy applies. Read-only on a gateway with an approvals site ([slice 11](11-approver-experience.md)). |
 | CLI | `writ approvals`, `writ approve <id>`, `writ deny <id>` | `-as` names the approver, `-comment` explains; defaults to `$WRIT_ADMIN_URL` or `http://localhost:9791`. |
 | Gateway | `internal/gateway` | Parks the call, then forwards or denies. No admin listener → approval-needed calls are denied. |
 | Audit | `internal/audit` | `approvalId` and `approver` on each event (migrated in place). |
@@ -25,22 +25,15 @@ the audit log.
 agent ── trigger_deploy srv-sim-prod-api ──▶ gateway
             policy: require_approval (protected environment "production")
             ┌────────────── call waits ──────────────┐
-            │  approver: writ approve apr-… -as alice │ → forwarded → ok
-            │  approver: writ deny apr-… -comment …   │ → "denied by alice: …"
+            │  approver: writ approve apr-… -as bob@… │ → forwarded → ok
+            │  approver: writ deny apr-… -as bob@…    │ → "denied by bob@…: …"
             │  nobody, for approval_timeout_seconds   │ → "timed out … no decision"
             └─────────────────────────────────────────┘
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=6
-```
-
-Expected: `All 29 checks passed.` (about a minute; one step deliberately waits
-for an 8-second timeout). The script switches Render to `approve` mode in
-`policies/writ/data.json` and restores it.
+`internal/approval`, `internal/gateway`, `internal/adminapi`, `scenarios/02`–`04` and `11`, and `TestDecideFromTheCommandLine` in `cmd/writ`: `make test`.
 
 ## Validate by hand
 
@@ -91,58 +84,49 @@ Expected: one `pending` row for `trigger_deploy` from `curl-agent/1`, with
 
 ### 5. Approve it
 
+This gateway has an approvals site (slice 11), so that's where people decide.
+Open <http://localhost:8795/>, sign in as **bob@example.com**, open the
+request, and click **Approve**. Then:
+
 ```sh
-./bin/writ approve "$(./bin/writ approvals -json | jq -r '.[0].id')" -as "$USER"
-sleep 1
 jq -r '.result.content[0].text | fromjson | {id, status}' /tmp/writ-call.txt
 ```
 
-Expected: `apr-… trigger_deploy: approved by <you>`, then the new deploy:
-`{"id": "dep-sim-prod-api-2", "status": "created"}`.
+Expected: the new deploy, `{"id": "dep-sim-prod-api-2", "status": "created"}`.
 
 ### 6. Deny one, with a comment (negative case)
 
 ```sh
 curl -s "$RG" "${H[@]}" -H "Mcp-Session-Id: $SID" -d "$DEPLOY" > /tmp/writ-call.txt &
-sleep 1
-./bin/writ deny "$(./bin/writ approvals -json | jq -r '.[0].id')" -as "$USER" -comment "change freeze"
-sleep 1
+```
+
+On the site, open the new request, type `change freeze`, and click **Deny**.
+
+```sh
 jq -r '.result.content[0].text' /tmp/writ-call.txt
 ```
 
-Expected: `writ: denied by policy: approval apr-… denied by <you>: change freeze`.
+Expected: `writ: denied by policy: approval apr-… denied by bob@example.com: change freeze`.
 
-### 7. Use the web page
-
-Open http://localhost:9791/ in a browser and enter your name. Then start
-another deploy:
-
-```sh
-curl -s "$RG" "${H[@]}" -H "Mcp-Session-Id: $SID" -d "$DEPLOY" > /tmp/writ-call.txt &
-```
-
-Expected: the request appears on the page within two seconds. Click
-**Approve** or **Deny**; it moves to "Recent decisions". Then:
-
-```sh
-sleep 1; jq -r '.result.content[0].text' /tmp/writ-call.txt
-```
-
-### 8. A forged approval is rejected (negative case)
+### 7. Nobody can approve around the site (negative cases)
 
 ```sh
 curl -s "$RG" "${H[@]}" -H "Mcp-Session-Id: $SID" -d "$DEPLOY" > /tmp/writ-call.txt &
 sleep 1
 ID=$(./bin/writ approvals -json | jq -r '.[0].id')
-curl -s -w ' [%{http_code}]\n' -X POST -d 'approver=evil' "http://localhost:9791/approvals/$ID/approve"
+curl -s -w ' [%{http_code}]\n' -X POST -d '{"approver":"bob@example.com"}' "http://localhost:9791/approvals/$ID/approve"
+./bin/writ approve "$ID" -as bob@example.com
 ./bin/writ approvals
 ```
 
-Expected: `approve/deny requires Content-Type: application/json and the X-Writ-Approval header`
-and `[403]`, and the request is still `pending`. This is what a malicious web
-page could send through your browser. Let it time out in the next step.
+Expected: `[401]` without the admin token; `decide this request on the
+gateway's approvals site` with it; and the request is still `pending`. Let it
+time out in the next step.
 
-### 9. Nobody answers: it times out (negative case)
+A gateway without a site takes decisions from `writ approve <id> -as EMAIL`,
+where the policy's approver list and the two-person rule still apply.
+
+### 8. Nobody answers: it times out (negative case)
 
 ```sh
 sleep 31
@@ -153,16 +137,16 @@ jq -r '.result.content[0].text' /tmp/writ-call.txt
 Expected: `writ: denied by policy: approval apr-… timed out after 30s with no decision`,
 then a list showing `approved`, `denied`, and `expired` requests.
 
-### 10. The audit log records approvals and approvers
+### 9. The audit log records approvals and approvers
 
 ```sh
 ./bin/writ audit tail -url http://localhost:9791 -tool trigger_deploy -n 5
 ```
 
-Expected: `ok` rows with `approved by <you> (apr-…)` in DETAIL, a `denied`
-row with `denied by <you>: change freeze`, and a `denied` row that timed out.
+Expected: `ok` rows with `approved by bob@example.com (apr-…)` in DETAIL, a `denied`
+row with `denied by bob@example.com: change freeze`, and a `denied` row that timed out.
 
-### 11. Restore the policy and stop
+### 10. Restore the policy and stop
 
 ```sh
 git checkout policies/writ/data.json

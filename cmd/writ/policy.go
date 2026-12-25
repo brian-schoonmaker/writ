@@ -138,23 +138,9 @@ func policyEval(args []string) error {
 		return fmt.Errorf("-resources must be a JSON array: %w", err)
 	}
 
-	tarball, _, err := policy.BuildBundle(*dir)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp("", "writ-policy-eval")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	path := filepath.Join(tmp, "bundle.tar.gz")
-	if err := os.WriteFile(path, tarball, 0o600); err != nil {
-		return err
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	engine, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "writ-policy-eval")
+	engine, _, err := policy.NewOPAFromFS(ctx, os.DirFS(*dir), "writ-policy-eval")
 	if err != nil {
 		return err
 	}

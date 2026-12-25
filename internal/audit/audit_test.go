@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -219,5 +220,24 @@ func TestEachPagesFromTheStart(t *testing.T) {
 	})
 	if err != nil || n != 2501 || last != 2501 {
 		t.Fatalf("n=%d last=%d err=%v", n, last, err)
+	}
+}
+
+func TestReviewShowsEverythingOrSaysSo(t *testing.T) {
+	shown, hidden, err := audit.Review(map[string]any{
+		"id":      strings.Repeat("a", 2000) + "TAIL",
+		"envVars": []any{map[string]any{"key": "DB", "value": "s3cret"}, map[string]any{"key": "X", "value": "y"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(shown), "aTAIL") || strings.Contains(string(shown), "s3cret") {
+		t.Errorf("want long values whole and secrets out: %s", shown)
+	}
+	if got := strings.Join(hidden, " "); got != "envVars[0].value envVars[1].value" {
+		t.Errorf("hidden = %q", got)
+	}
+	if _, _, err := audit.Review(map[string]any{"id": strings.Repeat("a", audit.MaxReviewBytes)}); !errors.Is(err, audit.ErrTooLongToReview) {
+		t.Errorf("arguments nobody can read in full must be refused, got %v", err)
 	}
 }

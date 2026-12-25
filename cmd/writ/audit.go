@@ -7,12 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -42,7 +40,7 @@ func auditCmd(args []string) error {
 	}
 	fs := flag.NewFlagSet("audit tail", flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, auditUsage); fs.PrintDefaults() }
-	adminURL := fs.String("url", "", "gateway admin API base URL, e.g. http://localhost:9791")
+	admin := adminFlags(fs, "", "gateway admin API base URL, e.g. http://localhost:9791")
 	dbPath := fs.String("db", "", "audit SQLite file (alternative to -url)")
 	n := fs.Int("n", 20, "number of recent events")
 	follow := fs.Bool("f", false, "keep printing new events")
@@ -51,13 +49,17 @@ func auditCmd(args []string) error {
 	outcome := fs.String("outcome", "", "only this outcome (ok, denied, tool_error, protocol_error, unavailable, unauthorized, started)")
 	asJSON := fs.Bool("json", false, "print one JSON event per line")
 	_ = fs.Parse(args[1:])
+	gw, err := admin()
+	if err != nil {
+		return err
+	}
 
 	var src eventSource
 	switch {
-	case *adminURL != "" && *dbPath != "":
+	case gw.base != "" && *dbPath != "":
 		return errors.New("use either -url or -db, not both")
-	case *adminURL != "":
-		src = httpSource{base: strings.TrimRight(*adminURL, "/")}
+	case gw.base != "":
+		src = gatewayEvents{gw}
 	case *dbPath != "":
 		if _, err := os.Stat(*dbPath); err != nil {
 			return fmt.Errorf("audit db: %w", err)
@@ -107,9 +109,10 @@ type eventSource interface {
 	List(ctx context.Context, q audit.Query) ([]audit.Event, error)
 }
 
-type httpSource struct{ base string }
+// gatewayEvents reads events from a gateway's admin API.
+type gatewayEvents struct{ gw *adminClient }
 
-func (h httpSource) List(ctx context.Context, q audit.Query) ([]audit.Event, error) {
+func (g gatewayEvents) List(ctx context.Context, q audit.Query) ([]audit.Event, error) {
 	v := url.Values{}
 	if q.Limit > 0 {
 		v.Set("limit", strconv.Itoa(q.Limit))
@@ -123,26 +126,11 @@ func (h httpSource) List(ctx context.Context, q audit.Query) ([]audit.Event, err
 	if q.Outcome != "" {
 		v.Set("outcome", string(q.Outcome))
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.base+"/audit/events?"+v.Encode(), nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
-	}
 	var body struct {
 		Events []audit.Event `json:"events"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, fmt.Errorf("decode audit events: %w", err)
-	}
-	return body.Events, nil
+	err := g.gw.get(ctx, "/audit/events", v, &body)
+	return body.Events, err
 }
 
 type printer struct {
@@ -216,12 +204,16 @@ var errVerifyFailed = errors.New("audit log failed verification")
 func auditVerify(args []string) error {
 	fs := flag.NewFlagSet("audit verify", flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, auditUsage); fs.PrintDefaults() }
-	adminURL := fs.String("url", "", "ask this gateway's admin API to verify its own log, e.g. http://localhost:9791")
+	admin := adminFlags(fs, "", "ask this gateway's admin API to verify its own log, e.g. http://localhost:9791")
 	dbPath := fs.String("db", "", "verify this audit SQLite file (a copy is fine); read-only")
 	pubPath := fs.String("public-key", "", "PEM public key that verifies signatures (from GET /audit/public-key); with -db")
 	headFlag := fs.String("head", "", "a head recorded earlier, <seq>:<hash>; fail if the chain no longer reaches it")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	_ = fs.Parse(args)
+	gw, err := admin()
+	if err != nil {
+		return err
+	}
 
 	ctx := context.Background()
 	var opts audit.VerifyOptions
@@ -235,17 +227,17 @@ func auditVerify(args []string) error {
 
 	var rep audit.Report
 	switch {
-	case (*adminURL == "") == (*dbPath == ""):
+	case (gw.base == "") == (*dbPath == ""):
 		return errors.New("one of -url or -db is required")
-	case *adminURL != "":
+	case gw.base != "":
 		if *pubPath != "" {
 			return errors.New("-public-key goes with -db; the gateway uses its own key")
 		}
-		u := strings.TrimRight(*adminURL, "/") + "/audit/verify"
+		q := url.Values{}
 		if *headFlag != "" {
-			u += "?head=" + url.QueryEscape(*headFlag)
+			q.Set("head", *headFlag)
 		}
-		if err := getJSON(ctx, u, &rep); err != nil {
+		if err := gw.get(ctx, "/audit/verify", q, &rep); err != nil {
 			return err
 		}
 	default:
@@ -273,7 +265,7 @@ func auditVerify(args []string) error {
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
 	} else {
-		printVerify(os.Stdout, rep, *adminURL != "")
+		printVerify(os.Stdout, rep, gw.base != "")
 	}
 	if !rep.OK {
 		return errVerifyFailed
@@ -311,21 +303,4 @@ func printVerify(w io.Writer, rep audit.Report, viaGateway bool) {
 	if viaGateway {
 		fmt.Fprintln(w, "(The gateway checked itself. For an independent check, copy the file and run: writ audit verify -db FILE -public-key KEY)")
 	}
-}
-
-func getJSON(ctx context.Context, u string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
-	}
-	return json.NewDecoder(resp.Body).Decode(v)
 }

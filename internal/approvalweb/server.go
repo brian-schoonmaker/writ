@@ -6,31 +6,25 @@
 package approvalweb
 
 import (
+	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
-
-	"golang.org/x/oauth2"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
-	"github.com/brian-schoonmaker/writ/internal/oidc"
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/websession"
 )
-
-// Policy decides whether a signed-in person may approve a request.
-type Policy interface {
-	DecideApprover(ctx context.Context, in policy.ApproverInput) (policy.Decision, error)
-}
 
 // Store holds approval requests: in the gateway's memory (Memory) or as
 // Kubernetes AccessRequests (k8sapprove.Store).
@@ -55,21 +49,15 @@ func (m Memory) Resolve(_ context.Context, id string, approve bool, approver, co
 	return m.S.ResolveVia(id, approve, approver, comment, approval.ViaSSO)
 }
 
-// Login is an OIDC sign-in (oidc.Provider implements it).
-type Login interface {
-	AuthCodeURL(ctx context.Context, state, nonce, verifier string) (string, error)
-	Exchange(ctx context.Context, code, nonce, verifier string) (oidc.Claims, error)
-}
-
 // Server serves the approvals site.
 type Server struct {
 	// BaseURL is the site's public URL, e.g. https://approvals.example.com;
 	// links and the OIDC redirect URL (BaseURL + /callback) are built from it.
 	BaseURL *url.URL
 	Issuer  string // the OIDC issuer, recorded with each approver
-	Login   Login
+	Login   websession.Login
 	Store   Store
-	Policy  Policy
+	Policy  approval.ApproverPolicy
 	// Key signs session cookies. A random key per process is fine: a
 	// restart signs everyone out.
 	Key        []byte
@@ -85,29 +73,24 @@ func (s *Server) Link(id string) string {
 	return s.BaseURL.JoinPath("r", id).String()
 }
 
-const (
-	sessionCookie = "writ_session"
-	loginCookie   = "writ_login"
-)
+type session = websession.Session
 
-type session struct {
-	Email   string `json:"email"`
-	Name    string `json:"name"`
-	CSRF    string `json:"csrf"`
-	Expires int64  `json:"exp"`
-}
-
-type pendingLogin struct {
-	State, Nonce, Verifier, Next string
-	Expires                      int64 `json:"exp"`
+// auth signs approvers in and reads their sessions.
+func (s *Server) auth() *websession.Manager {
+	return &websession.Manager{
+		BaseURL: s.BaseURL, Login: s.Login, Cookie: "writ_session", Key: s.Key, TTL: s.SessionTTL, Log: s.Log, Now: s.Now,
+		Fail: func(w http.ResponseWriter, status int, title, msg string) {
+			s.page(w, status, "message", pageData{Title: title, Message: msg, Link: "/login", LinkText: "Try again"})
+		},
+	}
 }
 
 // Handler returns the site's routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
-	mux.HandleFunc("GET /login", s.login)
-	mux.HandleFunc("GET /callback", s.callback)
+	mux.HandleFunc("GET /healthz", httpx.Healthz)
+	mux.HandleFunc("GET /login", s.auth().SignIn)
+	mux.HandleFunc("GET /callback", s.auth().Callback)
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /{$}", s.list)
 	mux.HandleFunc("GET /r/{id}", s.show)
@@ -140,142 +123,18 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-func (s *Server) secure() bool { return s.BaseURL.Scheme == "https" }
-
-func random() string {
-	b := make([]byte, 24)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-// --- signed cookies ---
-
-func (s *Server) sign(v any) string {
-	b, _ := json.Marshal(v)
-	payload := base64.RawURLEncoding.EncodeToString(b)
-	m := hmac.New(sha256.New, s.Key)
-	m.Write([]byte(payload))
-	return payload + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
-}
-
-func (s *Server) unsign(raw string, v any) bool {
-	payload, mac, ok := strings.Cut(raw, ".")
-	if !ok {
-		return false
-	}
-	m := hmac.New(sha256.New, s.Key)
-	m.Write([]byte(payload))
-	want := base64.RawURLEncoding.EncodeToString(m.Sum(nil))
-	if subtle.ConstantTimeCompare([]byte(mac), []byte(want)) != 1 {
-		return false
-	}
-	b, err := base64.RawURLEncoding.DecodeString(payload)
-	return err == nil && json.Unmarshal(b, v) == nil
-}
-
-// Cookies are Secure whenever BaseURL is https; only a plain-http local
-// development URL gets non-Secure cookies, which browsers wouldn't send
-// otherwise.
-func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge time.Duration) {
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure follows the site's scheme (see above)
-		Name: name, Value: value, Path: "/", MaxAge: int(maxAge.Seconds()),
-		HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (s *Server) clearCookie(w http.ResponseWriter, name string) {
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure follows the site's scheme, as in setCookie
-		Name: name, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (s *Server) session(r *http.Request) (session, bool) {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return session{}, false
-	}
-	var sess session
-	if !s.unsign(c.Value, &sess) || s.now().Unix() > sess.Expires || sess.Email == "" {
-		return session{}, false
-	}
-	return sess, true
-}
-
 // requireSession sends a signed-out visitor to sign in, then back here.
 func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (session, bool) {
-	sess, ok := s.session(r)
+	sess, ok := s.auth().Current(r)
 	if !ok {
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 	}
 	return sess, ok
 }
 
-// safeNext allows only local paths, so the login can't be used to bounce
-// someone to another site.
-func safeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n") {
-		return "/"
-	}
-	return next
-}
-
-// --- sign-in ---
-
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	pl := pendingLogin{
-		State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(),
-		Next: safeNext(r.URL.Query().Get("next")), Expires: s.now().Add(10 * time.Minute).Unix(),
-	}
-	dest, err := s.Login.AuthCodeURL(r.Context(), pl.State, pl.Nonce, pl.Verifier)
-	if err != nil {
-		s.Log.Error("sign-in unavailable", "error", err)
-		s.page(w, http.StatusBadGateway, "message", pageData{Title: "Sign-in unavailable", Message: "The identity provider can't be reached. Try again shortly."})
-		return
-	}
-	s.setCookie(w, loginCookie, s.sign(pl), 10*time.Minute)
-	http.Redirect(w, r, dest, http.StatusFound)
-}
-
-func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
-	fail := func(msg string, err error) {
-		s.Log.Warn("sign-in failed", "reason", msg, "error", err)
-		s.page(w, http.StatusUnauthorized, "message", pageData{Title: "Sign-in failed", Message: msg, Link: "/login", LinkText: "Try again"})
-	}
-	c, err := r.Cookie(loginCookie)
-	var pl pendingLogin
-	if err != nil || !s.unsign(c.Value, &pl) || s.now().Unix() > pl.Expires {
-		fail("This sign-in expired or was started in another browser.", err)
-		return
-	}
-	s.clearCookie(w, loginCookie) // single use
-	q := r.URL.Query()
-	if e := q.Get("error"); e != "" {
-		fail("The identity provider refused the sign-in ("+e+").", nil)
-		return
-	}
-	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(pl.State)) != 1 {
-		fail("This sign-in doesn't match the one this browser started.", nil)
-		return
-	}
-	claims, err := s.Login.Exchange(r.Context(), q.Get("code"), pl.Nonce, pl.Verifier)
-	if err != nil {
-		fail("The identity provider's answer couldn't be verified.", err)
-		return
-	}
-	ttl := s.SessionTTL
-	if ttl <= 0 {
-		ttl = 8 * time.Hour
-	}
-	sess := session{Email: strings.ToLower(claims.Email), Name: claims.Name, CSRF: random(), Expires: s.now().Add(ttl).Unix()}
-	s.setCookie(w, sessionCookie, s.sign(sess), ttl)
-	s.Log.Info("approver signed in", "email", sess.Email)
-	http.Redirect(w, r, safeNext(pl.Next), http.StatusFound)
-}
-
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if sess, ok := s.session(r); ok && s.formCSRF(r, sess) {
-		s.clearCookie(w, sessionCookie)
+	if sess, ok := s.auth().Current(r); ok && s.formCSRF(r, sess) {
+		s.auth().SignOut(w)
 	}
 	s.page(w, http.StatusOK, "message", pageData{Title: "Signed out", Message: "You're signed out.", Link: "/", LinkText: "Sign in again"})
 }
@@ -337,7 +196,7 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.session(r)
+	sess, ok := s.auth().Current(r)
 	if !ok {
 		http.Redirect(w, r, "/login?next="+url.QueryEscape("/r/"+r.PathValue("id")), http.StatusSeeOther)
 		return
@@ -385,33 +244,40 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 
 // mayApprove asks policy; any error means no.
 func (s *Server) mayApprove(ctx context.Context, sess session, req approval.Request) (bool, []string) {
-	d, err := s.Policy.DecideApprover(ctx, policy.ApproverInput{
-		Approver: policy.Approver{Email: sess.Email, Name: sess.Name, Issuer: s.Issuer},
-		Request: policy.ApprovalRequest{
-			ID: req.ID, Upstream: req.Upstream, Tool: req.Tool, Class: req.Class,
-			Agent: req.Agent, OnBehalfOf: req.OnBehalfOf, Resources: req.Resources, Reasons: req.Reasons,
-		},
-	})
+	reasons, err := approval.Refusal(ctx, s.Policy, policy.Approver{Email: sess.Email, Name: sess.Name, Issuer: s.Issuer}, req)
 	if err != nil {
 		s.Log.Error("approver policy failed; refusing", "approval", req.ID, "error", err)
-		return false, []string{"the approver policy could not be evaluated"}
 	}
-	if !d.Allow && len(d.Reasons) == 0 {
-		d.Reasons = []string{"policy gave no reason"}
-	}
-	return d.Allow, d.Reasons
+	return len(reasons) == 0, reasons
 }
 
+// pretty indents JSON for a page.
 func pretty(raw json.RawMessage) string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return ""
 	}
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
+	var out bytes.Buffer
+	if json.Indent(&out, raw, "", "  ") != nil {
 		return string(raw)
 	}
-	b, _ := json.MarshalIndent(v, "", "  ")
-	return string(b)
+	return escapeInvisible(out.String())
+}
+
+// escapeInvisible writes characters that don't show, or that reorder text
+// around them (bidirectional overrides, zero-width spaces), as \u escapes,
+// so an agent can't make arguments look like something else.
+func escapeInvisible(s string) string {
+	var out strings.Builder
+	for _, c := range s {
+		if c == ' ' || !unicode.In(c, unicode.Cf, unicode.Zs, unicode.Co) {
+			out.WriteRune(c)
+			continue
+		}
+		for _, u := range utf16.Encode([]rune{c}) {
+			fmt.Fprintf(&out, `\u%04x`, u)
+		}
+	}
+	return out.String()
 }
 
 type pageData struct {

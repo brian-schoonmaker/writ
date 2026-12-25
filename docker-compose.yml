@@ -10,6 +10,11 @@ x-sim-key: &sim-key rnd_sim_demo_key_not_a_secret
 # Entra ID), put its client secret in the environment instead.
 x-dev-oidc-secret: &dev-oidc-secret dev_oidc_secret_not_a_secret
 
+# The token the gateways' admin APIs demand. make start keeps it in
+# .writ/admin-token, where the writ CLI finds it. Unset, each gateway makes
+# its own in /data.
+x-admin-token: &admin-token ${WRIT_ADMIN_TOKEN:-}
+
 services:
   # Development OPA bundle service: serves ./policies as an OPA bundle,
   # rebuilt on every poll, so policy edits apply to running gateways within
@@ -47,9 +52,11 @@ services:
       - -policy-config=/etc/writ/opa.yaml
       - -identity-dir=/data
       - -v
+    environment:
+      WRIT_ADMIN_TOKEN: *admin-token
     ports:
       - "8790:8790"
-      # Admin API (audit log): published on the host's loopback only.
+      # Admin API: published on the host's loopback only.
       - "127.0.0.1:9790:9790"
     volumes:
       - audit-generic:/data
@@ -101,12 +108,13 @@ services:
       - -otel-endpoint=http://jaeger:4318
       - -v
     environment:
+      WRIT_ADMIN_TOKEN: *admin-token
       RENDER_API_KEY: *sim-key
       WRIT_OIDC_CLIENT_SECRET: *dev-oidc-secret
       WRIT_APPROVALS_WEBHOOK: http://inbox:8797/hook
     ports:
       - "8791:8791"
-      # Admin API (audit log): published on the host's loopback only.
+      # Admin API: published on the host's loopback only.
       - "127.0.0.1:9791:9791"
       # Approvals site: loopback here; put it behind your SSO-aware ingress
       # (with HTTPS) in production.
@@ -202,6 +210,8 @@ services:
       - -policy-config=/etc/writ/opa.yaml
       - -identity-dir=/data
       - -v
+    environment:
+      WRIT_ADMIN_TOKEN: *admin-token
     ports:
       - "8793:8793"
       - "127.0.0.1:9793:9793"

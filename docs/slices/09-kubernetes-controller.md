@@ -1,6 +1,6 @@
 # Slice 9: Kubernetes controller
 
-**Status:** done · **Cost:** offline (kind) · **Script:** [`scripts/validate/slice-09.sh`](../../scripts/validate/slice-09.sh)
+**Status:** done · **Cost:** offline (kind)
 
 ## Goal
 
@@ -30,16 +30,9 @@ kubectl apply WritPolicy ──▶ writ-controller ──bundle (ETag, 1–2s po
 kubectl apply MCPUpstream ─▶ writ-controller ──creates──▶ ConfigMap + Deployment + Service (writ-gw-<name>)
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=9
-```
-
-Expected: `All 32 checks passed.` It creates the `writ` kind cluster (a few
-minutes the first time), exercises it, and deletes it at the end; use
-`KEEP_RUNNING=1` to keep it.
+`internal/controller` and `api/v1alpha1`: `make test`. On a real cluster, `test/kind/controller_test.go`: `make test-kind`.
 
 ## Validate by hand
 

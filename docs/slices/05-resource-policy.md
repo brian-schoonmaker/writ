@@ -1,6 +1,6 @@
 # Slice 5: Resource-aware policy (protected environments)
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-05.sh`](../../scripts/validate/slice-05.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -35,16 +35,9 @@ To use this with real Render, run `list_services` through the gateway, note
 each service's `environmentId`, and add those IDs to
 `upstreams.render.environments` in `policies/writ/data.json`.
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=5
-```
-
-Expected: `All 22 checks passed.` The script briefly unprotects production
-in `policies/writ/data.json` and restores it; it refuses to run if
-`policies/` has uncommitted changes.
+`internal/render` (resolver), `internal/rendersim`, and `scenarios/10`: `make test`.
 
 ## Validate by hand
 
@@ -115,7 +108,7 @@ Expected: `writ: denied by policy: could not determine the environment of servic
 ### 8. The audit log shows what each decision looked at
 
 ```sh
-curl -s 'http://localhost:9791/audit/events?tool=trigger_deploy&limit=3' | jq -c '.events[] | {outcome, resources: [.resources[]? | {id, environmentId}]}'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" 'http://localhost:9791/audit/events?tool=trigger_deploy&limit=3' | jq -c '.events[] | {outcome, resources: [.resources[]? | {id, environmentId}]}'
 ```
 
 Expected: staging `ok`, production `denied`, and the unknown service `denied`

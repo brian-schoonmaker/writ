@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/lab"
 	"github.com/brian-schoonmaker/writ/internal/labapi"
 	"github.com/brian-schoonmaker/writ/internal/labui"
@@ -62,15 +63,11 @@ func labCmd(args []string) error {
 	sessionKeyEnv := fs.String("session-key-env", "", "environment variable holding a base64 key (32+ bytes) for session cookies, so sessions survive restarts (default: a new key each start)")
 	_ = fs.Parse(args)
 
-	host, _, err := net.SplitHostPort(*listen)
+	_, _, err := net.SplitHostPort(*listen)
 	if err != nil {
 		return fmt.Errorf("-listen: %w", err)
 	}
-	loopback := host == "localhost"
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		loopback = true
-	}
-	if !loopback && *oidcIssuer == "" {
+	if !httpx.Loopback(*listen) && *oidcIssuer == "" {
 		return errors.New("-listen: the lab can create tokens, approve calls, and write files, so beyond loopback it needs sign-in: pass -oidc-issuer and -public-url (or listen on 127.0.0.1)")
 	}
 	abs, err := filepath.Abs(*dir)
@@ -153,33 +150,23 @@ func labAuth(ctx context.Context, f labAuthFlags, log *slog.Logger) (*labapi.Aut
 		return nil, nil, err
 	}
 
-	var cfg []byte
+	octx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var opa *policy.OPA
 	if f.policyConfig != "" {
-		if cfg, err = policy.LoadOPAConfig(f.policyConfig); err != nil {
+		cfg, err := policy.LoadOPAConfig(f.policyConfig)
+		if err != nil {
+			return nil, nil, err
+		}
+		if opa, err = policy.NewOPA(octx, cfg, "writ-lab"); err != nil {
 			return nil, nil, err
 		}
 	} else {
 		// Writ's own Rego and settings, built into this binary.
-		tarball, _, err := policy.BuildBundleFS(policies.FS)
-		if err != nil {
+		if opa, _, err = policy.NewOPAFromFS(octx, policies.FS, "writ-lab"); err != nil {
 			return nil, nil, err
 		}
-		dir, err := os.MkdirTemp("", "writ-lab-policy-")
-		if err != nil {
-			return nil, nil, err
-		}
-		path := filepath.Join(dir, "bundle.tar.gz")
-		if err := os.WriteFile(path, tarball, 0o600); err != nil {
-			return nil, nil, err
-		}
-		cfg = []byte("bundles:\n  writ:\n    resource: file://" + path + "\n")
 		log.Info("lab policy: Writ's built-in policy (who may use the lab: data.writ.lab_access in policies/writ/data.json)")
-	}
-	octx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	opa, err := policy.NewOPA(octx, cfg, "writ-lab")
-	if err != nil {
-		return nil, nil, err
 	}
 	provider := &oidc.Provider{
 		Issuer: f.issuer, ClientID: f.clientID, ClientSecret: secret,

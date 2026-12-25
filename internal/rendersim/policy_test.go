@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
+	"github.com/brian-schoonmaker/writ/policies"
 )
 
 // renderGateway wires the full Render path: simulator, Render adapter,
@@ -26,15 +26,9 @@ func renderGateway(t *testing.T) (*mcp.ClientSession, *audit.SQLite) {
 	ctx := context.Background()
 	ts := startSim(t)
 
-	tarball, _, err := policy.BuildBundle("../../policies")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundle := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	_ = os.WriteFile(bundle, tarball, 0o600)
 	octx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	engine, err := policy.NewOPA(octx, []byte("bundles:\n  writ:\n    resource: file://"+bundle+"\n"), "test")
+	engine, _, err := policy.NewOPAFromFS(octx, policies.FS, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +76,17 @@ func TestProtectedEnvironments(t *testing.T) {
 		{"list_deploys", "srv-sim-prod-api", nil, ""},
 		{"get_service", "srv-sim-prod-api", nil, ""},
 		{"trigger_deploy", "srv-does-not-exist", nil, "could not determine the environment of service srv-does-not-exist"},
+		// Destructive tools that don't name a service could change production.
+		{"approve_blueprint", "", map[string]any{"blueprintId": "exs-1"}, "could not determine the environment of blueprint exs-1"},
+		{"update_blueprint", "", map[string]any{"blueprintId": "exs-1", "name": "x"}, "could not determine the environment of blueprint exs-1"},
+		{"cancel_flow_run", "", nil, "the call names no serviceId"},
+		{"trigger_deploy", "", nil, "the call names no serviceId"},
 	}
 	for _, tc := range tests {
-		args := map[string]any{"serviceId": tc.service}
+		args := map[string]any{}
+		if tc.service != "" {
+			args["serviceId"] = tc.service
+		}
 		for k, v := range tc.args {
 			args[k] = v
 		}
@@ -107,8 +109,8 @@ func TestProtectedEnvironments(t *testing.T) {
 
 	// The audit log records the resources each decision considered.
 	denied, _ := db.List(context.Background(), audit.Query{Outcome: audit.Denied})
-	if len(denied) != 3 {
-		t.Fatalf("want 3 denied events, got %d", len(denied))
+	if len(denied) != 7 {
+		t.Fatalf("want 7 denied events, got %d", len(denied))
 	}
 	var res []policy.Resource
 	if err := json.Unmarshal(denied[0].Resources, &res); err != nil || len(res) != 1 ||

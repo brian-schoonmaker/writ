@@ -1,6 +1,6 @@
 # Slice 10: Workload identity on Kubernetes
 
-**Status:** done · **Cost:** offline (kind) · **Script:** [`scripts/validate/slice-10.sh`](../../scripts/validate/slice-10.sh)
+**Status:** done · **Cost:** offline (kind)
 
 ## Goal
 
@@ -34,15 +34,9 @@ agent pod ── projected token (aud writ:render, 10m) ──▶ gateway POST /
 agent pod ── Authorization: Bearer <Writ token> ──▶ /mcp  (policy, scopes, audit as usual)
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=10
-```
-
-Expected: `All 31 checks passed.` It creates the `writ` kind cluster,
-exercises it, and deletes it; `KEEP_RUNNING=1` keeps it.
+`internal/exchange`: `make test`. On a real cluster, `test/kind/identity_test.go`: `make test-kind`.
 
 ## Validate by hand
 
@@ -115,6 +109,7 @@ audience), `unauthorized_client` (no grant for `default`), `invalid_scope`
 ### 6. See who acted
 
 ```sh
+export WRIT_ADMIN_TOKEN=$(k -n writ-demo exec deploy/writ-gw-render -- writ admin-token -file /data/admin-token)
 ./bin/writ audit tail -url http://localhost:9794 -n 3
 ./bin/writ token list -url http://localhost:9794
 ```

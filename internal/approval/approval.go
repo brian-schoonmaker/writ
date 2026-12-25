@@ -1,8 +1,8 @@
 // Package approval holds tool calls that policy says need a human's approval.
 //
 // The gateway creates a Request and waits on it. An approver resolves it on
-// the approvals page (signed in with SSO; package approvalweb) or through
-// the admin API (writ approve / writ deny).
+// the approvals site (signed in with SSO; package approvalweb) or, on a
+// gateway without one, through the admin API (writ approve / writ deny).
 // Requests that nobody resolves expire and count as denied. Pending requests
 // live in memory: if the gateway stops, the waiting calls end too.
 package approval
@@ -32,16 +32,20 @@ const (
 	Canceled Status = "canceled" // the agent gave up waiting
 )
 
-// Request is one call awaiting approval. Args are already redacted.
+// Request is one call awaiting approval. Args are complete except for the
+// values listed in Hidden.
 type Request struct {
-	ID        string          `json:"id"`
-	Status    Status          `json:"status"`
-	Created   time.Time       `json:"created"`
-	Expires   time.Time       `json:"expires"`
-	Upstream  string          `json:"upstream"`
-	Tool      string          `json:"tool"`
-	Class     string          `json:"class"`
-	Args      json.RawMessage `json:"args"`
+	ID       string          `json:"id"`
+	Status   Status          `json:"status"`
+	Created  time.Time       `json:"created"`
+	Expires  time.Time       `json:"expires"`
+	Upstream string          `json:"upstream"`
+	Tool     string          `json:"tool"`
+	Class    string          `json:"class"`
+	Args     json.RawMessage `json:"args"`
+	// Hidden lists the arguments whose values Args leaves out because they
+	// look like secrets, e.g. "envVars[0].value". Approvers are told.
+	Hidden    []string        `json:"hidden,omitempty"`
 	Resources json.RawMessage `json:"resources,omitempty"`
 	Reasons   []string        `json:"reasons"`
 	Client    string          `json:"client"`
@@ -62,7 +66,7 @@ type Request struct {
 	done chan struct{}
 }
 
-// Errors from Resolve.
+// Errors from ResolveVia.
 var (
 	ErrNotFound        = errors.New("approval request not found")
 	ErrAlreadyResolved = errors.New("approval request already resolved")
@@ -145,11 +149,6 @@ const (
 	// the approver policy applied as on the approvals site.
 	ViaLab = "lab"
 )
-
-// Resolve approves or denies a pending request through the admin API.
-func (s *Store) Resolve(id string, approve bool, approver, comment string) (Request, error) {
-	return s.ResolveVia(id, approve, approver, comment, ViaAdmin)
-}
 
 // ResolveVia approves or denies a pending request, recording how the
 // approver was identified.

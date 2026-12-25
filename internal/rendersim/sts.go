@@ -4,12 +4,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -63,7 +63,7 @@ func (s *STS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !s.authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="render-simulator-sts"`)
-		writeJSONStatus(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
+		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
 		return
 	}
 	s.mu.Lock()
@@ -74,7 +74,7 @@ func (s *STS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/oauth/token":
 		if r.PostFormValue("grant_type") != "client_credentials" {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
 			return
 		}
 		b := make([]byte, 24)
@@ -82,7 +82,7 @@ func (s *STS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		key := "rnd_sts_" + base64.RawURLEncoding.EncodeToString(b)
 		now := s.now()
 		s.keys[key] = stsKey{issued: now, expires: now.Add(s.TTL)}
-		writeJSONStatus(w, http.StatusOK, map[string]any{"access_token": key, "token_type": "Bearer", "expires_in": int(s.TTL.Seconds())})
+		httpx.JSON(w, http.StatusOK, map[string]any{"access_token": key, "token_type": "Bearer", "expires_in": int(s.TTL.Seconds())})
 	case r.Method == http.MethodPost && r.URL.Path == "/oauth/revoke":
 		n := 0
 		for k, v := range s.keys {
@@ -92,7 +92,7 @@ func (s *STS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				n++
 			}
 		}
-		writeJSONStatus(w, http.StatusOK, map[string]int{"revoked": n})
+		httpx.JSON(w, http.StatusOK, map[string]int{"revoked": n})
 	case r.Method == http.MethodGet && r.URL.Path == "/oauth/keys":
 		type view struct {
 			Fingerprint string    `json:"fingerprint"`
@@ -113,14 +113,8 @@ func (s *STS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = append(out, view{upstream.Fingerprint(k), v.issued, v.expires, st})
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Issued.Before(out[j].Issued) })
-		writeJSONStatus(w, http.StatusOK, map[string]any{"keys": out})
+		httpx.JSON(w, http.StatusOK, map[string]any{"keys": out})
 	default:
 		http.NotFound(w, r)
 	}
-}
-
-func writeJSONStatus(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

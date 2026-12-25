@@ -1,6 +1,6 @@
 # Slice 7: Agent identity
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-07.sh`](../../scripts/validate/slice-07.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -15,7 +15,7 @@ instead of a self-reported client name.
 |---|---|---|
 | Token issuer | `internal/identity` | Ed25519 JWTs, RFC 8693 delegation (`sub` = person, `act.sub` = agent), 15m default / 24h max, per-gateway key and audience, persistent revocation. |
 | Verification | `identity.Middleware` | Bad, expired, tampered, revoked, or foreign tokens → 401 with a `WWW-Authenticate` challenge; sessions bound to identity (403 on reuse). |
-| Admin API | `POST /tokens`, `GET /tokens`, `POST /tokens/{id}/revoke`, `GET /.well-known/jwks.json` | On the localhost admin listener; issuing and revoking need the `X-Writ-Admin` header. |
+| Admin API | `POST /tokens`, `GET /tokens`, `POST /tokens/{id}/revoke`, `GET /.well-known/jwks.json` | On the localhost admin listener; every request needs the gateway's admin token ([ADR 0022](../adr/0022-admin-token.md)). |
 | CLI | `writ token issue / list / revoke` | `-agent`, `-for`, `-task`, `-scope render:read`, `-ttl`. |
 | Policy | `policies/writ/authz.rego` | Hierarchical scopes (`read` < `write` < `destructive`, `:*`, `*`); `allow_anonymous`. 13 new Rego tests (37 total). |
 | Audit and approvals | `internal/audit`, `internal/approval` | `agent`, `on_behalf_of`, `token_id`; the `WHO` column shows `deploy-bot for alice`. |
@@ -34,16 +34,9 @@ Scopes, from least to most:
 Scopes never bypass other rules: a `*` token still can't deploy to a
 protected environment.
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=7
-```
-
-Expected: `All 41 checks passed.` The script briefly turns off anonymous
-access in `policies/writ/data.json` and restores it; it refuses to run if
-`policies/` has uncommitted changes.
+`internal/identity`, `internal/adminapi`, `scenarios/01`, `06`, and `08`, and `TestTokensAndLeastPrivilegeReport` in `cmd/writ`: `make test`.
 
 ## Validate by hand
 

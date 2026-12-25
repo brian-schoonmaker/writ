@@ -45,6 +45,9 @@ export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanP
         <summary className="muted">Arguments</summary>
         <pre className="response">{JSON.stringify(a.args ?? {}, null, 2)}</pre>
       </details>
+      {a.hidden && a.hidden.length > 0 && (
+        <p className="muted">Not shown, because the names look like secrets: {a.hidden.join(", ")}</p>
+      )}
       <div className="grid" style={{ marginTop: 12 }}>
         <Field label="Decide as" hint={signedIn ? "you, as signed in" : "the approver policy checks who may decide"}>
           <input list="lab-people" value={by} readOnly={signedIn} onChange={(e) => setBy(e.target.value)} />

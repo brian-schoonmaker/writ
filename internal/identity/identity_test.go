@@ -201,31 +201,19 @@ func TestMiddleware(t *testing.T) {
 	}
 }
 
-func TestAdminRequiresCSRFHeader(t *testing.T) {
+func TestActive(t *testing.T) {
+	ctx := context.Background()
 	iss := open(t, t.TempDir(), "writ:render")
-	mux := http.NewServeMux()
-	iss.Register(mux)
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
+	_, live := issue(t, iss, identity.Grant{Agent: "a", Scopes: []string{"*"}})
+	_, revoked := issue(t, iss, identity.Grant{Agent: "a", Scopes: []string{"*"}})
+	if _, err := iss.Revoke(ctx, revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, short := issue(t, iss, identity.Grant{Agent: "a", Scopes: []string{"*"}, TTL: time.Nanosecond})
 
-	body := `{"agent":"a","scopes":["render:read"]}`
-	resp, err := http.Post(ts.URL+"/tokens", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("no CSRF header: %d, want 403", resp.StatusCode)
-	}
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/tokens", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(identity.CSRFHeader, "1")
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("with header: %d, want 200", resp.StatusCode)
+	for id, want := range map[string]error{live.ID: nil, revoked.ID: identity.ErrRevoked, short.ID: identity.ErrExpired, "tok_nope": identity.ErrNotFound} {
+		if err := iss.Active(ctx, id); !errors.Is(err, want) {
+			t.Errorf("Active(%s) = %v, want %v", id, err, want)
+		}
 	}
 }

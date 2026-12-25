@@ -1,6 +1,6 @@
 # Slice 4: Tool classes and policy (OPA)
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-04.sh`](../../scripts/validate/slice-04.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -35,16 +35,9 @@ agent → gateway
             allow → forward to upstream                   (audit: ok / tool_error / …)
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=4
-```
-
-Expected: `All 32 checks passed.` The script switches Render to read-only by
-editing `policies/writ/data.json` and restores it on exit. It refuses to run if
-`policies/` has uncommitted changes.
+`internal/policy`, `policies/writ/*_test.rego`, `scenarios/07` and `09`, and `TestPolicyEditsReachARunningGateway` in `cmd/writ`: `make test`.
 
 ## Validate by hand
 
@@ -134,7 +127,7 @@ profile corrects that, so read-only agents can still find their workspace.
 
 ```sh
 ./bin/writ audit tail -url http://localhost:9791 -n 4
-curl -s 'http://localhost:9791/audit/events?outcome=denied&limit=1' | jq -c '.events[0] | {tool, class, outcome, decisionId, policyRevision}'
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" 'http://localhost:9791/audit/events?outcome=denied&limit=1' | jq -c '.events[0] | {tool, class, outcome, decisionId, policyRevision}'
 ```
 
 Expected: a table with `OUTCOME` `denied`, `CLASS` `destructive`, and the

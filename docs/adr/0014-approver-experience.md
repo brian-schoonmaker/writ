@@ -2,6 +2,9 @@
 
 Date: 2026-11-29 · Status: accepted
 
+> **Updated by [ADR 0022](0022-admin-token.md):** beside an approvals site, the admin API can't
+> decide requests.
+
 ## Context
 
 Since slice 6, a call that policy sends for approval is resolved through the

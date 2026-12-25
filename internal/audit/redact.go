@@ -2,7 +2,10 @@ package audit
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 // Redacted replaces values whose keys look sensitive.
@@ -37,28 +40,64 @@ func Redact(raw json.RawMessage) json.RawMessage {
 }
 
 func redact(v any) any {
+	r := redactor{text: func(s string) string { return truncate(s, maxStringLen) }}
+	return r.walk("", v)
+}
+
+// redactor copies a JSON value with sensitive values replaced, noting where.
+type redactor struct {
+	text   func(string) string
+	hidden []string
+}
+
+func (r *redactor) walk(path string, v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		m := make(map[string]any, len(x))
 		for k, val := range x {
+			p := strings.TrimPrefix(path+"."+k, ".")
 			if sensitiveKey.MatchString(k) {
 				m[k] = Redacted
+				r.hidden = append(r.hidden, p)
 			} else {
-				m[k] = redact(val)
+				m[k] = r.walk(p, val)
 			}
 		}
 		return m
 	case []any:
 		s := make([]any, len(x))
 		for i, val := range x {
-			s[i] = redact(val)
+			s[i] = r.walk(fmt.Sprintf("%s[%d]", path, i), val)
 		}
 		return s
 	case string:
-		return truncate(x, maxStringLen)
+		return r.text(x)
 	default:
 		return x
 	}
+}
+
+// MaxReviewBytes is the most argument JSON an approver is asked to read.
+const MaxReviewBytes = 16 << 10
+
+// ErrTooLongToReview means a call's arguments can't be shown in full.
+var ErrTooLongToReview = fmt.Errorf("its arguments are over %d KB, too long to show an approver in full", MaxReviewBytes>>10)
+
+// Review prepares arguments for the person who decides on them. Unlike
+// Redact it never shortens anything without saying so: secrets are replaced
+// and their paths returned in hidden, and arguments too long to show in full
+// are an error.
+func Review(args map[string]any) (shown json.RawMessage, hidden []string, err error) {
+	r := redactor{text: func(s string) string { return s }}
+	b, err := json.Marshal(r.walk("", args))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(b) > MaxReviewBytes {
+		return nil, nil, ErrTooLongToReview
+	}
+	slices.Sort(r.hidden)
+	return b, r.hidden, nil
 }
 
 func mustJSON(v any) json.RawMessage {

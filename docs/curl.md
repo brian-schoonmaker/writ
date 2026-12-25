@@ -83,3 +83,12 @@ curl -s "$URL" "${H[@]}" -H "Mcp-Session-Id: $SID" \
   pipe through `sed -n 's/^data: //p'` before `jq`.
 - From slice 7 the Writ gateway requires a bearer token; add
   `-H "Authorization: Bearer $TOKEN"` to every request.
+
+## The admin API
+
+Tokens, approvals, and the audit log are on another port, and every request
+needs the gateway's admin token. `make start` keeps it in `.writ/admin-token`:
+
+```sh
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" http://localhost:9791/audit/events?limit=3 | jq
+```

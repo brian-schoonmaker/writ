@@ -3,13 +3,12 @@ package approvalweb_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approvalweb"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/devidp"
+	"github.com/brian-schoonmaker/writ/internal/e2e"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
@@ -46,7 +46,7 @@ type env struct {
 }
 
 // rebuild swaps the site's policy and dashboard.
-func (e *env) rebuild(t *testing.T, pol approvalweb.Policy, d *approvalweb.Dashboard) {
+func (e *env) rebuild(t *testing.T, pol approval.ApproverPolicy, d *approvalweb.Dashboard) {
 	t.Helper()
 	e.srv.Policy, e.srv.Dashboard = pol, d
 	e.site.Config.Handler = e.srv.Handler()
@@ -85,48 +85,11 @@ func (e *env) pending(t *testing.T, obo string) approval.Request {
 	return r
 }
 
-// browser is an HTTP client with cookies that follows redirects.
-func browser(_ *testing.T) *http.Client {
-	jar, _ := cookiejar.New(nil)
-	return &http.Client{Jar: jar, Timeout: 10 * time.Second}
-}
-
-func get(t *testing.T, c *http.Client, u string) (int, string) {
-	t.Helper()
-	resp, err := c.Get(u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
-}
-
-var userLink = regexp.MustCompile(`href="(/authorize/as\?[^"]+)"`)
-
 // signIn opens path, gets bounced to the IdP, and picks user.
 func (e *env) signIn(t *testing.T, c *http.Client, path, user string) (int, string) {
 	t.Helper()
-	_, html := get(t, c, e.site.URL+path)
-	for _, m := range userLink.FindAllStringSubmatch(html, -1) {
-		link := strings.ReplaceAll(m[1], "&amp;", "&")
-		if strings.HasSuffix(link, "user="+url.QueryEscape(user)) {
-			return get(t, c, e.idp.URL+link)
-		}
-	}
-	t.Fatalf("no sign-in link for %s on the IdP page:\n%s", user, html)
-	return 0, ""
-}
-
-var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
-
-func csrf(t *testing.T, html string) string {
-	t.Helper()
-	m := csrfField.FindStringSubmatch(html)
-	if m == nil {
-		t.Fatalf("no CSRF token in page:\n%s", html)
-	}
-	return m[1]
+	code, html, _ := e2e.SignIn(t, c, e.site.URL+path, user)
+	return code, html
 }
 
 func post(t *testing.T, c *http.Client, u string, form url.Values, origin string) (int, string) {
@@ -148,14 +111,14 @@ func post(t *testing.T, c *http.Client, u string, form url.Values, origin string
 func TestSharedLinkSignInAndApprove(t *testing.T) {
 	e := setup(t)
 	r := e.pending(t, "alice")
-	c := browser(t)
+	c := e2e.NewClient()
 
 	// The shared link sends a signed-out approver through SSO and back.
 	code, html := e.signIn(t, c, "/r/"+r.ID, "bob@example.com")
 	if code != 200 || !strings.Contains(html, "trigger_deploy on render") || !strings.Contains(html, `value="approve"`) {
 		t.Fatalf("after sign-in: %d\n%s", code, html)
 	}
-	code, html = post(t, c, e.site.URL+"/r/"+r.ID, url.Values{"csrf": {csrf(t, html)}, "action": {"approve"}, "comment": {"looks good"}}, e.site.URL)
+	code, html = post(t, c, e.site.URL+"/r/"+r.ID, url.Values{"csrf": {e2e.CSRF(t, html)}, "action": {"approve"}, "comment": {"looks good"}}, e.site.URL)
 	if code != 200 || !strings.Contains(html, "approved") {
 		t.Fatalf("approve: %d\n%s", code, html)
 	}
@@ -168,14 +131,14 @@ func TestSharedLinkSignInAndApprove(t *testing.T) {
 func TestPolicyRefusesNonApprover(t *testing.T) {
 	e := setup(t)
 	r := e.pending(t, "alice")
-	c := browser(t)
+	c := e2e.NewClient()
 	_, html := e.signIn(t, c, "/r/"+r.ID, "mallory@example.net")
 	if strings.Contains(html, `value="approve"`) || !strings.Contains(html, "mallory@example.net is not an approver") {
 		t.Fatalf("non-approver should see no buttons:\n%s", html)
 	}
 	// Forging the form anyway (with mallory's own valid CSRF token).
 	for _, action := range []string{"approve", "deny"} {
-		code, _ := post(t, c, e.site.URL+"/r/"+r.ID, url.Values{"csrf": {csrf(t, html)}, "action": {action}}, "")
+		code, _ := post(t, c, e.site.URL+"/r/"+r.ID, url.Values{"csrf": {e2e.CSRF(t, html)}, "action": {action}}, "")
 		if code != http.StatusForbidden {
 			t.Errorf("%s by non-approver: %d", action, code)
 		}
@@ -188,9 +151,9 @@ func TestPolicyRefusesNonApprover(t *testing.T) {
 func TestCSRFAndOrigin(t *testing.T) {
 	e := setup(t)
 	r := e.pending(t, "alice")
-	c := browser(t)
+	c := e2e.NewClient()
 	_, html := e.signIn(t, c, "/r/"+r.ID, "bob@example.com")
-	token := csrf(t, html)
+	token := e2e.CSRF(t, html)
 	for name, tc := range map[string]struct {
 		form   url.Values
 		origin string
@@ -235,7 +198,7 @@ func TestSignedOutCantSeeOrResolve(t *testing.T) {
 
 func TestForgedSessionCookieRejected(t *testing.T) {
 	e := setup(t)
-	c := browser(t)
+	c := e2e.NewClient()
 	u, _ := url.Parse(e.site.URL)
 	// A well-formed cookie claiming to be bob, with a made-up signature.
 	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"email":"bob@example.com","csrf":"x","exp":9999999999}`))
@@ -253,24 +216,15 @@ func TestForgedSessionCookieRejected(t *testing.T) {
 
 func TestOpenRedirectBlocked(t *testing.T) {
 	e := setup(t)
-	c := browser(t)
-	var final string
-	c.CheckRedirect = func(req *http.Request, _ []*http.Request) error { final = req.URL.String(); return nil }
-	_, html := get(t, c, e.site.URL+"/login?next="+url.QueryEscape("//evil.example/phish"))
-	m := userLink.FindStringSubmatch(html)
-	if m == nil {
-		t.Fatal("no IdP page")
-	}
-	link := strings.ReplaceAll(m[1], "&amp;", "&")
-	get(t, c, e.idp.URL+link)
-	if !strings.HasPrefix(final, e.site.URL+"/") || strings.Contains(final, "evil") {
-		t.Fatalf("landed on %s", final)
+	_, _, landed := e2e.SignIn(t, e2e.NewClient(), e.site.URL+"/login?next="+url.QueryEscape("//evil.example/phish"), "bob@example.com")
+	if !strings.HasPrefix(landed, e.site.URL+"/") || strings.Contains(landed, "evil") {
+		t.Fatalf("landed on %s", landed)
 	}
 }
 
 func TestReplayedCallbackRejected(t *testing.T) {
 	e := setup(t)
-	c := browser(t)
+	c := e2e.NewClient()
 	var callback string
 	c.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
 		if req.URL.Path == "/callback" {
@@ -280,7 +234,7 @@ func TestReplayedCallbackRejected(t *testing.T) {
 	}
 	e.signIn(t, c, "/", "bob@example.com")
 	// Another browser (no login cookie) tries the same callback URL.
-	code, _ := get(t, browser(t), callback)
+	code, _ := e2e.Get(t, e2e.NewClient(), callback)
 	if code != http.StatusUnauthorized {
 		t.Fatalf("replayed callback: %d", code)
 	}
@@ -313,7 +267,7 @@ func (viewerPolicy) DecideViewer(_ context.Context, in policy.ApproverInput) (po
 	return policy.Decision{Reasons: []string{in.Approver.Email + " can't view its dashboard"}}, nil
 }
 
-func withDashboard(t *testing.T, e *env, pol approvalweb.Policy) {
+func withDashboard(t *testing.T, e *env, pol approval.ApproverPolicy) {
 	t.Helper()
 	now := time.Now()
 	events := []audit.Event{
@@ -347,7 +301,7 @@ func TestDashboard(t *testing.T) {
 	e := setup(t)
 	withDashboard(t, e, viewerPolicy{onlyBob})
 	e.pending(t, "alice")
-	c := browser(t)
+	c := e2e.NewClient()
 	code, html := e.signIn(t, c, "/dashboard", "bob@example.com")
 	if code != 200 {
 		t.Fatalf("bob: %d\n%s", code, html)
@@ -372,7 +326,7 @@ func TestDashboard(t *testing.T) {
 		t.Error("recent calls should be newest first")
 	}
 
-	m := browser(t)
+	m := e2e.NewClient()
 	if code, html := e.signIn(t, m, "/dashboard", "mallory@example.net"); code != http.StatusForbidden || !strings.Contains(html, "can&#39;t view its dashboard") {
 		t.Fatalf("mallory: %d\n%s", code, html)
 	}
@@ -381,12 +335,12 @@ func TestDashboard(t *testing.T) {
 func TestDashboardFailsClosed(t *testing.T) {
 	e := setup(t)
 	withDashboard(t, e, onlyBob) // a policy with no dashboard rule
-	c := browser(t)
+	c := e2e.NewClient()
 	if code, _ := e.signIn(t, c, "/dashboard", "bob@example.com"); code != http.StatusForbidden {
 		t.Fatalf("no viewer rule should mean no access: %d", code)
 	}
 	e2 := setup(t) // no dashboard configured
-	if code, _ := e2.signIn(t, browser(t), "/dashboard", "bob@example.com"); code != http.StatusNotFound {
+	if code, _ := e2.signIn(t, e2e.NewClient(), "/dashboard", "bob@example.com"); code != http.StatusNotFound {
 		t.Fatalf("no dashboard: %d", code)
 	}
 }
@@ -398,7 +352,7 @@ func TestDashboardFailsClosed(t *testing.T) {
 func TestBrowserFormPostWithOrigin(t *testing.T) {
 	e := setup(t)
 	r := e.pending(t, "alice")
-	c := browser(t)
+	c := e2e.NewClient()
 	_, html := e.signIn(t, c, "/r/"+r.ID, "bob@example.com")
 	resp, err := c.Get(e.site.URL + "/r/" + r.ID)
 	if err != nil {
@@ -408,11 +362,31 @@ func TestBrowserFormPostWithOrigin(t *testing.T) {
 	if p := resp.Header.Get("Referrer-Policy"); p == "no-referrer" || p == "" {
 		t.Fatalf("Referrer-Policy %q makes browsers send Origin: null on form posts", p)
 	}
-	form := url.Values{"action": {"approve"}, "csrf": {csrf(t, html)}}
+	form := url.Values{"action": {"approve"}, "csrf": {e2e.CSRF(t, html)}}
 	if code, body := post(t, c, e.site.URL+"/r/"+r.ID, form, e.site.URL); code != http.StatusOK {
 		t.Fatalf("browser-style approve: %d %s", code, body)
 	}
 	if got, _ := e.store.Get(r.ID); got.Status != approval.Approved {
 		t.Fatalf("not approved: %+v", got)
+	}
+}
+
+// The approver sees what they approve: no invisible or reordered text, and a
+// note about every value left out.
+func TestRequestPageHidesNothingSilently(t *testing.T) {
+	e := setup(t)
+	r, err := e.store.Submit(context.Background(), approval.Request{
+		Upstream: "render", Tool: "trigger_deploy", Reasons: []string{"production"},
+		Args:   json.RawMessage("{\"serviceId\":\"srv-\u202egnigats\",\"envVars\":[{\"value\":\"[REDACTED]\"}]}"),
+		Hidden: []string{"envVars[0].value"},
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, html := e.signIn(t, e2e.NewClient(), "/r/"+r.ID, "bob@example.com")
+	for _, want := range []string{`srv-\u202egnigats`, "Not shown", "<code>envVars[0].value</code>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page doesn't contain %q:\n%s", want, html)
+		}
 	}
 }

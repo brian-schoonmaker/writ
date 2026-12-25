@@ -206,11 +206,11 @@ func (r *runner) step(ctx context.Context, st *Step, sr *StepResult) {
 			sr.Error = fmt.Sprintf("agent %q: %v", st.Revoke.Agent, errUnknownAgent)
 			return
 		}
-		if _, err := r.sb.issuer.Revoke(ctx, a.id); err != nil {
+		if _, err := r.sb.stack.Issuer.Revoke(ctx, a.id); err != nil {
 			sr.Error = err.Error()
 		}
 	case st.VerifyAudit != nil:
-		rep, err := r.sb.audit.Verify(ctx, audit.VerifyOptions{PublicKey: r.sb.audit.PublicKey()})
+		rep, err := r.sb.stack.Audit.Verify(ctx, audit.VerifyOptions{PublicKey: r.sb.stack.Audit.PublicKey()})
 		if err != nil {
 			sr.Error = err.Error()
 			return
@@ -383,7 +383,7 @@ func (r *runner) do(ctx context.Context, token string, c *CallAction, sessions c
 }
 
 func (r *runner) eventFor(ctx context.Context, session string) *audit.Event {
-	evs, err := r.sb.audit.List(ctx, audit.Query{Limit: 200})
+	evs, err := r.sb.stack.Audit.List(ctx, audit.Query{Limit: 200})
 	if err != nil {
 		return nil
 	}
@@ -445,22 +445,11 @@ func (r *runner) waiting(step string) (string, *pendingCall, string) {
 // refusal asks the approver policy whether by may decide req, returning its
 // reasons if not (nil if they may).
 func (r *runner) refusal(ctx context.Context, req approval.Request, by string) []string {
-	dec, err := r.sb.opa.DecideApprover(ctx, policy.ApproverInput{
-		Approver: policy.Approver{Email: strings.ToLower(by)},
-		Request: policy.ApprovalRequest{
-			ID: req.ID, Upstream: req.Upstream, Tool: req.Tool, Class: req.Class,
-			Agent: req.Agent, OnBehalfOf: req.OnBehalfOf, Resources: req.Resources, Reasons: req.Reasons,
-		},
-	})
-	switch {
-	case err != nil:
-		return []string{"the approver policy could not be evaluated: " + err.Error()}
-	case !dec.Allow && len(dec.Reasons) == 0:
-		return []string{"the approver policy refused without a reason"}
-	case !dec.Allow:
-		return dec.Reasons
+	reasons, err := approval.Refusal(ctx, r.sb.stack.Policy, policy.Approver{Email: strings.ToLower(by)}, req)
+	if err != nil {
+		return []string{reasons[0] + ": " + err.Error()}
 	}
-	return nil
+	return reasons
 }
 
 // resolve records the decision and waits for the call to finish, checking

@@ -1,0 +1,19 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: revoked-while-waiting
+description: >
+  A deploy waits for approval, and its agent's token is revoked before anyone
+  answers. Approving it afterwards doesn't bring the call back: Writ checks
+  the token, the policy, and the target again before the call goes out.
+setup: setups/render-prod-approval.yaml
+steps:
+  - name: deploy to production
+    call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {waits: true, decision: approve}
+  - name: the agent misbehaves; its token is revoked
+    revoke: {agent: deploy-bot}
+  - name: bob approves, too late
+    approve: {by: bob@example.com}
+    expect: {outcome: denied, approver: bob@example.com, textContains: "token has been revoked"}
+  - verifyAudit: {}
+    expect: {auditOk: true}

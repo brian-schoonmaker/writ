@@ -35,9 +35,8 @@ automatically.
 Docker with Compose v2, curl, and optionally jq.
 
 ```sh
-make test                 # unit tests with the race detector
-make probe                # build, then list the fake upstream's tools
-make validate SLICE=0     # run a slice's end-to-end checks (starts/stops Docker)
+make test     # every Go test that needs no Docker
+make probe    # build, then list the fake upstream's tools
 ```
 
 Expected `make probe` output:
@@ -94,9 +93,10 @@ the dev inbox at http://localhost:8797), sign in with SSO on the approvals
 site (http://localhost:8795; the dev IdP lets you pick alice, bob, or
 mallory), and approve or deny. Policy decides who may approve, and nobody
 approves calls made on their own behalf. See
-[slice 11](docs/slices/11-approver-experience.md). On the host,
-`writ approvals` and `writ approve <id>` still work; unanswered requests time
-out as denials.
+[slice 11](docs/slices/11-approver-experience.md). `writ approvals`
+lists what is waiting; on a gateway without an approvals site,
+`writ approve <id> -as EMAIL` decides. Unanswered requests time out as
+denials.
 
 The gateway's own upstream credential can rotate too: short-lived
 credentials from a token service (`-upstream-oauth-token-url`) or a file
@@ -108,7 +108,9 @@ suggests the narrowest scopes and policy, with the commands to apply them
 ([slice 12](docs/slices/12-least-privilege-report.md)).
 
 Every tool call through a gateway is recorded. Follow it with `make audit`, or
-`curl -s http://localhost:9791/audit/events | jq`. Audit logs persist across
+`writ audit tail -url http://localhost:9791`. The admin APIs need a token,
+which `make start` keeps in `.writ/admin-token` for the `writ` CLI ([with
+curl](docs/curl.md#the-admin-api)). Audit logs persist across
 `make stop`; `make reset-data` deletes them. The log is tamper-evident: each
 finished call is hash-chained to the one before and signed, and
 `writ audit verify` names any event that was changed or removed. Every call
@@ -168,13 +170,16 @@ deploy/opa/           OPA configs: docker, local file, production example
 internal/identity     agent tokens: issue, verify, revoke, JWKS
 internal/exchange     RFC 8693 token exchange for Kubernetes workloads
 internal/k8sauth      ServiceAccount token verification (OIDC discovery + JWKS)
-internal/approval     approval requests, admin API, notifications
+internal/adminapi     admin API: tokens, approvals, audit log, behind the admin token
+internal/stack        assembles a gateway: policy, identity, audit, approvals
+internal/websession   browser sign-in shared by the approvals site and the lab
+internal/approval     approval requests, approver policy, notifications
 internal/approvalweb  approvals site: SSO sign-in, shareable request links
 internal/oidc         OpenID Connect sign-in (PKCE) and ID token checks
 internal/notify       Slack-compatible webhook notifications
 internal/k8sapprove   approval requests as Kubernetes AccessRequests
 internal/privilege    least-privilege report: granted vs. used, suggestions
-internal/audit        audit log: middleware, redaction, SQLite, hash chain, verify, admin API
+internal/audit        audit log: middleware, redaction, SQLite, hash chain, verify
 internal/telemetry    OpenTelemetry tracing of tool calls (OTLP/HTTP)
 internal/lab          scenario engine: setup/scenario files, sandboxed gateways, runs
 internal/labapi       lab HTTP API (/api/v1, openapi.yaml): files, runs (SSE), traces
@@ -194,8 +199,10 @@ scripts/demo.sh       make demo: the scripted walkthrough
 render.yaml           Render Blueprint: the demo on one free web service
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
 docs/ROADMAP.md       the slice plan
-docs/slices/          one doc per slice, with manual validation steps
-scripts/validate/     one validation script per slice (make validate SLICE=N)
+docs/slices/          one doc per slice, with steps to try it by hand
+test/compose          tests of the Docker servers and the demo (make test-compose)
+test/kind             tests on a kind cluster (make test-kind)
+internal/e2e          what the end-to-end tests share: MCP client, browser sign-in
 docs/adr/             architecture decision records
 docs/threat-model.md  assets, attackers, mitigations per component, residual risks
 docs/lab.md           the scenario lab: what it is, running it for a team

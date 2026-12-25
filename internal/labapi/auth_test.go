@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,17 +32,9 @@ func (f *fakeLogin) Exchange(context.Context, string, string, string) (oidc.Clai
 // repoOPA is embedded OPA on the repository's Rego and settings.
 func repoOPA(t *testing.T) *policy.OPA {
 	t.Helper()
-	tarball, _, err := policy.BuildBundleFS(policies.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	if err := os.WriteFile(path, tarball, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	o, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "lab-test")
+	o, _, err := policy.NewOPAFromFS(ctx, policies.FS, "lab-test")
 	if err != nil {
 		t.Fatal(err)
 	}

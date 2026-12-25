@@ -1,6 +1,6 @@
 # Slice 13: Short-lived upstream credentials
 
-**Status:** done · **Cost:** offline · **Script:** [`scripts/validate/slice-13.sh`](../../scripts/validate/slice-13.sh)
+**Status:** done · **Cost:** offline
 
 ## Goal
 
@@ -32,15 +32,9 @@ agent ── one MCP session ──▶ gateway ──▶ Render simulator /mcp
 key A after 15s: 401 · revoke all: gateway gets D and retries · agent: every call ok
 ```
 
-## Validate automatically
+## Automated tests
 
-```sh
-cd ~/repos/writ
-make validate SLICE=13
-```
-
-Expected: `All 24 checks passed.` It takes about two minutes because it
-waits for keys to expire.
+`internal/upstream`, and `cmd/writ/credentials_test.go`: `make test`.
 
 ## Validate by hand
 
@@ -71,7 +65,7 @@ In a second terminal (leave it running):
 
 ```sh
 cd ~/repos/writ && make policy-build
-WRIT_POLICY_BUNDLE=$PWD/.writ/policy-bundle.tar.gz WRIT_UPSTREAM_CLIENT_SECRET=sts_dev_secret_not_a_secret ./bin/writ serve -upstream-preset render -upstream-url http://localhost:8091/mcp -listen :8798 -admin-listen 127.0.0.1:9798 -policy-config deploy/opa/local.yaml -upstream-oauth-token-url http://localhost:8091/oauth/token -upstream-oauth-client-id writ-gateway
+WRIT_POLICY_BUNDLE=$PWD/.writ/policy-bundle.tar.gz WRIT_UPSTREAM_CLIENT_SECRET=sts_dev_secret_not_a_secret ./bin/writ serve -upstream-preset render -upstream-url http://localhost:8091/mcp -listen :8798 -admin-listen 127.0.0.1:9798 -admin-token-file .writ/admin-token -policy-config deploy/opa/local.yaml -upstream-oauth-token-url http://localhost:8091/oauth/token -upstream-oauth-client-id writ-gateway
 ```
 
 Its log shows `upstream credential refreshed … source=oauth fingerprint=… expires_in=15s`
@@ -82,7 +76,7 @@ about every 10 seconds.
 Back in the first terminal:
 
 ```sh
-for i in $(seq 1 30); do ./bin/mcpprobe -url http://localhost:8798/mcp call list_services > /dev/null && printf 'ok ' || printf 'FAIL '; curl -s http://localhost:9798/credentials | jq -r .credential.fingerprint; sleep 1; done
+for i in $(seq 1 30); do ./bin/mcpprobe -url http://localhost:8798/mcp call list_services > /dev/null && printf 'ok ' || printf 'FAIL '; curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" http://localhost:9798/credentials | jq -r .credential.fingerprint; sleep 1; done
 ```
 
 Expected: 30 lines of `ok`, with the fingerprint changing every 10 seconds
@@ -93,7 +87,7 @@ or so.
 ```sh
 curl -s -u writ-gateway:sts_dev_secret_not_a_secret -X POST http://localhost:8091/oauth/revoke
 ./bin/mcpprobe -url http://localhost:8798/mcp call list_services | jq -r '.[0].text' | head -c 80; echo
-curl -s http://localhost:9798/credentials | jq .credential
+curl -s -H "Authorization: Bearer $(cat .writ/admin-token)" http://localhost:9798/credentials | jq .credential
 ```
 
 Expected: `{"revoked": N}`, then the services (the call still works: the

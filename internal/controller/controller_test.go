@@ -66,6 +66,23 @@ func TestPolicyData(t *testing.T) {
 	}
 }
 
+// enforce runs a bundle in OPA, as a gateway would.
+func enforce(t *testing.T, tarball []byte) *policy.OPA {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	if err := os.WriteFile(path, tarball, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	engine, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { engine.Close(context.Background()) })
+	return engine
+}
+
 // A bundle built from a WritPolicy is enforced by real OPA.
 func TestBundleFromPolicyIsEnforced(t *testing.T) {
 	tarball, rev, err := controller.BuildBundle(v1.WritPolicySpec{
@@ -75,23 +92,15 @@ func TestBundleFromPolicyIsEnforced(t *testing.T) {
 	if err != nil || len(rev) != 12 {
 		t.Fatalf("build: %v rev=%q", err, rev)
 	}
-	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	_ = os.WriteFile(path, tarball, 0o600)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	engine, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer engine.Close(context.Background())
+	engine := enforce(t, tarball)
 
 	in := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "trigger_deploy", Class: policy.Destructive}}
-	d, _ := engine.Decide(ctx, in)
+	d, _ := engine.Decide(t.Context(), in)
 	if d.Allow || !strings.Contains(strings.Join(d.Reasons, " "), "read-only") || d.Revision != rev {
 		t.Fatalf("decision %+v", d)
 	}
 	in.Tool = policy.ToolInput{Name: "list_services", Class: policy.Read}
-	if d, _ := engine.Decide(ctx, in); !d.Allow {
+	if d, _ := engine.Decide(t.Context(), in); !d.Allow {
 		t.Fatalf("read denied: %+v", d)
 	}
 }
@@ -101,16 +110,8 @@ func TestDefaultBundleRequiresIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	_ = os.WriteFile(path, tarball, 0o600)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	engine, err := policy.NewOPA(ctx, []byte("bundles:\n  writ:\n    resource: file://"+path+"\n"), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer engine.Close(context.Background())
-	d, _ := engine.Decide(ctx, policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}})
+	engine := enforce(t, tarball)
+	d, _ := engine.Decide(t.Context(), policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}})
 	if d.Allow {
 		t.Fatal("the built-in default must deny anonymous calls")
 	}
