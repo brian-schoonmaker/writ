@@ -39,7 +39,7 @@ test-web: ## Type-check, test, and build the lab console, then drive it in a bro
 	cd web/lab && npm run e2e
 
 test-compose: ## Test the Docker servers and the demo, in a Compose project of their own (stop yours first: same ports)
-	go test -tags compose -count=1 -v ./test/compose
+	go test -tags compose -count=1 -timeout 30m -v ./test/compose
 
 test-kind: ## Test Writ on Kubernetes, on a kind cluster of its own
 	go test -tags kind -count=1 -timeout 30m -v ./test/kind
