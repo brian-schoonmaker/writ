@@ -229,6 +229,12 @@ See slices [9](docs/slices/09-kubernetes-controller.md),
 [10](docs/slices/10-workload-identity.md), and
 [11b](docs/slices/11b-kubernetes-approvals.md), and `deploy/k8s/`.
 
+## Security
+
+To report a vulnerability, follow [SECURITY.md](SECURITY.md); please don't open
+a public issue. What Writ defends against, and what it doesn't:
+[docs/threat-model.md](docs/threat-model.md).
+
 ## License
 
 Writ is open core. This repository is licensed under [Apache-2.0](LICENSE);

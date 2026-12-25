@@ -15,6 +15,11 @@ Writ is **open core**:
 To keep that model possible, every contributor must agree to the
 [Contributor License Agreement](CLA.md) before a pull request can be merged.
 
+## Security problems
+
+Report them privately, as [SECURITY.md](SECURITY.md) describes, not in an
+issue or pull request.
+
 ## Workflow
 
 1. Open an issue first for anything larger than a small fix.
