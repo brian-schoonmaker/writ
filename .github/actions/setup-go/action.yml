@@ -1,0 +1,30 @@
+name: Set up Go
+description: >
+  Go as go.mod pins it, with a build cache named for what the job compiles.
+  A cache is saved once, by the first job to finish. With one name for all
+  (setup-go's own cache), that is the job that compiled least, and the others
+  build Kubernetes and OPA from scratch every time.
+inputs:
+  cache:
+    description: Jobs that compile the same way share a name.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: go
+      shell: bash
+      run: |
+        echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ${{ steps.go.outputs.mod }}
+          ${{ steps.go.outputs.build }}
+        key: go-${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+        # After a dependency update, start from what didn't change.
+        restore-keys: go-${{ inputs.cache }}-${{ runner.os }}-
