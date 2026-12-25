@@ -192,7 +192,7 @@ internal/rendersim    offline Render MCP simulator (cmd/rendersim)
 tools/rendercatalog   generates the catalog from Render's source (make render-catalog)
 Dockerfile            one image with every binary
 docker-compose.yml    the servers `make start` runs
-deploy/fs-gateway/    image for Writ + the pinned third-party filesystem MCP server
+deploy/fs-gateway/    the pinned third-party filesystem MCP server for the fs-gateway image
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
 cmd/writ-dev          offline dev IdP and webhook inbox (not for production)

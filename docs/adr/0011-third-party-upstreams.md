@@ -15,9 +15,9 @@ trust boundary is a supply-chain decision as much as an integration one.
   (`writ serve -upstream-cmd …`) and the generic annotation profile. No Writ
   code knows it exists. Its 16 tools publish MCP annotations, so they classify
   without overrides (10 read, 3 write, 3 destructive).
-- **Its own image per server runtime.** `deploy/fs-gateway/Dockerfile` builds
-  `writ` from source and installs the server into a pinned
-  `node:22.23.4-alpine` image. The core `writ:dev` image stays distroless and
+- **Its own image per server runtime.** The `fs-gateway` target
+  in `Dockerfile` installs the server into a pinned `node:22.23.4-alpine`
+  image, next to `writ` built from source. The core `writ:dev` image stays distroless and
   Node-free.
 - **Pinned and script-free.** `package.json` pins the server's exact version
   (2.3.0, chosen to be at least two weeks old); `package-lock.json` pins every

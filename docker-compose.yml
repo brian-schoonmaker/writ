@@ -201,7 +201,7 @@ services:
   gateway-files:
     build:
       context: .
-      dockerfile: deploy/fs-gateway/Dockerfile
+      target: fs-gateway
     image: writ-fs:dev
     command:
       - writ

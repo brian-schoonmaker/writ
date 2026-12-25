@@ -54,6 +54,23 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # A builder that can store its layers in GitHub's cache. Everything later
+      # in the job (make, docker compose, docker build) uses it too, and finds
+      # the layers of the step below already there.
+      - uses: docker/setup-buildx-action@v4
+        id: buildx
+        with:
+          driver-opts: default-load=true
+      - run: echo "BUILDX_BUILDER=${{ steps.buildx.outputs.name }}" >> "$GITHUB_ENV"
+      - name: Build the images, from cached layers where possible
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: fs-gateway
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=images
+          # max: the intermediate layers too, which are the slow ones.
+          cache-to: type=gha,scope=images,mode=max
       - run: make test-compose
 
   kind:
@@ -65,6 +82,19 @@ jobs:
           go-version-file: go.mod
       - name: Install kind
         run: go install sigs.k8s.io/kind@v0.31.0
+      # As in the compose job, which is the one that saves the layers.
+      - uses: docker/setup-buildx-action@v4
+        id: buildx
+        with:
+          driver-opts: default-load=true
+      - run: echo "BUILDX_BUILDER=${{ steps.buildx.outputs.name }}" >> "$GITHUB_ENV"
+      - name: Build the images, from cached layers where possible
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: build
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=images
       - run: make test-kind
 
   lint:
