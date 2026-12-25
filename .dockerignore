@@ -1,5 +1,7 @@
 .git
 .github
+# Local state: the admin token, signing keys, a kubeconfig.
+.writ
 bin
 docs
 *.md
