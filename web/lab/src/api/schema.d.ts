@@ -1040,6 +1040,10 @@ export interface components {
             name?: string;
             /** @description url: the streamable HTTP endpoint */
             url?: string;
+            /** @description What tools do, by name, over what the server says */
+            toolClasses?: {
+                [key: string]: "read" | "write" | "destructive";
+            };
         };
         Setup: {
             /** @constant */

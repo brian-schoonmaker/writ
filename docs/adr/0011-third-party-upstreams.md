@@ -36,7 +36,7 @@ trust boundary is a supply-chain decision as much as an integration one.
 - A new MCP server is a Compose service (or a Kubernetes Deployment later),
   not a code change, as long as it publishes annotations. One without them
   gets every tool classified `unknown`, which the default policy denies;
-  per-tool class overrides from config are future work.
+  per-tool class overrides came later (ADR 26).
 - Each server runtime (Node, Python, …) needs its own gateway image.
 - Key-based redaction stores file contents passed as `content`; a per-upstream
   redaction list would address that for servers whose arguments are data.

@@ -6,7 +6,14 @@
 // docs/adr/0007-opa-policy.md.
 package policy
 
-import "github.com/modelcontextprotocol/go-sdk/mcp"
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
 
 // Class is what a tool does, which is what policies reason about.
 type Class string
@@ -23,6 +30,21 @@ const (
 	// Unknown tools couldn't be classified. Policies should deny them.
 	Unknown Class = "unknown"
 )
+
+// CheckToolClasses reports names and classes an operator can't have meant.
+// Unknown isn't accepted: leaving a tool out already means that.
+func CheckToolClasses(classes map[string]Class) error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(classes)) {
+		switch c := classes[name]; {
+		case name == "":
+			errs = append(errs, errors.New("a tool class needs a tool name"))
+		case c != Read && c != Write && c != Destructive:
+			errs = append(errs, fmt.Errorf("tool %s: class %q: want read, write, or destructive", name, c))
+		}
+	}
+	return errors.Join(errs...)
+}
 
 // Profile classifies an upstream's tools. Each adapter provides one; the
 // generic adapter uses AnnotationProfile.

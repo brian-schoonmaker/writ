@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,13 @@ func policyGateway(t *testing.T, up upstream.Upstream, e policy.Engine, l audit.
 	if err := gw.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
+	return agentOf(t, gw)
+}
+
+// agentOf connects an agent to gw.
+func agentOf(t *testing.T, gw *gateway.Gateway) *mcp.ClientSession {
+	t.Helper()
+	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	if _, err := gw.Server().Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
@@ -158,5 +166,53 @@ func TestPolicyInput(t *testing.T) {
 	// Session IDs exist only on HTTP transports: see identity_test.go.
 	if in.Args["id"] != "item-1" || in.Client != "test-agent/1.2" {
 		t.Errorf("input args/client: %+v", in)
+	}
+}
+
+// lookups records what the gateway asks its resolver about.
+type lookups struct{ got []policy.Lookup }
+
+func (l *lookups) Resolve(_ context.Context, q policy.Lookup) []policy.Resource {
+	l.got = append(l.got, q)
+	return []policy.Resource{}
+}
+
+// The operator's word on what a tool does replaces the upstream's, for the
+// target lookup and the audit log as well as for policy.
+func TestToolClassesReplaceTheUpstreams(t *testing.T) {
+	db, seen := openAudit(t), &lookups{}
+	gw := gateway.New(inMemory{fakeupstream.NewServer(fakeupstream.NewStore())}, quiet)
+	gw.SetToolClasses(map[string]policy.Class{"reset_store": policy.Read, "list_items": policy.Destructive})
+	gw.SetResolver(seen)
+	gw.EnableAudit(db)
+	gw.EnablePolicy(repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readonly","upstreams":{}}`))
+	t.Cleanup(func() { _ = gw.Close() })
+	if err := gw.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	cs := agentOf(t, gw)
+
+	for tool, want := range map[string]struct {
+		args   map[string]any
+		class  policy.Class
+		denied string
+	}{
+		"reset_store": {nil, policy.Read, ""},                             // unlabelled: read, so allowed
+		"list_items":  {nil, policy.Destructive, "is a destructive tool"}, // labelled read-only, and overruled
+		"get_item":    {map[string]any{"id": "item-1"}, policy.Read, ""},  // not mentioned: as the upstream says
+	} {
+		seen.got = nil
+		res := call(t, cs, tool, want.args)
+		if res.IsError != (want.denied != "") || !strings.Contains(text(res), want.denied) {
+			t.Errorf("%s: IsError=%v %q", tool, res.IsError, text(res))
+		}
+		if len(seen.got) != 1 || seen.got[0].Tool.Class != want.class {
+			t.Errorf("%s: looked up as %+v", tool, seen.got)
+		}
+		events, _ := db.List(t.Context(), audit.Query{})
+		i := slices.IndexFunc(events, func(e audit.Event) bool { return e.Tool == tool })
+		if i < 0 || events[i].Class != string(want.class) {
+			t.Errorf("%s: audited as %+v", tool, events)
+		}
 	}
 }

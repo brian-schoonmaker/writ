@@ -16,6 +16,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/fakeupstream"
 	"github.com/brian-schoonmaker/writ/internal/lab"
+	"github.com/brian-schoonmaker/writ/internal/policy"
 )
 
 // mcpServer serves the fake MCP server over HTTP, as a real one would be,
@@ -273,5 +274,39 @@ func TestRealUpstreamSpecs(t *testing.T) {
 	w := urlSetup(t, "http://h/mcp?key=1", "policy: {data: {upstreams: {notes: {approval_classes: [write]}}}}").Warnings()
 	if len(w) != 2 || !strings.Contains(w[0], "has a query") || !strings.Contains(w[1], "no approvers") {
 		t.Errorf("%q", w)
+	}
+}
+
+// Tools a server doesn't label can't be used until the setup says what they
+// do; then read-only and scopes apply to them like any others.
+func TestToolClasses(t *testing.T) {
+	url, _ := mcpServer(t, "")
+	for name, tc := range map[string]struct{ classes, policy, want string }{
+		"unlabelled":             {"", "", "reset=denied read=ok"},
+		"read":                   {"reset_store: read", "", "reset=ok read=ok"},
+		"destructive, read-only": {"reset_store: destructive", "", "reset=denied read=ok"},
+		"destructive, allowed":   {"reset_store: destructive", "policy: {data: {upstreams: {notes: {mode: readwrite}}}}", "reset=ok read=ok"},
+		"a wrong label":          {"list_items: write", "", "reset=denied read=denied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := mustSetup(t, `
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: real
+upstream: {kind: url, name: notes, url: "`+url+`", toolClasses: {`+tc.classes+`}}
+agents: [{name: bot, scopes: ["notes:destructive"]}]
+`+tc.policy)
+			res := lab.RunWith(t.Context(), s, mustScenario(t, scenario(`
+  - {name: reset, call: {agent: bot, tool: reset_store}}
+  - {name: read, call: {agent: bot, tool: list_items}}
+`)), lab.Options{Servers: &lab.Servers{AllowURLs: true}})
+			if got := outcomes(res); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+	got, err := catalog(t.Context(), &lab.Servers{AllowURLs: true}, lab.UpstreamSpec{Kind: lab.UpstreamURL, URL: url, ToolClasses: map[string]policy.Class{"reset_store": policy.Write}})
+	if err != nil || got["reset_store"] != "write" || got["list_items"] != "read" {
+		t.Errorf("catalog: %v %v", got, err)
 	}
 }

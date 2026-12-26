@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/url"
 	"slices"
@@ -40,8 +41,9 @@ type Gateway struct {
 	log      *slog.Logger
 	server   *mcp.Server
 	profile  policy.Profile
-	resolver policy.Resolver // nil: calls carry no resources
-	engine   policy.Engine   // nil: no policy, every call is forwarded
+	classes  map[string]policy.Class // the operator's, over profile's
+	resolver policy.Resolver         // nil: calls carry no resources
+	engine   policy.Engine           // nil: no policy, every call is forwarded
 	// approvals holds calls awaiting a human; nil means approvals are
 	// unavailable and calls that need one are denied.
 	approvals       approval.Queue
@@ -75,6 +77,11 @@ func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 // SetProfile sets how the upstream's tools are classified. The default reads
 // MCP annotations. Call it before Sync.
 func (g *Gateway) SetProfile(p policy.Profile) { g.profile = p }
+
+// SetToolClasses says what some tools do, by name, whatever the profile makes
+// of them. Everything after (target lookups, policy, approvals, the audit log)
+// sees that class. Call it before Sync.
+func (g *Gateway) SetToolClasses(classes map[string]policy.Class) { g.classes = classes }
 
 // SetResolver sets how the resources a call acts on are found and described
 // for policy. Call it before serving.
@@ -181,8 +188,9 @@ func (g *Gateway) syncTools(ctx context.Context, cs *mcp.ClientSession) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	seen := make(map[string]policy.Class, len(upstreamTools))
+	profile := policy.Overrides{Base: g.profile, Tools: g.classes}
 	for _, t := range upstreamTools {
-		class := g.profile.Classify(t)
+		class := profile.Classify(t)
 		seen[t.Name] = class
 		g.server.AddTool(t, g.handler(t.Name, class))
 	}
@@ -196,6 +204,12 @@ func (g *Gateway) syncTools(ctx context.Context, cs *mcp.ClientSession) error {
 		g.server.RemoveTools(removed...)
 	}
 	g.tools = seen
+	// Probably a typo, and then the tool it was meant for keeps its old class.
+	for _, name := range slices.Sorted(maps.Keys(g.classes)) {
+		if _, ok := seen[name]; !ok {
+			g.log.Warn("a tool class is set for a tool the upstream doesn't have", "tool", name)
+		}
+	}
 	g.log.Info("synced tools", "count", len(seen), "removed", len(removed))
 	return nil
 }

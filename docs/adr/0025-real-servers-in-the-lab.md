@@ -37,4 +37,4 @@ Writ in front of the MCP servers they use. Two things stood in the way:
 - Connection errors name the kind of failure and leave the rest in the lab's
   log, because the server's words or its URL can hold a secret.
 - Many servers don't annotate their tools, and Writ denies those tools. The lab
-  shows them as unknown; there's no way yet to say what they do.
+  shows them as unknown. Saying what they do came later (ADR 26).

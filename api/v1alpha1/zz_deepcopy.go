@@ -120,6 +120,12 @@ func (in *MCPUpstreamSpec) DeepCopyInto(out *MCPUpstreamSpec) {
 		v := *in.CredentialsSecretRef
 		out.CredentialsSecretRef = &v
 	}
+	if in.ToolClasses != nil {
+		out.ToolClasses = make(map[string]string, len(in.ToolClasses))
+		for k, v := range in.ToolClasses {
+			out.ToolClasses[k] = v
+		}
+	}
 	if in.Replicas != nil {
 		v := *in.Replicas
 		out.Replicas = &v

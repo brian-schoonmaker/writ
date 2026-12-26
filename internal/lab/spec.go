@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/identity"
+	"github.com/brian-schoonmaker/writ/internal/policy"
 )
 
 // APIVersion is the version of the setup and scenario file format.
@@ -99,6 +100,9 @@ func (u UpstreamSpec) validate() []error {
 	if u.Real() && u.Name != "" && !nameRE.MatchString(u.Name) {
 		errs = append(errs, fmt.Errorf("upstream.name %q: want lowercase letters, digits, and dashes", u.Name))
 	}
+	if err := policy.CheckToolClasses(u.ToolClasses); err != nil {
+		errs = append(errs, fmt.Errorf("upstream.toolClasses: %w", err))
+	}
 	return errs
 }
 
@@ -139,6 +143,9 @@ type UpstreamSpec struct {
 	Name string `json:"name,omitempty"`
 	// URL is the endpoint, for kind url.
 	URL string `json:"url,omitempty"`
+	// ToolClasses says what tools do (read, write, or destructive), by name,
+	// over what the server says.
+	ToolClasses map[string]policy.Class `json:"toolClasses,omitempty"`
 }
 
 // PolicySpec is Writ's Rego (embedded) with settings changed.

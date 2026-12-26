@@ -60,6 +60,14 @@ spec:
                   properties:
                     name: {type: string}
                     key: {type: string}
+                toolClasses:
+                  description: >-
+                    What tools do, by name, over what the server says. Tools
+                    nobody describes are denied.
+                  type: object
+                  additionalProperties:
+                    type: string
+                    enum: [read, write, destructive]
                 replicas:
                   type: integer
                   format: int32
