@@ -51,6 +51,7 @@ func TestPolicyData(t *testing.T) {
 		Upstreams: map[string]v1.UpstreamPolicy{"render": {
 			Mode: "readonly", Environments: map[string]string{"evm-p": "production"},
 			ProtectedEnvironments: []string{"production"}, ProtectedAction: "approve", ApprovalTimeoutSeconds: ptr(int32(30)),
+			ApprovalClasses: []string{"destructive"},
 		}},
 		Approvers: map[string][]string{"render": {"@example.com"}},
 	})
@@ -63,6 +64,9 @@ func TestPolicyData(t *testing.T) {
 	r := got["upstreams"].(map[string]any)["render"].(map[string]any)
 	if r["mode"] != "readonly" || r["protected_action"] != "approve" || r["approval_timeout_seconds"] != int32(30) {
 		t.Errorf("render: %v", r)
+	}
+	if c, _ := r["approval_classes"].([]string); len(c) != 1 || c[0] != "destructive" {
+		t.Errorf("approval classes: %v", r)
 	}
 }
 

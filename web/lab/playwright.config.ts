@@ -9,6 +9,7 @@ import { defineConfig, devices } from "@playwright/test";
 const local = 8802;
 const oidc = 8805;
 const idp = 8806;
+const mcp = 8807; // also in e2e/servers.spec.ts
 
 export default defineConfig({
   testDir: "e2e",
@@ -22,7 +23,7 @@ export default defineConfig({
     { name: "oidc", testMatch: /oidc\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${oidc}` } },
   ],
   webServer: [
-    { command: `node e2e/serve.mjs ${local}`, url: `http://localhost:${local}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
+    { command: `node e2e/serve.mjs ${local} ${mcp}`, url: `http://localhost:${local}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
     { command: `node e2e/serve-oidc.mjs ${oidc} ${idp}`, url: `http://localhost:${oidc}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
   ],
 });

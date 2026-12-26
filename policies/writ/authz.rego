@@ -48,6 +48,8 @@ settings_ok if {
 	is_string(mode)
 	is_object(object.get(upstream, "environments", {}))
 	is_array(object.get(upstream, "protected_environments", []))
+	is_array(approval_classes)
+	every c in approval_classes { c in known_classes }
 }
 
 deny contains "the policy settings for this upstream are missing or malformed" if not settings_ok
@@ -89,6 +91,16 @@ deny contains msg if {
 approve contains msg if {
 	protected_action == "approve"
 	some msg in protected_hits
+}
+
+# Classes of tool a person must approve on this upstream, whatever the call
+# touches, e.g. ["destructive"]. Unlike protected environments, this needs no
+# target lookup, so it works for any MCP server.
+approval_classes := object.get(upstream, "approval_classes", [])
+
+approve contains msg if {
+	input.tool.class in approval_classes
+	msg := sprintf("%s is a %s tool; %q needs a person to approve those", [input.tool.name, input.tool.class, input.upstream])
 }
 
 # Fail closed: if the gateway couldn't look a target up, don't change it.

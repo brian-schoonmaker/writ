@@ -18,8 +18,9 @@ import (
 const scenarioUsage = `usage: writ scenario run [flags] <file or directory>...
 
 Run scenarios against sandboxed gateways. Each scenario starts its own
-gateway from its setup file (in-process upstream, temporary directory) and
-checks every step's expectations. Exits 1 if any scenario fails.
+gateway from its setup file (in a temporary directory) and checks every
+step's expectations. Exits 1 if any scenario fails. Setups that use real MCP
+servers connect to them; -servers lists the ones used by name.
 
   writ scenario run scenarios/                       # every scenario in a directory
   writ scenario run scenarios/02-sso-approval.yaml   # one scenario
@@ -36,6 +37,7 @@ func scenarioCmd(args []string) error {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, scenarioUsage); fs.PrintDefaults() }
 	asJSON := fs.Bool("json", false, "print results as JSON (one object per scenario)")
 	verbose := fs.Bool("v", false, "show every check and each call's result text")
+	serversFile := fs.String("servers", "", "YAML file listing the real MCP servers setups use by name (as for writ lab)")
 	_ = fs.Parse(args[1:])
 	if fs.NArg() == 0 {
 		fs.Usage()
@@ -45,6 +47,12 @@ func scenarioCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+
+	servers, err := loadServers(*serversFile)
+	if err != nil {
+		return err
+	}
+	servers.AllowURLs = true
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -57,7 +65,7 @@ func scenarioCmd(args []string) error {
 		if err != nil {
 			res = &lab.Result{Scenario: f, Error: err.Error(), Steps: []lab.StepResult{}}
 		} else {
-			res = lab.Run(ctx, l.Setup, l.Scenario, nil, nil)
+			res = lab.RunWith(ctx, l.Setup, l.Scenario, lab.Options{Servers: servers})
 		}
 		if !res.Passed {
 			failed++

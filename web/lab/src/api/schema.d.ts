@@ -142,7 +142,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Upstream kinds a setup can use */
+        /**
+         * What a setup's upstream can be
+         * @description The kinds the lab simulates, the real servers it was started with (kind
+         *     server), whether setups may use any server by URL (kind url), and the URLs
+         *     it keeps a token for.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -163,6 +168,14 @@ export interface paths {
                                 kind?: string;
                                 description?: string;
                             }[];
+                            servers?: {
+                                name?: string;
+                                description?: string;
+                                /** @enum {string} */
+                                type?: "url" | "command";
+                            }[];
+                            urls?: boolean;
+                            tokens?: string[];
                         };
                     };
                 };
@@ -211,6 +224,96 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/upstreams/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try an upstream as a run would, and list its tools (calls none of them) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["Upstream"];
+                };
+            };
+            responses: {
+                /** @description Connected */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tools?: components["schemas"]["Tool"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/upstreams/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep a bearer token for a server used by URL
+         * @description In memory until the lab stops, sent only to exactly this URL, and never returned. An empty token forgets it.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        url: string;
+                        token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Kept */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -267,7 +370,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The settings a setup's policy.data produces, merged over the defaults */
+        /**
+         * The settings a setup's policy.data produces, merged over the defaults
+         * @description A real upstream's default mode is readonly.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -277,7 +383,12 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["PolicySpec"];
+                    "application/json": {
+                        data?: {
+                            [key: string]: unknown;
+                        };
+                        upstream?: components["schemas"]["Upstream"];
+                    };
                 };
             };
             responses: {
@@ -922,6 +1033,14 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        Upstream: {
+            /** @enum {string} */
+            kind: "render-sim" | "fake" | "server" | "url";
+            /** @description server: which of the lab's servers; url: its name in scopes and policy (default upstream) */
+            name?: string;
+            /** @description url: the streamable HTTP endpoint */
+            url?: string;
+        };
         Setup: {
             /** @constant */
             apiVersion: "writ.dev/v1alpha1";
@@ -929,10 +1048,7 @@ export interface components {
             kind: "Setup";
             name: string;
             description?: string;
-            upstream: {
-                /** @enum {string} */
-                kind: "render-sim" | "fake";
-            };
+            upstream: components["schemas"]["Upstream"];
             policy?: components["schemas"]["PolicySpec"];
             agents?: {
                 name: string;

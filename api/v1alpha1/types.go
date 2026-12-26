@@ -30,6 +30,9 @@ type UpstreamPolicy struct {
 	ProtectedEnvironments []string `json:"protectedEnvironments,omitempty"`
 	// ProtectedAction is deny (default) or approve.
 	ProtectedAction string `json:"protectedAction,omitempty"`
+	// ApprovalClasses lists tool classes (e.g. destructive) a person must
+	// approve, whatever the call touches.
+	ApprovalClasses []string `json:"approvalClasses,omitempty"`
 	// ApprovalTimeoutSeconds is how long a call waits for approval (1–3600).
 	ApprovalTimeoutSeconds *int32 `json:"approvalTimeoutSeconds,omitempty"`
 }

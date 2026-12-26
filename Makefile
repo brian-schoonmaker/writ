@@ -90,7 +90,7 @@ reset-data: ## Stop the servers and delete their persistent data (audit logs, si
 NODE_OK := node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)'
 
 lab: lab-ui build ## Build the console and serve the scenario lab at http://localhost:8799 on ./scenarios
-	./bin/writ lab
+	./bin/writ lab -servers scenarios/servers.yaml
 
 lab-ui: ## Build the lab's web console into internal/labui/dist (needs Node 22.12+; with nvm: nvm use)
 	@$(NODE_OK) 2>/dev/null || { echo "The lab console needs Node 22.12 or newer (found: $$(node --version 2>/dev/null || echo none)). With nvm: nvm install && nvm use"; exit 1; }

@@ -7,7 +7,7 @@ interface Props {
   data: Data;
   /** Writ's default settings. */
   defaults: Data;
-  /** The setup's upstream policy key (render, fake). */
+  /** The name the setup's upstream goes by in policy. */
   upstream: string;
   onChange: (d: Data) => void;
 }
@@ -33,6 +33,20 @@ function Control({ setting, value, onChange, id }: { setting: Setting; value: un
           ))}
         </select>
       );
+    case "choice": {
+      // Setups can hold combinations the list doesn't offer; show them as is.
+      const now = JSON.stringify(value ?? []);
+      return (
+        <select id={id} value={now} onChange={(e) => onChange(e.target.value === "[]" ? undefined : JSON.parse(e.target.value))}>
+          {!setting.options!.some((o) => o.value === now) && <option value={now}>{describe(value)}</option>}
+          {setting.options!.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      );
+    }
     case "number":
       return (
         <input

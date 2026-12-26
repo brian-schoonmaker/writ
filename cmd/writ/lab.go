@@ -39,6 +39,11 @@ On your machine (the default) it serves loopback only, without sign-in:
   writ lab                          # http://localhost:8799, workspace ./scenarios
   writ lab -dir ~/my-scenarios      # another workspace
 
+Setups can use real MCP servers: by URL, or ones listed in a file, which can
+also be commands and have credentials (see docs/lab.md):
+
+  writ lab -servers servers.yaml
+
 Deployed for a team, people sign in with OIDC and the lab policy
 (data.writ.lab.decision; lists in data.writ.lab_access) decides who may view,
 edit, run, and decide:
@@ -61,6 +66,8 @@ func labCmd(args []string) error {
 	oidcBackchannel := fs.String("oidc-backchannel", "", "reach the issuer at this base URL for server-to-server calls when it differs from what browsers use (e.g. http://idp:8796 in Docker)")
 	policyConfig := fs.String("policy-config", "", "OPA configuration naming the policy bundle that decides who may use the lab (default: Writ's built-in policy and settings)")
 	sessionKeyEnv := fs.String("session-key-env", "", "environment variable holding a base64 key (32+ bytes) for session cookies, so sessions survive restarts (default: a new key each start)")
+	serversFile := fs.String("servers", "", "YAML file listing real MCP servers setups may use by name: URLs with their credentials, or commands")
+	allowURLs := fs.Bool("allow-urls", false, "with sign-in, also let setups use any MCP server by URL; editors can then make the lab connect to anything it can reach (always allowed without sign-in)")
 	_ = fs.Parse(args)
 
 	_, _, err := net.SplitHostPort(*listen)
@@ -82,9 +89,15 @@ func labCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	servers, err := loadServers(*serversFile)
+	if err != nil {
+		return err
+	}
+	servers.AllowURLs = *oidcIssuer == "" || *allowURLs
+
 	spans := lab.NewSpanRecorder(500)
 	spans.Install()
-	api := &labapi.Server{WS: &lab.Workspace{Dir: abs}, Spans: spans, Log: log, Version: gateway.Version}
+	api := &labapi.Server{WS: &lab.Workspace{Dir: abs}, Servers: servers, Spans: spans, Log: log, Version: gateway.Version}
 	if *oidcIssuer != "" {
 		auth, closeAuth, err := labAuth(ctx, labAuthFlags{
 			publicURL: *publicURL, issuer: *oidcIssuer, clientID: *oidcClientID, secretEnv: *oidcSecretEnv,
@@ -119,6 +132,18 @@ func labCmd(args []string) error {
 	}
 	log.Info("scenario lab", "url", where, "mode", mode, "api", where+"/api/v1/openapi.yaml", "workspace", abs)
 	return serveUntilDone(ctx, ln, mux)
+}
+
+// loadServers reads a -servers file, if one is named.
+func loadServers(path string) (*lab.Servers, error) {
+	if path == "" {
+		return &lab.Servers{}, nil
+	}
+	s, err := lab.LoadServers(path)
+	if err != nil {
+		return nil, fmt.Errorf("-servers: %w", err)
+	}
+	return s, nil
 }
 
 type labAuthFlags struct {

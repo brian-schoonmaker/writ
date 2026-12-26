@@ -62,6 +62,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"protected action":   {devSetup + "policy: {data: {upstreams: {render: {protected_action: ask}}}}\n", "want deny or approve"},
 		"approval timeout":   {devSetup + "policy: {data: {upstreams: {render: {approval_timeout_seconds: 0}}}}\n", "want a number above 0"},
 		"anonymous":          {devSetup + "policy: {data: {allow_anonymous: \"yes\"}}\n", "want true or false"},
+		"approval classes":   {devSetup + "policy: {data: {upstreams: {render: {approval_classes: [destuctive]}}}}\n", "want read or write or destructive"},
 		"approvers":          {devSetup + "policy: {data: {approvers: {render: bob@example.com}}}\n", "policy.data.approvers.render: want a list"},
 	}
 	for name, tc := range setups {
@@ -230,6 +231,36 @@ func TestRepoScenarios(t *testing.T) {
 				t.Fatalf("%s", res.MarshalIndent())
 			}
 		})
+	}
+}
+
+// The setups that use a listed server name one that scenarios/servers.yaml,
+// which make lab starts with, has. Nothing connects to it here: that would
+// download it.
+func TestRepoServersCoverRepoSetups(t *testing.T) {
+	servers, err := lab.LoadServers("../../scenarios/servers.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setups, bad, err := (&lab.Workspace{Dir: "../../scenarios"}).Setups()
+	if err != nil || len(bad) > 0 {
+		t.Fatal(err, bad)
+	}
+	used := 0
+	for _, s := range setups {
+		if s.Setup.Upstream.Kind != lab.UpstreamServer {
+			continue
+		}
+		used++
+		if err := servers.Check(s.Setup.Upstream); err != nil {
+			t.Errorf("%s: %v", s.File, err)
+		}
+		if w := s.Setup.Warnings(); len(w) > 0 {
+			t.Errorf("%s: %q", s.File, w)
+		}
+	}
+	if used == 0 {
+		t.Error("no setup uses a listed server")
 	}
 }
 
