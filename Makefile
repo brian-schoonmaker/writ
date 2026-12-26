@@ -2,8 +2,6 @@ GOLANGCI_LINT_VERSION := v2.14.0
 GOVULNCHECK_VERSION := v1.11.0
 # Build tools with the toolchain go.mod pins, not the tool's own minimum.
 GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' go.mod)
-# MCP Inspector is optional and requires Node.js 22+.
-INSPECTOR := npx -y @modelcontextprotocol/inspector@2.15.0
 COMPOSE := docker compose
 ADMIN ?= http://localhost:9791
 # Local Kubernetes (kind). The cluster gets its own kubeconfig so your
@@ -15,14 +13,14 @@ KUBECTL := kubectl --kubeconfig $(KUBECONFIG_WRIT)
 RENDER_MCP_COMMIT := 7466dedd7a9a
 # Servers make start waits for. The gateway answers /healthz only once it has
 # synced the upstream's tools.
-READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://localhost:8790/healthz \
+READY_URLS := http://localhost:8181/status \
               http://localhost:8091/mcp http://localhost:8791/healthz \
               http://localhost:8793/healthz \
               http://localhost:8795/healthz http://localhost:8796/.well-known/openid-configuration \
               http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
-.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint vuln fmt tidy start stop restart reset-data audit status logs demo policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
+.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint vuln start stop reset-data audit status logs policy-build render-catalog render-real kind-up kind-down kind-forward clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -38,7 +36,7 @@ test-web: ## Type-check, test, and build the lab console, then drive it in a bro
 	go build -o bin/ ./cmd/...
 	cd web/lab && npm run e2e
 
-test-compose: ## Test the Docker servers and the demo, in a Compose project of their own (stop yours first: same ports)
+test-compose: ## Test the Docker servers, in a Compose project of their own (stop yours first: same ports)
 	go test -tags compose -count=1 -timeout 30m -v ./test/compose
 
 test-kind: ## Test Writ on Kubernetes, on a kind cluster of its own
@@ -60,12 +58,6 @@ lint: ## Run golangci-lint (pinned version, no global install needed)
 vuln: ## Check for known vulnerabilities in the Go code and the console's dependencies
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 	cd web/lab && npm audit
-
-fmt: ## Format code
-	gofmt -w .
-
-tidy: ## Tidy go.mod/go.sum
-	go mod tidy
 
 # The admin token of the Docker gateways; the writ CLI reads it from here.
 .writ/admin-token:
@@ -92,8 +84,6 @@ start: .writ/admin-token ## Build and start the servers in Docker, then wait unt
 stop: ## Stop and remove the Docker servers
 	$(COMPOSE) down
 
-restart: stop start ## Rebuild and restart the Docker servers
-
 reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens, sandbox)
 	$(COMPOSE) down --volumes
 
@@ -109,7 +99,7 @@ lab-ui: ## Build the lab's web console into internal/labui/dist (needs Node 22.1
 lab-dev: ## Run the console with hot reload on http://localhost:5173 (start make lab in another terminal)
 	cd web/lab && npm run dev
 
-audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9790 for the generic one)
+audit: build ## Follow the Render gateway's audit log (ADMIN=http://localhost:9793 for the files one)
 	./bin/writ audit tail -url $(ADMIN) -f
 
 status: ## Show the Docker servers' state and ports
@@ -117,21 +107,6 @@ status: ## Show the Docker servers' state and ports
 
 logs: ## Follow the Docker servers' logs (Ctrl-C to exit)
 	$(COMPOSE) logs -f
-
-demo: build ## Run the scripted walkthrough of Writ (DEMO_PAUSE=0 to run straight through)
-	@bash scripts/demo.sh
-
-fake: ## Run the fake upstream locally over stdio (no Docker)
-	go run ./cmd/fakemcp
-
-fake-http: ## Run the fake upstream locally over HTTP on localhost:8090 (no Docker)
-	go run ./cmd/fakemcp -http 127.0.0.1:8090
-
-probe: build ## List the fake upstream's tools with mcpprobe
-	./bin/mcpprobe -cmd ./bin/fakemcp tools
-
-policy-test: ## Run the Rego policy tests in policies/
-	go run ./cmd/writ policy test
 
 policy-build: ## Build policies/ into .writ/policy-bundle.tar.gz
 	@mkdir -p .writ
@@ -177,15 +152,6 @@ render-real: build policy-build ## Run the gateway on :8792 in front of the real
 	@mkdir -p .writ
 	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -upstream-preset render -listen 127.0.0.1:8792 \
 		-audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
-
-gateway: build ## Run the gateway locally on :8790 in front of a local fakemcp (no Docker)
-	@mkdir -p .writ
-	./bin/writ policy build -settings deploy/opa/simulators.json -out .writ/simulators-bundle.tar.gz
-	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/simulators-bundle.tar.gz ./bin/writ serve -listen 127.0.0.1:8790 -upstream-name fake -upstream-cmd ./bin/fakemcp \
-		-audit-db .writ/local-audit.db -admin-listen 127.0.0.1:9790 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
-
-inspect: build ## Open MCP Inspector's web UI against the fake upstream (Node 22+)
-	$(INSPECTOR) ./bin/fakemcp
 
 clean: ## Remove build output
 	rm -rf bin

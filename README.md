@@ -17,44 +17,31 @@ any MCP server through a generic adapter.
 
 ## See it in two minutes
 
-```sh
-make demo
-```
-
-A narrated walkthrough against offline servers: scoped agent tokens, policy
-decisions, an SSO approval from a notification link, the audit log, the
-least-privilege report, short-lived upstream keys, and the team dashboard at
-http://localhost:8795/dashboard. No accounts or cloud costs. To share a
-public demo, deploy `render.yaml` as a Render Blueprint on a free account
-([slice 14](docs/slices/14-demo-dashboard-blueprint.md)).
-
-## Quick start
-
-Requires Go 1.21+ on your PATH; `go` downloads the pinned toolchain (go1.27.5)
-automatically.
-Docker with Compose v2, curl, and optionally jq.
+With Docker (Compose v2), curl, and Go 1.21+ (`go` downloads the pinned
+toolchain by itself):
 
 ```sh
-make test     # every Go test that needs no Docker
-make probe    # build, then list the fake upstream's tools
+make start    # offline servers: nothing to sign up for or pay for
 ```
 
-Expected `make probe` output:
+Open the lab at http://localhost:8804, sign in as bob@example.com, and take
+the **Tour**. It shows what Writ does with each kind of call: scoped agent
+tokens, policy decisions, human approval, and the audit log. Then run any
+scenario, or build your own.
 
-```
-TOOL         READ-ONLY  DESTRUCTIVE  DESCRIPTION
-create_item  false      false        Create a new item.
-delete_item  false      true         Permanently delete an item.
-get_item     true       -            Get a single item by ID.
-list_items   true       -            List all items.
-reset_store  -          -            Reset the store to its seed data.
-```
-
-Call a tool:
+To see an agent's call wait for you, ask for a production deploy through the
+Docker gateway:
 
 ```sh
-./bin/mcpprobe -cmd ./bin/fakemcp call create_item '{"name":"gamma"}'
+make build
+TOKEN=$(./bin/writ token issue -agent deploy-bot -for alice -scope render:destructive -q)
+./bin/mcpprobe -timeout 5m -url http://localhost:8791/mcp -token "$TOKEN" \
+  call trigger_deploy '{"serviceId":"srv-sim-prod-api"}'
 ```
+
+It waits. Open the inbox (http://localhost:8797, where Slack would be), follow
+the link, sign in as bob@example.com, and approve: the deploy goes through.
+The dashboard (http://localhost:8795/dashboard) shows the call.
 
 ## Running the servers (Docker)
 
@@ -68,17 +55,21 @@ make stop     # stop and remove the containers
 | Server | URL | Admin API (localhost only) | What it is |
 |---|---|---|---|
 | policy | http://localhost:8181/status | | OPA bundle service for `policies/` (development) |
-| gateway | http://localhost:8790/mcp | http://localhost:9790 | Writ in front of the generic fake upstream |
-| fake upstream | http://localhost:8090/mcp | | Offline stand-in for any MCP server |
 | gateway-render | http://localhost:8791/mcp | http://localhost:9791 | Writ in front of Render (simulated); agents need no key |
 | rendersim | http://localhost:8091/mcp | | Offline Render MCP simulator; requires the API key |
 | gateway-files | http://localhost:8793/mcp | http://localhost:9793 | Writ in front of the official filesystem MCP server (stdio), config only |
+| lab | http://localhost:8804 | | The scenario lab, behind sign-in |
+| approvals site | http://localhost:8795 | | Requests to approve, and the dashboard (served by gateway-render) |
+| inbox | http://localhost:8797 | | Shows the messages Slack would get (development) |
+| dev IdP | http://localhost:8796 | | Sign in by picking a user (development) |
+| Jaeger | http://localhost:16686 | | Traces of every call |
 
 Every tool call is decided by policy (OPA, loaded as a bundle from the
 `policy` service) before it is forwarded. Edit `policies/writ/data.json` to put
 an upstream in read-only mode or change which environments are protected
 (production is, by default: agents can deploy to staging but not
-production); gateways pick it up within seconds. Test and
+production; the Docker servers ask a person instead); gateways pick it up
+within seconds. Test and
 inspect policy with `writ policy test` and `writ policy eval`.
 
 Agents identify themselves with short-lived tokens issued by the gateway:
@@ -89,7 +80,8 @@ requires a token; only the Docker servers, which hold simulated data, also
 take calls without one (`deploy/opa/simulators.json`).
 
 Policy can also require a human: set `protected_action` to `"approve"` and
-production deploys wait for an approver. Approvers get a link (in Slack, or
+production deploys wait for an approver, as they do on the Docker servers.
+Approvers get a link (in Slack, or
 the dev inbox at http://localhost:8797), sign in with SSO on the approvals
 site (http://localhost:8795; the dev IdP lets you pick alice, bob, or
 mallory), and approve or deny. Policy decides who may approve, and nobody
@@ -144,14 +136,11 @@ For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
 
 ```sh
-./bin/mcpprobe -url http://localhost:8790/mcp call list_items   # through Writ
+./bin/mcpprobe -url http://localhost:8791/mcp call list_services   # through Writ
 ```
 
 Point an MCP client at the gateway, e.g. Claude Code:
-`claude mcp add --transport http writ-local http://localhost:8790/mcp`.
-
-`make fake-http` runs the same server without Docker. Either way the fake
-upstream keeps data in memory, so a restart resets it to `alpha` and `beta`.
+`claude mcp add --transport http writ-local http://localhost:8791/mcp`.
 
 With curl, see [docs/curl.md](docs/curl.md). MCP over HTTP needs an
 `initialize` POST and a session header, so a bare `curl` GET is rejected.
@@ -196,12 +185,10 @@ deploy/fs-gateway/    the pinned third-party filesystem MCP server for the fs-ga
 cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
 cmd/mcpprobe          minimal MCP client for manual verification
 cmd/writ-dev          offline dev IdP and webhook inbox (not for production)
-scripts/demo.sh       make demo: the scripted walkthrough
-render.yaml           Render Blueprint: the demo on one free web service
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
 docs/ROADMAP.md       the slice plan
 docs/slices/          one doc per slice, with steps to try it by hand
-test/compose          tests of the Docker servers and the demo (make test-compose)
+test/compose          tests of the Docker servers (make test-compose)
 test/kind             tests on a kind cluster (make test-kind)
 internal/e2e          what the end-to-end tests share: MCP client, browser sign-in
 docs/adr/             architecture decision records

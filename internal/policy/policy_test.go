@@ -346,14 +346,15 @@ func TestOPAViewerDecision(t *testing.T) {
 	}
 }
 
-// The repository's own settings require a token; simulators.json, which the
-// Docker setup and the public demo add, changes that and nothing else.
-func TestAnonymousCallsAreOptIn(t *testing.T) {
+// The repository's own settings require a token and refuse production
+// deploys. simulators.json, which the Docker setup adds, lets anyone read and
+// asks a person about those deploys.
+func TestSimulatorSettings(t *testing.T) {
 	const simulators = "../../deploy/opa/simulators.json"
 	read := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}}
 	deploy := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "trigger_deploy", Class: policy.Destructive},
 		Resources: []policy.Resource{{Type: "service", ID: "srv-1", EnvironmentID: "evm-sim-production", Resolved: true}}}
-	for settings, open := range map[string]bool{"": false, simulators: true} {
+	for settings, simulated := range map[string]bool{"": false, simulators: true} {
 		tarball, _, err := policy.BuildBundle(policiesDir, settings)
 		if err != nil {
 			t.Fatal(err)
@@ -367,10 +368,10 @@ func TestAnonymousCallsAreOptIn(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer e.Close(context.Background())
-		if d, err := e.Decide(t.Context(), read); err != nil || d.Allow != open {
-			t.Errorf("settings %q: anonymous read: allow %v (%v), want %v", settings, d.Allow, err, open)
+		if d, err := e.Decide(t.Context(), read); err != nil || d.Allow != simulated {
+			t.Errorf("settings %q: anonymous read: allow %v (%v), want %v", settings, d.Allow, err, simulated)
 		}
-		if d, err := e.Decide(t.Context(), deploy); err != nil || d.Allow || !strings.Contains(strings.Join(d.Reasons, " "), "protected environment") {
+		if d, err := e.Decide(t.Context(), deploy); err != nil || d.Allow || d.RequireApproval != simulated || !strings.Contains(strings.Join(d.Reasons, " "), "protected environment") {
 			t.Errorf("settings %q: production deploy: %+v (%v)", settings, d, err)
 		}
 	}

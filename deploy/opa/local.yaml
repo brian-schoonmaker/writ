@@ -1,5 +1,5 @@
-# OPA configuration for running a gateway outside Docker (make gateway,
-# make render-real). Loads a bundle built by `make policy-build`.
+# OPA configuration for running a gateway outside Docker (make
+# render-real). Loads a bundle built by `make policy-build`.
 bundles:
   writ:
     resource: file://${WRIT_POLICY_BUNDLE}

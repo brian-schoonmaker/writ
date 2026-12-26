@@ -40,7 +40,7 @@ Put a test in the first place on this list that can catch the bug:
 | `scenarios/*.yaml` | A guarantee, end to end: agent, policy, approval, audit. Readable without knowing Go, and runs in the lab too | `make test` |
 | `cmd/writ/*_test.go` | The `writ` program: flags, files, startup and shutdown, policy reloads. Runs the real binary against simulators in the test process | `make test` |
 | `web/lab` | The lab console: Vitest for components, Playwright in a browser | `make test-web` |
-| `test/compose` | The images, `docker-compose.yml`, a real third-party server, Jaeger, `make demo` | `make test-compose` |
+| `test/compose` | The images, `docker-compose.yml`, a real third-party server, sign-in and approvals, Jaeger | `make test-compose` |
 | `test/kind` | What needs a real API server, kubelet, and pods | `make test-kind` |
 
 The last two have a build tag, so plain `go test ./...` needs no Docker.
