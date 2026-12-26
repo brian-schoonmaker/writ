@@ -82,7 +82,7 @@ paths:
       responses:
         "200":
           description: Validation result (invalid input is still 200, with ok false)
-          content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, kind: {type: string}, problems: {type: array, items: {type: string}}, parsed: {type: object, additionalProperties: true}}}}}
+          content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, kind: {type: string}, problems: {type: array, items: {type: string}}, warnings: {type: array, items: {type: string}, description: Allowed but probably a mistake}, parsed: {type: object, additionalProperties: true}}}}}
   /api/v1/setups:
     get:
       summary: Every setup, and files that don't load
@@ -97,11 +97,13 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
     put:
       summary: Create or replace a setup (written to setups/<name>.yaml, or its existing file)
+      parameters: [{$ref: "#/components/parameters/CreateOnly"}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Setup"}}}}
       responses:
         "200": {description: Replaced, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
         "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
         "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Invalid"}
     delete:
       summary: Delete a setup no scenario uses
@@ -123,12 +125,14 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
     put:
       summary: Create or replace a scenario
+      parameters: [{$ref: "#/components/parameters/CreateOnly"}]
       description: "`setup` may be a setup's name or file; it's stored as the file path."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Scenario"}}}}
       responses:
         "200": {description: Replaced, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
         "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
         "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Invalid"}
     delete:
       summary: Delete a scenario
@@ -206,6 +210,11 @@ paths:
 components:
   parameters:
     Name: {name: name, in: path, required: true, schema: {type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"}}
+    CreateOnly:
+      name: If-None-Match
+      in: header
+      description: '`*` creates only: 409 if the name is taken, instead of replacing it'
+      schema: {type: string, enum: ["*"]}
   responses:
     Error:
       description: Error
@@ -310,6 +319,7 @@ components:
         passed: {type: boolean}
         durationMs: {type: integer}
         stepCount: {type: integer}
+        unsaved: {type: boolean, description: The run was of unsaved edits (scenarioSpec)}
     Run:
       type: object
       properties:
@@ -321,6 +331,8 @@ components:
         steps: {type: array, items: {$ref: "#/components/schemas/StepResult"}}
         result: {$ref: "#/components/schemas/Result"}
         human: {$ref: "#/components/schemas/HumanPrompt"}
+        unsaved: {type: boolean, description: The run was of unsaved edits (scenarioSpec)}
+        scenarioSpec: {$ref: "#/components/schemas/Scenario"}
     Result:
       type: object
       properties:

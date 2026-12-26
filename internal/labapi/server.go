@@ -335,15 +335,22 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 	}
 	var verr error
 	var parsed any
+	warnings := []string{}
 	switch kind {
 	case lab.KindSetup:
-		parsed, verr = lab.ParseSetup(body)
+		var st *lab.Setup
+		if st, verr = lab.ParseSetup(body); verr == nil {
+			warnings = append(warnings, st.Warnings()...)
+		}
+		parsed = st
 	case lab.KindScenario:
 		var sc *lab.Scenario
 		sc, verr = lab.ParseScenario(body)
 		if verr == nil {
-			if _, err := s.WS.ResolveSetup(sc.Setup); err != nil {
+			if st, err := s.WS.ResolveSetup(sc.Setup); err != nil {
 				verr = fmt.Errorf("setup %q: no such setup in the workspace", sc.Setup)
+			} else {
+				verr = sc.CheckAgents(st)
 			}
 		}
 		parsed = sc
@@ -354,7 +361,7 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "kind": kind, "problems": problems(verr)})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kind": kind, "parsed": parsed})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kind": kind, "parsed": parsed, "warnings": warnings})
 }
 
 func (s *Server) trace(w http.ResponseWriter, r *http.Request) {

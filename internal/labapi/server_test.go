@@ -131,6 +131,11 @@ const newSetup = `{"apiVersion":"writ.dev/v1alpha1","kind":"Setup","name":"my-se
 func TestSetupLifecycle(t *testing.T) {
 	ts, dir := newServer(t)
 	u := ts.URL + "/api/v1/setups/my-setup"
+	count := func() int {
+		_, b := do(t, "GET", ts.URL+"/api/v1/setups", "")
+		return len(decode[struct{ Items []lab.SetupFile }](t, b).Items)
+	}
+	before := count()
 
 	code, body := do(t, "PUT", u, newSetup)
 	if code != http.StatusCreated {
@@ -147,9 +152,8 @@ func TestSetupLifecycle(t *testing.T) {
 	if code, body := do(t, "GET", u, ""); code != http.StatusOK || !strings.Contains(body, `"protected_environments": []`) {
 		t.Errorf("get: %d %s", code, body)
 	}
-	list := decode[struct{ Items []lab.SetupFile }](t, func() string { _, b := do(t, "GET", ts.URL+"/api/v1/setups", ""); return b }())
-	if len(list.Items) != 7 {
-		t.Errorf("list: %d setups, want 7", len(list.Items))
+	if n := count(); n != before+1 {
+		t.Errorf("list: %d setups, want %d", n, before+1)
 	}
 
 	bad := strings.Replace(newSetup, `"render-sim"`, `"render-real"`, 1)
@@ -451,5 +455,90 @@ func TestHumanDecisionOverHTTP(t *testing.T) {
 	}
 	if code, _ := do(t, "POST", ts.URL+"/api/v1/runs/"+id+"/decisions", `{"approve":true}`); code != http.StatusBadRequest {
 		t.Errorf("no by: %d", code)
+	}
+}
+
+// Creating never replaces: not an item with the same name, nor a file that
+// doesn't load.
+func TestCreateOnly(t *testing.T) {
+	ts, dir := newServer(t)
+	setups, scenarios := ts.URL+"/api/v1/setups/", ts.URL+"/api/v1/scenarios/"
+	const sc = `{"apiVersion":"writ.dev/v1alpha1","kind":"Scenario","name":"mine","setup":"render-dev","steps":[{"call":{"tool":"list_services"}}]}`
+	for _, tc := range []struct{ url, file, body string }{
+		{setups + "my-setup", "setups/my-setup.yaml", newSetup},
+		{scenarios + "mine", "mine.yaml", sc},
+	} {
+		if code, body := do(t, "PUT", tc.url, tc.body, "If-None-Match", "*"); code != http.StatusCreated {
+			t.Fatalf("%s: create: %d %s", tc.file, code, body)
+		}
+		if code, body := do(t, "PUT", tc.url, tc.body, "If-None-Match", "*"); code != http.StatusConflict || !strings.Contains(body, "already exists ("+tc.file+")") {
+			t.Errorf("%s: create again: %d %s", tc.file, code, body)
+		}
+		if code, _ := do(t, "PUT", tc.url, tc.body); code != http.StatusOK {
+			t.Errorf("%s: replace: %d", tc.file, code)
+		}
+		path := filepath.Join(dir, tc.file)
+		if err := os.WriteFile(path, []byte("kind: Broken\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, hdr := range [][]string{nil, {"If-None-Match", "*"}} {
+			if code, body := do(t, "PUT", tc.url, tc.body, hdr...); code != http.StatusConflict || !strings.Contains(body, "fix or rename that file") {
+				t.Errorf("%s: over a file that doesn't load: %d %s", tc.file, code, body)
+			}
+		}
+		if b, _ := os.ReadFile(path); string(b) != "kind: Broken\n" {
+			t.Errorf("%s was overwritten:\n%s", tc.file, b)
+		}
+	}
+}
+
+func TestValidateChecksAgentsAndWarns(t *testing.T) {
+	ts, _ := newServer(t)
+	type reply struct {
+		OK                 bool
+		Problems, Warnings []string
+	}
+	const sc = `{"apiVersion":"writ.dev/v1alpha1","kind":"Scenario","name":"mine","setup":"fake-dev","steps":[{"call":{"agent":"docs-bot","tool":"get_item"}}]}`
+	_, body := do(t, "POST", ts.URL+"/api/v1/validate", sc)
+	if r := decode[reply](t, body); r.OK || len(r.Problems) != 1 || !strings.Contains(r.Problems[0], `agent "docs-bot" is not in setup "fake-dev"`) {
+		t.Errorf("an agent the setup lacks: %+v", r)
+	}
+	if code, body := do(t, "PUT", ts.URL+"/api/v1/scenarios/mine", sc); code != http.StatusUnprocessableEntity || !strings.Contains(body, "docs-bot") {
+		t.Errorf("saving it: %d %s", code, body)
+	}
+	_, body = do(t, "POST", ts.URL+"/api/v1/validate", strings.Replace(newSetup, "render-sim", "fake", 1))
+	if r := decode[reply](t, body); !r.OK || len(r.Warnings) == 0 || !strings.Contains(r.Warnings[0], "has no effect here") {
+		t.Errorf("scopes for another upstream: %+v", r)
+	}
+}
+
+// A run of unsaved edits keeps them, so they can be edited again.
+func TestUnsavedRunKeepsItsScenario(t *testing.T) {
+	ts, _ := newServer(t)
+	type run struct {
+		ID, Scenario string
+		Unsaved      bool
+		ScenarioSpec *lab.Scenario
+	}
+	start := func(body string) run {
+		t.Helper()
+		code, b := do(t, "POST", ts.URL+"/api/v1/runs", body)
+		if code != http.StatusAccepted {
+			t.Fatalf("%d %s", code, b)
+		}
+		started := decode[run](t, b)
+		_, b = do(t, "GET", ts.URL+"/api/v1/runs/"+started.ID, "")
+		got := decode[run](t, b)
+		if got.Unsaved != started.Unsaved {
+			t.Errorf("summary says unsaved %v, the run %v", started.Unsaved, got.Unsaved)
+		}
+		return got
+	}
+	r := start(`{"scenarioSpec":{"apiVersion":"writ.dev/v1alpha1","kind":"Scenario","name":"draft","setup":"render-dev","steps":[{"name":"look","call":{"tool":"list_services"}}]}}`)
+	if !r.Unsaved || r.ScenarioSpec == nil || r.ScenarioSpec.Steps[0].Name != "look" || r.ScenarioSpec.Setup != "render-dev" {
+		t.Errorf("unsaved run: %+v", r)
+	}
+	if r := start(`{"scenario":"scoped-tokens"}`); r.Unsaved || r.ScenarioSpec != nil {
+		t.Errorf("saved run: %+v", r)
 	}
 }

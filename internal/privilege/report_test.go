@@ -143,3 +143,29 @@ func verdicts(r privilege.Report) []string {
 	}
 	return v
 }
+
+// A replacement token must name the same person: the two-person rule depends
+// on whom the agent acts for.
+func TestNarrowingKeepsWhomTheAgentActsFor(t *testing.T) {
+	with := func(r identity.Record, person, task string) identity.Record {
+		r.OnBehalfOf, r.Task = person, task
+		return r
+	}
+	tokens := []identity.Record{
+		with(tok("t1", "a", "admin", "render:destructive"), "alice", "ship v2"),
+		with(tok("t2", "b", "admin", "render:destructive"), "alice", "one"),
+		with(tok("t3", "b", "admin", "render:destructive"), "alice", "two"),
+		with(tok("t4", "b", "admin", "render:destructive"), "carol", "it's fine; $(rm x)"),
+	}
+	events := []audit.Event{ev("a", "list_services", "read", audit.OK, ""), ev("b", "list_services", "read", audit.OK, "")}
+	r := privilege.Analyze("render", events, tokens, since, until)
+	for agent, want := range map[string]string{
+		"a": "writ token issue -agent a -for alice -task 'ship v2' -scope render:read   # then revoke: t1",
+		"b": "writ token issue -agent b -for alice -scope render:read\n" + // two tasks: neither is right for both
+			`writ token issue -agent b -for carol -task 'it'\''s fine; $(rm x)' -scope render:read   # then revoke: t2 t3 t4`,
+	} {
+		if got := find(t, r, agent).Suggestion[0].Command; got != want {
+			t.Errorf("%s:\n got %s\nwant %s", agent, got, want)
+		}
+	}
+}

@@ -67,7 +67,7 @@ func TestTokensAndLeastPrivilegeReport(t *testing.T) {
 
 	report := g.ok(t, "report")
 	e2e.Contains(t, report, "over-privileged", "unused", "needs-review", `"mode": "readonly"`,
-		"writ token issue -agent over-bot -scope render:read")
+		"writ token issue -agent over-bot -for alice -scope render:read")
 	e2e.Contains(t, g.ok(t, "report", "-json"), `"verdict":"over-privileged"`)
 	if out := g.cli(t, "report", "-since", "400d"); out.code != 1 || !strings.Contains(out.stderr, "400") {
 		t.Errorf("a report over more than a year: %+v", out)
