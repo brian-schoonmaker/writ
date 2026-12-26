@@ -90,6 +90,7 @@ func TestProtectedEnvironments(t *testing.T) {
 		{"approve_blueprint", "", map[string]any{"blueprintId": "exs-1"}, "could not determine the environment of blueprint exs-1"},
 		{"update_blueprint", "", map[string]any{"blueprintId": "exs-1", "name": "x"}, "could not determine the environment of blueprint exs-1"},
 		{"cancel_flow_run", "", nil, "the call names no serviceId"},
+		{"start_task_run", "", nil, "the call names no serviceId"}, // runs code, though Render doesn't call it destructive
 		{"trigger_deploy", "", nil, "the call names no serviceId"},
 	}
 	for _, tc := range tests {
@@ -119,8 +120,8 @@ func TestProtectedEnvironments(t *testing.T) {
 
 	// The audit log records the resources each decision considered.
 	denied, _ := db.List(context.Background(), audit.Query{Outcome: audit.Denied})
-	if len(denied) != 7 {
-		t.Fatalf("want 7 denied events, got %d", len(denied))
+	if len(denied) != 8 {
+		t.Fatalf("want 8 denied events, got %d", len(denied))
 	}
 	var res []policy.Resource
 	if err := json.Unmarshal(denied[0].Resources, &res); err != nil || len(res) != 1 ||

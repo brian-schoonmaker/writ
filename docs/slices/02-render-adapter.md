@@ -16,7 +16,7 @@ tool catalog, so the policies written in later slices apply unchanged to
 |---|---|---|
 | `CredentialSource` + bearer injection | `internal/upstream` | The gateway adds `Authorization: Bearer <key>` to every upstream request. Agents never see the key. A 401/403 is a typed `ErrUnauthorized`, so the gateway fails fast instead of retrying. |
 | Render adapter | `internal/render` | Generic HTTP upstream + Render endpoint + `RENDER_API_KEY`. `writ serve -upstream-preset render`. |
-| Render tool catalog | `internal/render/catalog.json` | All 53 Render tools (names, descriptions, schemas, annotations), extracted from Render's source at a pinned commit. |
+| Render tool catalog | `internal/render/catalog.json` | All 59 Render tools (names, descriptions, schemas, annotations), extracted from Render's source at a pinned commit. |
 | Catalog generator | `tools/rendercatalog`, `make render-catalog` | Parses Render's Go source with `go/ast`. Never builds or runs it. See [ADR 0005](../adr/0005-render-catalog-from-source.md). |
 | Render simulator | `internal/rendersim`, `cmd/rendersim` | Serves the full catalog, simulates core tools over seeded data, requires an API key like Render. |
 | Docker | `docker-compose.yml` | Adds `rendersim` (8091) and `gateway-render` (8791). |
@@ -46,7 +46,7 @@ Right now any agent connected to the gateway can deploy to production. Slices
 
 ## Automated tests
 
-`internal/render` and `internal/rendersim`; `cmd/writ` checks that a missing or rejected key stops startup: `make test`. `WRIT_LIVE_RENDER_API_KEY=rnd_... go test ./cmd/writ -run LiveRender -v` compares the catalog with the real Render, read-only. To check the catalog against GitHub, run `make render-catalog` and look for a diff.
+`internal/render` and `internal/rendersim`; `cmd/writ` checks that a missing or rejected key stops startup: `make test`. `WRIT_LIVE_RENDER_API_KEY=rnd_... go test ./cmd/writ -run LiveRender -v` checks Writ against the real Render without changing anything: the catalog, reads, a refused write, and that the key stays in the gateway. To check the catalog against GitHub, run `make render-catalog` and look for a diff.
 
 ## Validate by hand
 
@@ -68,7 +68,7 @@ jq -r '"\(.source)@\(.commit): \(.tools | length) tools"' internal/render/catalo
 jq -c '.tools[] | select(.name=="trigger_deploy") | {name, annotations, required: .inputSchema.required}' internal/render/catalog.json
 ```
 
-Expected: `github.com/render-oss/render-mcp-server@eca26c531265: 53 tools`,
+Expected: `github.com/render-oss/render-mcp-server@7466dedd7a9a: 59 tools`,
 then `trigger_deploy` with `"destructiveHint":true` and `"required":["serviceId"]`.
 
 ### 3. The Render adapter needs a key (negative case)
@@ -119,14 +119,14 @@ curl -s -o /dev/null -w '%{http_code}\n' "$RG" "${H[@]}" -H "Mcp-Session-Id: $SI
 Expected: `SID=<random id>`, then `202`. Your curl sent no `Authorization`
 header; the gateway added the key on the way to the simulator.
 
-### 8. All 53 Render tools are available
+### 8. All 59 Render tools are available
 
 ```sh
 curl -s "$RG" "${H[@]}" -H "Mcp-Session-Id: $SID" -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq '.result.tools | length'
 ./bin/mcpprobe -url "$RG" tools | grep -E '^(TOOL|list_services|trigger_deploy|update_environment_variables) '
 ```
 
-Expected: `53`, then a table showing `list_services` read-only and
+Expected: `59`, then a table showing `list_services` read-only and
 `trigger_deploy` and `update_environment_variables` destructive.
 
 ### 9. Read: list the services

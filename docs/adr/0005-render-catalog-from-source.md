@@ -25,8 +25,8 @@ Options for getting Render's real tool definitions:
 
 Option 3. `tools/rendercatalog` walks the source with `go/ast` and extracts
 each `mcp.NewTool(...)` call: name, description, annotations, and parameters.
-`make render-catalog` downloads only the `pkg/**/tools.go` files for a pinned
-commit (`RENDER_MCP_COMMIT`) via the GitHub API and writes
+`make render-catalog` downloads the `pkg` directory for a pinned commit
+(`RENDER_MCP_COMMIT`) via the GitHub API and writes
 `internal/render/catalog.json`, which is embedded in the binary.
 
 Where Render builds tools through helpers the extractor can't evaluate (the
@@ -36,6 +36,10 @@ schema, rather than guessing.
 `internal/rendersim` serves the full catalog with Render's names, schemas, and
 annotations, simulates the core tools over seeded data, and requires an API
 key the way Render does.
+
+Tools that nothing in the source uses are left out: Render doesn't serve them.
+`TestLiveRender` compares the catalog with `mcp.render.com`, for anyone with a
+key; on 2026-12-26 the two had the same 59 tools.
 
 ## Consequences
 

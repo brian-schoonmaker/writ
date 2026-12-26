@@ -105,6 +105,7 @@ func main() {
 
 func extract(root string) ([]Entry, error) {
 	var entries []Entry
+	packages := map[string]map[string]*ast.File{} // directory, then file
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -115,11 +116,22 @@ func extract(root string) ([]Entry, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(root, path)
-		entries = append(entries, fromFile(f, filepath.ToSlash(rel))...)
+		rel = filepath.ToSlash(rel)
+		dir := filepath.Dir(rel)
+		if packages[dir] == nil {
+			packages[dir] = map[string]*ast.File{}
+		}
+		packages[dir][rel] = f
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, files := range packages {
+		unused := unusedFuncs(files)
+		for rel, f := range files {
+			entries = append(entries, fromFile(f, rel, unused)...)
+		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	for i := 1; i < len(entries); i++ {
@@ -130,7 +142,7 @@ func extract(root string) ([]Entry, error) {
 	return entries, nil
 }
 
-func fromFile(f *ast.File, rel string) []Entry {
+func fromFile(f *ast.File, rel string, unused map[string]bool) []Entry {
 	var out []Entry
 	var stack []ast.Node
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -139,12 +151,21 @@ func fromFile(f *ast.File, rel string) []Entry {
 			return true
 		}
 		stack = append(stack, n)
+		if fn, ok := n.(*ast.FuncDecl); ok && unused[fn.Name.Name] {
+			stack = stack[:len(stack)-1]
+			return false
+		}
 		switch x := n.(type) {
 		case *ast.CallExpr:
 			if isMCP(x.Fun, "NewTool") && len(x.Args) > 0 {
-				if name, ok := strLit(x.Args[0]); ok {
+				if name, ok := constOrLit(f, x.Args[0]); ok {
 					e := Entry{Name: name, SourceFile: rel, ParamsResolved: true, InputSchema: Schema{Type: "object"}}
-					for _, opt := range x.Args[1:] {
+					opts := x.Args[1:]
+					if x.Ellipsis.IsValid() {
+						// Options may be added to the slice later.
+						opts, e.ParamsResolved = sliceElems(stack, opts), false
+					}
+					for _, opt := range opts {
 						applyToolOption(&e, opt)
 					}
 					out = append(out, e)
@@ -160,6 +181,80 @@ func fromFile(f *ast.File, rel string) []Entry {
 		return true
 	})
 	return out
+}
+
+// unusedFuncs are the unexported functions a package declares and never
+// mentions again: Render leaves in tools it no longer offers.
+func unusedFuncs(files map[string]*ast.File) map[string]bool {
+	uses, unused := map[string]int{}, map[string]bool{}
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				uses[id.Name]++
+			}
+			return true
+		})
+	}
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && !fn.Name.IsExported() && uses[fn.Name.Name] == 1 {
+				unused[fn.Name.Name] = true
+			}
+		}
+	}
+	return unused
+}
+
+// constOrLit is strLit that also knows f's own string constants.
+func constOrLit(f *ast.File, x ast.Expr) (string, bool) {
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		return strLit(x)
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range g.Specs {
+			v := spec.(*ast.ValueSpec)
+			for i, name := range v.Names {
+				if name.Name == id.Name && i < len(v.Values) {
+					return strLit(v.Values[i])
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// sliceElems finds the elements that the slice passed as args... starts with,
+// where the enclosing function declares it.
+func sliceElems(stack []ast.Node, args []ast.Expr) []ast.Expr {
+	id, ok := args[len(args)-1].(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	var elems []ast.Expr
+	for _, n := range stack {
+		fn, ok := n.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		ast.Inspect(fn, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok || as.Tok != token.DEFINE || len(as.Lhs) != 1 {
+				return true
+			}
+			if lhs, ok := as.Lhs[0].(*ast.Ident); ok && lhs.Name == id.Name {
+				if lit, ok := as.Rhs[0].(*ast.CompositeLit); ok {
+					elems = lit.Elts
+				}
+			}
+			return true
+		})
+	}
+	return elems
 }
 
 // enclosingCall returns the name of the function a composite literal is
