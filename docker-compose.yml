@@ -22,7 +22,8 @@ services:
   # gateways' OPA config (deploy/opa/*.yaml) is the only thing that changes.
   #
   # Every upstream here is a simulator or a sandbox, so simulators.json lets
-  # calls in without a Writ token. ./policies alone requires one.
+  # calls in without a Writ token and asks a person about production deploys.
+  # ./policies alone requires a token and refuses those deploys.
   policy:
     build: .
     image: writ:dev
@@ -32,42 +33,6 @@ services:
       - ./deploy/opa:/settings:ro
     ports:
       - "127.0.0.1:8181:8181"
-    restart: unless-stopped
-
-  # Offline stand-in for a generic upstream MCP server.
-  fakemcp:
-    image: writ:dev
-    command: ["fakemcp", "-http", ":8090"]
-    ports:
-      - "127.0.0.1:8090:8090"
-    restart: unless-stopped
-
-  # Writ in front of the generic upstream (generic adapter).
-  gateway:
-    image: writ:dev
-    command:
-      - writ
-      - serve
-      - -listen=:8790
-      - -upstream-name=fake
-      - -upstream-url=http://fakemcp:8090/mcp
-      - -audit-db=/data/audit.db
-      - -admin-listen=:9790
-      - -policy-config=/etc/writ/opa.yaml
-      - -identity-dir=/data
-      - -v
-    environment:
-      WRIT_ADMIN_TOKEN: *admin-token
-    ports:
-      - "127.0.0.1:8790:8790"
-      # Admin API: published on the host's loopback only.
-      - "127.0.0.1:9790:9790"
-    volumes:
-      - audit-generic:/data
-      - ./deploy/opa/docker.yaml:/etc/writ/opa.yaml:ro
-    depends_on:
-      - fakemcp
-      - policy
     restart: unless-stopped
 
   # Offline simulator of the Render MCP server: Render's real tool catalog,
@@ -236,7 +201,6 @@ services:
 # Audit logs, token signing keys, issued tokens, and the filesystem sandbox survive `make stop`/
 # `make start`. `make reset-data` deletes them.
 volumes:
-  audit-generic:
   audit-render:
   audit-files:
   fs-sandbox:

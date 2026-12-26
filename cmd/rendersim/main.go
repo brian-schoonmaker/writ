@@ -18,8 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/brian-schoonmaker/writ/internal/rendersim"
 )
 
@@ -29,24 +27,9 @@ func main() {
 	stsSecretEnv := flag.String("sts-client-secret-env", "", "also serve a token endpoint at /oauth/token that mints short-lived keys, for clients authenticating with this environment variable's secret")
 	stsClientID := flag.String("sts-client-id", "writ-gateway", "client ID for the token endpoint")
 	stsTTL := flag.Duration("sts-key-ttl", 20*time.Second, "lifetime of keys from the token endpoint")
-	stdio := flag.Bool("stdio", os.Getenv("RENDERSIM_STDIO") == "1", "serve MCP over stdin/stdout instead of HTTP (no API key; for a gateway that starts the simulator itself), also set by RENDERSIM_STDIO=1")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if *stdio {
-		srv, err := rendersim.New().Server()
-		if err != nil {
-			log.Error("load catalog", "error", err)
-			os.Exit(1)
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
-			log.Error("rendersim exited", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
 	key := os.Getenv(*keyEnv)
 	if key == "" {
 		log.Error("API key not set", "env", *keyEnv)

@@ -2,6 +2,9 @@
 
 Date: 2026-11-29 · Status: accepted
 
+> **Updated by [ADR 0027](0027-the-lab-shows-writ.md):** `make demo` and the
+> Render Blueprint are gone; the lab replaced them. The dashboard stays.
+
 ## Context
 
 Writ's pieces (identity, policy, approvals, audit, the report, rotating

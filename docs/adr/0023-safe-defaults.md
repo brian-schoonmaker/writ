@@ -2,6 +2,10 @@
 
 Date: 2026-12-25 · Status: accepted
 
+> **Updated by [ADR 0027](0027-the-lab-shows-writ.md):** only Docker Compose
+> still uses `simulators.json`, which now also holds production deploys for
+> approval.
+
 ## Context
 
 Writ's defaults were the development setup's. `writ serve` without

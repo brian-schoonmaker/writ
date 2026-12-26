@@ -1,8 +1,8 @@
 //go:build compose
 
 // Package compose tests what only the Docker setup can get wrong: the
-// images, docker-compose.yml, volumes, tracing to a real Jaeger, a real
-// third-party MCP server, the demo, and the Render Blueprint.
+// images, docker-compose.yml, volumes, sign-in and approvals across its
+// servers, tracing to a real Jaeger, and a real third-party MCP server.
 //
 //	make test-compose
 //
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ const (
 	filesAdmin  = "http://localhost:9793"
 	render      = "http://localhost:8791/mcp"
 	renderAdmin = "http://localhost:9791"
+	site        = "http://localhost:8795"
+	inbox       = "http://localhost:8797"
 	jaeger      = "http://localhost:16686"
 	lab         = "http://localhost:8804"
 )
@@ -103,7 +106,7 @@ func TestPortsAreLoopbackOnly(t *testing.T) {
 			}
 		}
 	}
-	if n < 13 {
+	if n < 11 {
 		t.Errorf("only %d published ports found", n)
 	}
 	// The generated token is what guards them, not an empty default.
@@ -180,6 +183,39 @@ func TestTracesReachJaeger(t *testing.T) {
 	}
 }
 
+// A production deploy waits for a person, who comes from the inbox's link,
+// signs in, and approves: the gateway, inbox, dev IdP, and policy together,
+// as docker-compose.yml wires them.
+func TestApprovalFromTheInbox(t *testing.T) {
+	agent := e2e.Connect(t, render, issue(t, renderAdmin, "-agent", "deploy-bot", "-for", "alice", "-scope", "render:destructive"))
+	deploy := make(chan e2e.Result, 1)
+	go func() { deploy <- agent.Call("trigger_deploy", `{"serviceId":"srv-sim-prod-api"}`) }()
+
+	var link string
+	request := regexp.MustCompile(regexp.QuoteMeta(site) + `/r/apr-[a-z0-9]+`)
+	e2e.Eventually(t, 15*time.Second, "a message with the link", func() bool {
+		_, body := e2e.Get(t, http.DefaultClient, inbox+"/messages")
+		link = request.FindString(body)
+		return link != ""
+	})
+	bob := e2e.NewClient()
+	if code, _, landed := e2e.SignIn(t, bob, link, "bob@example.com"); code != 200 || landed != link {
+		t.Fatalf("sign-in landed on %s (%d)", landed, code)
+	}
+	if code, body := e2e.Decide(t, bob, link, "approve", "release v2"); code != 200 {
+		t.Fatalf("bob approves: %d %s", code, body)
+	}
+	if res := <-deploy; res.IsError || !strings.Contains(res.Text, "dep-sim-prod-api-") {
+		t.Errorf("the approved deploy: %+v", res)
+	}
+	e2e.Contains(t, writ(t, "audit", "tail", "-url", renderAdmin, "-tool", "trigger_deploy", "-n", "1", "-json"), `"approver":"bob@example.com"`, `"onBehalfOf":"alice"`)
+	code, page := e2e.Get(t, bob, site+"/dashboard")
+	if code != 200 {
+		t.Errorf("dashboard: %d", code)
+	}
+	e2e.Contains(t, page, `Approved by a human, 24h</div><div class="figure">1`, "deploy-bot")
+}
+
 func TestLabSignIn(t *testing.T) {
 	c := e2e.NewClient()
 	if code, _ := e2e.Get(t, c, lab+"/api/v1/scenarios"); code != http.StatusUnauthorized {
@@ -192,58 +228,11 @@ func TestLabSignIn(t *testing.T) {
 	e2e.Contains(t, body, "sso-approval")
 }
 
-// render.yaml's command and environment, run as Render would.
-func TestBlueprintBoots(t *testing.T) {
-	var bp struct {
-		Services []struct {
-			DockerCommand string `json:"dockerCommand"`
-			EnvVars       []struct{ Key, Value string }
-		}
-	}
-	if err := json.Unmarshal([]byte(e2e.MustRun(t, nil, "go", "run", "./tools/blueprint", "render.yaml")), &bp); err != nil {
-		t.Fatal(err)
-	}
-	args := []string{"run", "-d", "--rm", "-p", "127.0.0.1::10000"}
-	for _, v := range bp.Services[0].EnvVars {
-		args = append(args, "-e", v.Key+"="+v.Value)
-	}
-	args = append(append(args, "writ:dev"), strings.Fields(bp.Services[0].DockerCommand)...)
-	id := strings.TrimSpace(e2e.MustRun(t, nil, "docker", args...))
-	t.Cleanup(func() { _, _ = e2e.Run(nil, "docker", "stop", "-t", "5", id) })
-
-	ports := strings.Fields(e2e.MustRun(t, nil, "docker", "port", id))
-	if len(ports) != 3 || ports[0] != "10000/tcp" {
-		t.Fatalf("published ports: %v, want only 10000/tcp", ports)
-	}
-	base := "http://" + ports[2]
-	e2e.Eventually(t, 30*time.Second, "the Blueprint's health check", func() bool { return e2e.Up(base + "/healthz") })
-	agent := e2e.Connect(t, base+"/mcp", "")
-	e2e.Contains(t, agent.MustCall(t, "list_services", ""), "srv-sim-prod-api")
-	agent.MustFail(t, "trigger_deploy", `{"serviceId":"srv-sim-prod-api"}`, `protected environment "production"`)
-}
-
-// The image's own policy bundle wants a token; only the demo's is open.
+// The image's own policy bundle wants a token; only simulators.json opens it.
 func TestImagePolicyRequiresAToken(t *testing.T) {
 	out, err := e2e.Run(nil, "docker", "run", "--rm", "writ:dev", "mcpprobe", "-cmd",
 		"writ serve -upstream-name fake -upstream-cmd fakemcp -policy-config /opt/writ/policy/opa.yaml", "call", "list_items", "{}")
 	if !strings.Contains(out, "anonymous calls are not allowed") {
 		t.Errorf("a call without a token: %v\n%s", err, out)
-	}
-}
-
-func TestDemo(t *testing.T) {
-	out := e2e.MustRun(t, append(project, "DEMO_PAUSE=0"), "make", "demo")
-	e2e.Contains(t, out,
-		"(it grants: render:read)",
-		"→ created dep-sim-staging-api-",
-		`is in protected environment "production"`,
-		"|Review request apr-",
-		"→ created dep-sim-prod-api-",
-		"approved by bob@example.com",
-		"greedy-bot  destructive  read",
-		"16 seconds later: 401",
-		"Calls, last 24h")
-	if diff := e2e.MustRun(t, nil, "git", "status", "--porcelain", "--", "policies/"); diff != "" {
-		t.Errorf("the demo left the policy changed:\n%s", diff)
 	}
 }

@@ -52,7 +52,7 @@ func adminFlags(fs *flag.FlagSet, defaultURL, urlHelp string) func() (*adminClie
 	}
 }
 
-// defaultTokenFile is where make start and make gateway keep the token.
+// defaultTokenFile is where make start keeps the token.
 func defaultTokenFile() string {
 	if f := os.Getenv("WRIT_ADMIN_TOKEN_FILE"); f != "" {
 		return f

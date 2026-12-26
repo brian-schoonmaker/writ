@@ -1,7 +1,7 @@
 # Talking to an MCP server with curl
 
 MCP's streamable HTTP transport is JSON-RPC over `POST`. A bare
-`curl http://localhost:8090/mcp` is a `GET`, which the server only accepts on
+`curl http://localhost:8791/mcp` is a `GET`, which the server only accepts on
 an existing session (to open a server-to-client event stream), so it answers:
 
 ```
@@ -15,18 +15,15 @@ the server returned.
 ## Start the server
 
 ```sh
-make start    # gateway at :8790, fake upstream at :8090 (make stop when done)
+make start    # Writ in front of simulated Render at :8791 (make stop when done)
 ```
-
-The examples use the fake upstream. Set `URL=http://localhost:8790/mcp` to
-talk to the Writ gateway instead; the requests are identical.
 
 ## Setup (once per shell)
 
 Works in zsh and bash. `jq` is optional and only pretty-prints.
 
 ```sh
-URL=http://localhost:8090/mcp
+URL=http://localhost:8791/mcp
 H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
 ```
 
@@ -63,7 +60,7 @@ Call a tool:
 
 ```sh
 curl -s "$URL" "${H[@]}" -H "Mcp-Session-Id: $SID" \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_item","arguments":{"id":"item-1"}}}' | jq
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_service","arguments":{"serviceId":"srv-sim-staging-api"}}}' | jq
 ```
 
 ## Reading results
@@ -78,10 +75,10 @@ curl -s "$URL" "${H[@]}" -H "Mcp-Session-Id: $SID" \
 
 ## Notes
 
-- `fakemcp` responds with plain `application/json`. Servers that stream
+- The Docker gateway responds with plain `application/json`. Servers that stream
   return `text/event-stream` instead, with the same JSON on a `data:` line;
   pipe through `sed -n 's/^data: //p'` before `jq`.
-- From slice 7 the Writ gateway requires a bearer token; add
+- The Docker gateways take calls without a token. Any other needs one: add
   `-H "Authorization: Bearer $TOKEN"` to every request.
 
 ## The admin API

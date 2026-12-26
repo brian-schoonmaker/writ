@@ -60,8 +60,8 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 	switch f.preset {
 	case "render":
 		if f.cmd != "" {
-			// A local Render MCP stand-in over stdio (e.g. "rendersim" with
-			// RENDERSIM_STDIO=1): Render's tool profile and resolver still apply.
+			// A Render MCP server run here, over stdio: Render's tool profile
+			// and resolver still apply.
 			if f.creds != nil {
 				return nil, errors.New("-upstream-preset render with -upstream-cmd takes no credentials")
 			}
