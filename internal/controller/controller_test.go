@@ -290,7 +290,8 @@ func TestUpstreamReconciler(t *testing.T) {
 func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "fake", Namespace: "demo", UID: "u2"},
-		Spec:       v1.MCPUpstreamSpec{URL: "http://fakemcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"}},
+		Spec: v1.MCPUpstreamSpec{URL: "http://fakemcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"},
+			ToolClasses: map[string]string{"search": "read", "purge": "destructive"}},
 	}
 	c := newClient(t, up)
 	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
@@ -302,6 +303,9 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	ctr := dep.Spec.Template.Spec.Containers[0]
 	if !slices.Contains(ctr.Args, "-upstream-token-file=/etc/writ-upstream/token") || len(ctr.Env) != 0 || slices.ContainsFunc(ctr.Args, func(a string) bool { return strings.HasPrefix(a, "-upstream-preset") }) {
 		t.Fatalf("generic upstream args/env: %v %+v", ctr.Args, ctr.Env)
+	}
+	if i := slices.Index(ctr.Args, "-upstream-tool-class=purge=destructive"); i < 0 || i+1 >= len(ctr.Args) || ctr.Args[i+1] != "-upstream-tool-class=search=read" {
+		t.Errorf("tool classes: %v", ctr.Args)
 	}
 }
 

@@ -87,15 +87,28 @@ Then:
 1. **Test connection** connects as a run would and lists the tools by what Writ
    takes them to do. It calls none of them. Tools the server doesn't describe
    (no annotations) are *unknown*, and Writ always denies those.
-2. **Real servers are read-only** until you turn on **Allow tools that change
+2. **What tools do** lets you say it for those tools, or correct a label that's
+   wrong: read, write, or destructive. It's saved in the setup:
+
+   ```yaml
+   upstream:
+     kind: url
+     url: https://mcp.deepwiki.com/mcp
+     toolClasses:
+       ask_wiki_question: read
+   ```
+
+   For a deployed gateway, use `writ serve -upstream-tool-class
+   ask_wiki_question=read`, or `toolClasses` on the `MCPUpstream`.
+3. **Real servers are read-only** until you turn on **Allow tools that change
    things**. After that, calls that policy allows really happen there. Pointing
    the setup at another server turns it off again.
-3. **Ask a person before** (under Policy) makes chosen kinds of call wait for an
+4. **Ask a person before** (under Policy) makes chosen kinds of call wait for an
    approver, on any server. List the **Approvers** too.
 
 Read-only relies on the server describing its tools honestly: one that calls a
-destructive tool read-only is believed. For a server you don't trust, also use
-a read-only credential.
+destructive tool read-only is believed, unless you correct it. For a server you
+don't trust, also use a read-only credential.
 
 ## Editing
 

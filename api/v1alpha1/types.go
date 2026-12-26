@@ -94,6 +94,9 @@ type MCPUpstreamSpec struct {
 	// CredentialsSecretRef is the upstream credential the gateway sends as a
 	// bearer token. Agents never see it.
 	CredentialsSecretRef *SecretKeyRef `json:"credentialsSecretRef,omitempty"`
+	// ToolClasses says what tools do (read, write, or destructive), by name,
+	// over what the server says. Tools nobody describes are denied.
+	ToolClasses map[string]string `json:"toolClasses,omitempty"`
 	// Replicas of the gateway Deployment (default 1).
 	Replicas *int32 `json:"replicas,omitempty"`
 	// ServiceAccountGrants lets workloads exchange ServiceAccount tokens for

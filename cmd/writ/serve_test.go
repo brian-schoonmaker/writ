@@ -136,3 +136,28 @@ func TestServeGenericUpstream(t *testing.T) {
 		t.Errorf("the MCP port serves the admin API: %d", code)
 	}
 }
+
+// Tools the upstream doesn't label work once the operator says what they do.
+func TestServeToolClasses(t *testing.T) {
+	t.Parallel()
+	upstream := fakeUpstream(t)
+	p := servePolicy(t).config
+	g := serveGateway(t, nil, "-upstream-name", "fake", "-upstream-url", upstream, "-policy-config", p,
+		"-upstream-tool-class", "reset_store=destructive", "-upstream-tool-class=list_items=write")
+	e2e.Connect(t, g.mcp, g.issue(t, "-agent", "admin-bot", "-scope", "fake:destructive")).MustCall(t, "reset_store", "")
+	reader := e2e.Connect(t, g.mcp, g.issue(t, "-agent", "reader-bot", "-scope", "fake:read"))
+	reader.MustFail(t, "reset_store", "", "doesn't allow destructive tools")
+	reader.MustFail(t, "list_items", "", "doesn't allow write tools")
+
+	for flag, want := range map[string]string{
+		"reset_store":      "want NAME=CLASS",
+		"reset_store=raed": `class "raed": want read, write, or destructive`,
+		"=read":            "needs a tool name",
+	} {
+		out := writ(t, t.TempDir(), nil, "serve", "-upstream-url", upstream, "-policy-config", p, "-upstream-tool-class", flag)
+		if out.code == 0 {
+			t.Errorf("%s: started", flag)
+		}
+		e2e.Contains(t, out.stderr, want)
+	}
+}

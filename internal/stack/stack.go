@@ -30,6 +30,9 @@ type Config struct {
 	Upstream upstream.Upstream
 	// Render applies Render's tool classes and target lookups.
 	Render bool
+	// ToolClasses says what tools do, by name, over what the upstream (or
+	// the Render adapter) says.
+	ToolClasses map[string]policy.Class
 	// AuditDB records every call in this SQLite file, signed with AuditKey
 	// (default: audit-signing.key next to it).
 	AuditDB, AuditKey string
@@ -52,6 +55,9 @@ type Stack struct {
 
 // Open builds a stack. Close it when done.
 func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
+	if err := policy.CheckToolClasses(cfg.ToolClasses); err != nil {
+		return nil, err
+	}
 	s := &Stack{Gateway: gateway.New(cfg.Upstream, cfg.Log)}
 	defer func() {
 		if err != nil {
@@ -62,6 +68,7 @@ func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
 		s.Gateway.SetProfile(render.Profile())
 		s.Gateway.SetResolver(render.NewResolver(resolverTTL))
 	}
+	s.Gateway.SetToolClasses(cfg.ToolClasses)
 
 	if cfg.AuditDB != "" {
 		// The file first, so an unusable audit path is reported as such.

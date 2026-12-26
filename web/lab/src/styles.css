@@ -130,6 +130,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .problem-detail { overflow-wrap: anywhere; }
 .upstream { display: grid; gap: 12px; }
 .tool-group { margin: 6px 0; overflow-wrap: anywhere; }
+.tool-class { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 12px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.tool-class code { overflow-wrap: anywhere; }
+.bad-hint { font-size: 13px; color: var(--block); }
 .empty { color: var(--muted); padding: 24px 0; }
 
 .step-editor { display: grid; gap: 12px; }

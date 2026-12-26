@@ -48,6 +48,10 @@ func serve(args []string) error {
 	upOAuthID := fs.String("upstream-oauth-client-id", "", "client ID for -upstream-oauth-token-url")
 	upOAuthSecretEnv := fs.String("upstream-oauth-client-secret-env", "WRIT_UPSTREAM_CLIENT_SECRET", "environment variable holding the client secret for -upstream-oauth-token-url")
 	upOAuthScope := fs.String("upstream-oauth-scope", "", "scope to request from -upstream-oauth-token-url")
+	toolClasses := map[string]policy.Class{}
+	fs.Func("upstream-tool-class", "say what a tool does, as `NAME=CLASS` with class read, write, or destructive, over what the upstream says; repeat for more tools (tools nobody describes are denied)", func(v string) error {
+		return addToolClass(toolClasses, v)
+	})
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	auditKey := fs.String("audit-key", "", "sign the audit log's hash chain with this Ed25519 key, created if missing (default: audit-signing.key next to -audit-db; keep it on another volume in production)")
@@ -148,7 +152,7 @@ func serve(args []string) error {
 	readyCtx, cancel := context.WithTimeout(ctx, *readyTimeout)
 	defer cancel()
 	cfg := stack.Config{
-		Upstream: up, Render: *upPreset == "render",
+		Upstream: up, Render: *upPreset == "render", ToolClasses: toolClasses,
 		AuditDB: *auditDB, AuditKey: *auditKey, IdentityDir: *identityDir, Log: log,
 	}
 	if *auditDB == "" {
@@ -356,4 +360,21 @@ func publishHead(ctx context.Context, db *audit.SQLite, every time.Duration, log
 			}
 		}
 	}
+}
+
+// addToolClass adds a NAME=CLASS flag to classes.
+func addToolClass(classes map[string]policy.Class, v string) error {
+	i := strings.LastIndex(v, "=")
+	if i < 0 {
+		return errors.New("want NAME=CLASS, e.g. search=read")
+	}
+	name, class := v[:i], policy.Class(v[i+1:])
+	if _, ok := classes[name]; ok {
+		return fmt.Errorf("tool %s has a class already", name)
+	}
+	if err := policy.CheckToolClasses(map[string]policy.Class{name: class}); err != nil {
+		return err
+	}
+	classes[name] = class
+	return nil
 }

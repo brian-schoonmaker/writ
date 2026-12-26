@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -229,6 +231,10 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	}
 	if up.Spec.URL != "" {
 		args = append(args, "-upstream-url="+up.Spec.URL)
+	}
+	// Sorted, so the pod template only changes when the classes do.
+	for _, name := range slices.Sorted(maps.Keys(up.Spec.ToolClasses)) {
+		args = append(args, "-upstream-tool-class="+name+"="+up.Spec.ToolClasses[name])
 	}
 	// The upstream credential is a file from the Secret, not an environment
 	// variable: kubelet updates mounted Secrets in place, and the gateway

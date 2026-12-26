@@ -1,4 +1,4 @@
-import type { Agent, Setup, Upstream } from "../api/client";
+import type { Agent, Setup, Tool, Upstream } from "../api/client";
 import { getIn, setIn, type Data } from "./policy";
 
 /** Whether calls that get through reach an actual server. */
@@ -49,3 +49,26 @@ export function movePolicy(data: Data, from: string, to: string, keepMode: boole
   }
   return out;
 }
+
+export type ToolClass = "read" | "write" | "destructive";
+
+/** The upstream as its server describes itself: without the setup's word on what tools do. */
+export function asServerSays(u: Upstream): Upstream {
+  const { toolClasses: _ours, ...rest } = u;
+  return rest;
+}
+
+/** Tools as the server describes them, with the setup's word on what they do. */
+export const withClasses = (tools: Tool[], u: Upstream): Tool[] => tools.map((t) => ({ ...t, class: (t.name && u.toolClasses?.[t.name]) || t.class }));
+
+/** u with a tool's class set, or left to the server (undefined). */
+export function setToolClass(u: Upstream, tool: string, c: ToolClass | undefined): Upstream {
+  const { [tool]: _old, ...others } = u.toolClasses ?? {};
+  const toolClasses = c ? { ...others, [tool]: c } : others;
+  return Object.keys(toolClasses).length > 0 ? { ...asServerSays(u), toolClasses } : asServerSays(u);
+}
+
+const levels: Record<string, number> = { read: 1, write: 2, destructive: 3 };
+
+/** Whether calling a tool c lets through more than what its server calls it would. */
+export const loosens = (c: string, serverSays: string | undefined): boolean => (levels[c] ?? 0) < (levels[serverSays ?? ""] ?? 0);
