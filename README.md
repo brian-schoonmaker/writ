@@ -35,8 +35,8 @@ Docker gateway:
 ```sh
 make build
 TOKEN=$(./bin/writ token issue -agent deploy-bot -for alice -scope render:destructive -q)
-./bin/mcpprobe -timeout 5m -url http://localhost:8791/mcp -token "$TOKEN" \
-  call trigger_deploy '{"serviceId":"srv-sim-prod-api"}'
+./bin/writ-dev call -timeout 5m -url http://localhost:8791/mcp -token "$TOKEN" \
+  trigger_deploy '{"serviceId":"srv-sim-prod-api"}'
 ```
 
 It waits. Open the inbox (http://localhost:8797, where Slack would be), follow
@@ -136,7 +136,7 @@ For the real Render MCP server: `export RENDER_API_KEY=rnd_...` then
 `make render-real` (gateway on http://localhost:8792/mcp).
 
 ```sh
-./bin/mcpprobe -url http://localhost:8791/mcp call list_services   # through Writ
+./bin/writ-dev call -url http://localhost:8791/mcp list_services   # through Writ
 ```
 
 Point an MCP client at the gateway, e.g. Claude Code:
@@ -177,14 +177,13 @@ internal/labui        serves the embedded lab console (built from web/lab)
 web/lab/              lab console: React + TypeScript (make lab-ui, make lab-dev)
 scenarios/            setups and scenarios (writ scenario run scenarios/)
 internal/render       Render adapter and Render's tool catalog (generated)
-internal/rendersim    offline Render MCP simulator (cmd/rendersim)
+internal/rendersim    offline Render MCP simulator (writ-dev render)
 tools/rendercatalog   generates the catalog from Render's source (make render-catalog)
-Dockerfile            one image with every binary
+Dockerfile            the images: Writ, Writ with the filesystem server, and the development tools
 docker-compose.yml    the servers `make start` runs
 deploy/fs-gateway/    the pinned third-party filesystem MCP server for the fs-gateway image
-cmd/fakemcp           fake upstream MCP server (stdio or HTTP)
-cmd/mcpprobe          minimal MCP client for manual verification
-cmd/writ-dev          offline dev IdP and webhook inbox (not for production)
+cmd/writ-controller   the Kubernetes controller
+cmd/writ-dev          development only: MCP client, fake MCP servers, dev IdP, inbox
 internal/fakeupstream fake server's tools: read, write, destructive, unannotated
 docs/ROADMAP.md       the slice plan
 docs/slices/          one doc per slice, with steps to try it by hand

@@ -20,11 +20,11 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agent
-          image: writ:dev
+          image: writ-devtools:dev
           imagePullPolicy: IfNotPresent
-          command: [mcpprobe, -timeout=300s, -url=http://writ-gw-render.writ-demo.svc:8080/mcp,
+          command: [writ-dev, call, -timeout=300s, -url=http://writ-gw-render.writ-demo.svc:8080/mcp,
                     -subject-token-file=/var/run/secrets/writ/token,
-                    call, trigger_deploy, '{"serviceId":"srv-sim-prod-api"}']
+                    trigger_deploy, '{"serviceId":"srv-sim-prod-api"}']
           volumeMounts:
             - {name: writ-token, mountPath: /var/run/secrets/writ, readOnly: true}
           securityContext:

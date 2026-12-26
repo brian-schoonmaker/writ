@@ -290,7 +290,7 @@ func TestUpstreamReconciler(t *testing.T) {
 func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "fake", Namespace: "demo", UID: "u2"},
-		Spec: v1.MCPUpstreamSpec{URL: "http://fakemcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"},
+		Spec: v1.MCPUpstreamSpec{URL: "http://mcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"},
 			ToolClasses: map[string]string{"search": "read", "purge": "destructive"}},
 	}
 	c := newClient(t, up)

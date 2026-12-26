@@ -46,7 +46,7 @@ type Command struct {
 	PassEnv []string
 }
 
-// NewCommand parses a space-separated command line, e.g. "./bin/fakemcp".
+// NewCommand parses a space-separated command line, e.g. "./bin/writ-dev fake".
 // Every variable named in passEnv must be set.
 func NewCommand(id, cmdLine string, passEnv []string) (*Command, error) {
 	argv := strings.Fields(cmdLine)

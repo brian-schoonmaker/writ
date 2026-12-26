@@ -112,12 +112,13 @@ policy-build: ## Build policies/ into .writ/policy-bundle.tar.gz
 	@mkdir -p .writ
 	go run ./cmd/writ policy build -out .writ/policy-bundle.tar.gz
 
-kind-up: ## Create the "writ" kind cluster, load writ:dev, deploy the controller and the demo
+kind-up: ## Create the "writ" kind cluster, load the images, deploy the controller and the demo
 	@mkdir -p .writ
 	@kind get clusters 2>/dev/null | grep -qx $(KIND_CLUSTER) || kind create cluster --name $(KIND_CLUSTER) --kubeconfig $(KUBECONFIG_WRIT) --wait 120s
 	@kind export kubeconfig --name $(KIND_CLUSTER) --kubeconfig $(KUBECONFIG_WRIT) >/dev/null
 	docker build -q -t writ:dev . >/dev/null
-	kind load docker-image writ:dev --name $(KIND_CLUSTER)
+	docker build -q -t writ-devtools:dev --target devtools . >/dev/null
+	kind load docker-image writ:dev writ-devtools:dev --name $(KIND_CLUSTER)
 	$(KUBECTL) apply -k deploy/k8s
 	@# Same tag, new image: restart so pods pick it up.
 	$(KUBECTL) -n writ-system rollout restart deploy/writ-controller >/dev/null

@@ -19,8 +19,8 @@ const look = (page: Page) =>
 
 /** An agent asks for something policy holds; it waits until someone decides. */
 function ask(): Promise<string> {
-  const probe = resolve(import.meta.dirname, "../../../bin/mcpprobe");
-  return new Promise((done) => execFile(probe, ["-url", gateway, "-timeout", "50s", "call", "create_item", JSON.stringify({ name: "a-very-long-name-".repeat(8) })], (_err, out, err) => done(out + err)));
+  const probe = resolve(import.meta.dirname, "../../../bin/writ-dev");
+  return new Promise((done) => execFile(probe, ["call", "-url", gateway, "-timeout", "50s", "create_item", JSON.stringify({ name: "a-very-long-name-".repeat(8) })], (_err, out, err) => done(out + err)));
 }
 
 test("from the inbox to the approvals site to the lab, looking the same and fitting a phone", async ({ page }) => {

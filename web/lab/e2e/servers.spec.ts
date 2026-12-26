@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Setups in front of real MCP servers (fakemcp, run as its own process).
+// Setups in front of real MCP servers (writ-dev fake, run as its own process).
 const url = "http://127.0.0.1:8807/mcp";
 
 const upstream = (page: Page) => page.getByTestId("upstream");

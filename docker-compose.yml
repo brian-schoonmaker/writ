@@ -38,17 +38,15 @@ services:
   # Offline simulator of the Render MCP server: Render's real tool catalog,
   # fake data, and an API key check.
   rendersim:
-    image: writ:dev
-    # Also a token endpoint minting 15-second keys (/oauth/token), standing
-    # in for a token service; Render itself only issues Dashboard API keys.
-    command: ["rendersim", "-http", ":8091", "-sts-client-secret-env=RENDERSIM_STS_SECRET", "-sts-key-ttl=15s"]
+    build:
+      context: .
+      target: devtools
+    image: writ-devtools:dev
+    command: ["writ-dev", "render", "-listen=:8091"]
     environment:
       RENDERSIM_API_KEY: *sim-key
-      RENDERSIM_STS_SECRET: sts_dev_secret_not_a_secret
     ports:
       - "127.0.0.1:8091:8091"
-    depends_on:
-      - policy # only to build the shared image first
     restart: unless-stopped
 
   # Writ in front of Render (Render adapter). Pointing -upstream-url at the
@@ -126,6 +124,7 @@ services:
       - "127.0.0.1:8804:8804"
     depends_on:
       - idp
+      - policy # only to build the shared image first
     restart: unless-stopped
 
   # Jaeger: an OpenTelemetry trace backend, all in one container (in-memory).
@@ -140,7 +139,7 @@ services:
   # DEVELOPMENT ONLY: an offline OpenID Connect provider where you sign in by
   # clicking a user. Replace with your company IdP in production.
   idp:
-    image: writ:dev
+    image: writ-devtools:dev
     command:
       - writ-dev
       - idp
@@ -153,17 +152,17 @@ services:
     ports:
       - "127.0.0.1:8796:8796"
     depends_on:
-      - policy # only to build the shared image first
+      - rendersim # only to build the shared image first
     restart: unless-stopped
 
   # DEVELOPMENT ONLY: a webhook receiver that shows what Slack would get.
   inbox:
-    image: writ:dev
+    image: writ-devtools:dev
     command: ["writ-dev", "inbox", "-listen=:8797", "-site-link=Approvals=http://localhost:8795", "-site-link=Lab=http://localhost:8804", "-site-link=Traces=http://localhost:16686"]
     ports:
       - "127.0.0.1:8797:8797"
     depends_on:
-      - policy # only to build the shared image first
+      - rendersim # only to build the shared image first
     restart: unless-stopped
 
   # Writ in front of a third-party stdio MCP server (the official reference

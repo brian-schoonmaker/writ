@@ -1,6 +1,6 @@
-# One image with every Writ binary. docker-compose.yml picks which one each
-# service runs, so new servers in later slices are just new services. The
-# fs-gateway target is a second image: Writ next to a third-party MCP server.
+# Three images. Without a target you get the one to deploy: writ and
+# writ-controller. fs-gateway is Writ next to a third-party MCP server, and
+# devtools is writ-dev, which has no place in production.
 
 # The scenario lab's web console (web/lab), embedded in the writ binary.
 FROM node:22.23.4-alpine AS web
@@ -53,9 +53,13 @@ COPY --chown=node:node deploy/fs-gateway/sandbox /sandbox
 RUN mkdir -p /data && chown node:node /data
 USER node
 
+FROM gcr.io/distroless/static-debian12:nonroot AS devtools
+COPY --from=build /out/writ-dev /usr/local/bin/
+USER 65532:65532
+
 # Last, so it is what a build without a target makes.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/ /usr/local/bin/
+COPY --from=build /out/writ /out/writ-controller /usr/local/bin/
 COPY --from=build /policy/ /opt/writ/policy/
 # The scenario lab's example workspace (writ lab -dir /opt/writ/scenarios).
 COPY --from=build --chown=65532:65532 /src/scenarios/ /opt/writ/scenarios/
