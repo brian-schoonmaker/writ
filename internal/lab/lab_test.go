@@ -62,6 +62,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"protected action":   {devSetup + "policy: {data: {upstreams: {render: {protected_action: ask}}}}\n", "want deny or approve"},
 		"approval timeout":   {devSetup + "policy: {data: {upstreams: {render: {approval_timeout_seconds: 0}}}}\n", "want a number above 0"},
 		"anonymous":          {devSetup + "policy: {data: {allow_anonymous: \"yes\"}}\n", "want true or false"},
+		"approval classes":   {devSetup + "policy: {data: {upstreams: {render: {approval_classes: [destuctive]}}}}\n", "want read or write or destructive"},
 		"approvers":          {devSetup + "policy: {data: {approvers: {render: bob@example.com}}}\n", "policy.data.approvers.render: want a list"},
 	}
 	for name, tc := range setups {

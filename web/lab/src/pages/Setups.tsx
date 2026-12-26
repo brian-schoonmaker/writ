@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api } from "../api/client";
+import { allowsWrites, isReal, upstreamLabel } from "../lib/scopes";
 import { plural, useTitle } from "../lib/text";
 import { Badge, Loading, Problems } from "../components/ui";
 
@@ -38,7 +39,8 @@ export function SetupsPage() {
               </Link>
               {setup.description && <p className="muted">{setup.description}</p>}
               <div className="meta">
-                <Badge>{setup.upstream.kind}</Badge>
+                <Badge>{upstreamLabel(setup.upstream)}</Badge>
+                {isReal(setup.upstream) && <Badge tone="wait">real server{allowsWrites(setup) ? ", can change things" : ", read-only"}</Badge>}
                 <span>{(setup.agents ?? []).map((a) => a.name).join(", ") || "no agents"}</span>
                 {setup.policy?.data && <span>{plural(Object.keys(setup.policy.data).length, "policy override")}</span>}
                 <span className="mono">{file}</span>

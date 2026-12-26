@@ -20,6 +20,9 @@ func (in *UpstreamPolicy) DeepCopyInto(out *UpstreamPolicy) {
 	if in.ProtectedEnvironments != nil {
 		out.ProtectedEnvironments = append([]string(nil), in.ProtectedEnvironments...)
 	}
+	if in.ApprovalClasses != nil {
+		out.ApprovalClasses = append([]string(nil), in.ApprovalClasses...)
+	}
 	if in.ApprovalTimeoutSeconds != nil {
 		v := *in.ApprovalTimeoutSeconds
 		out.ApprovalTimeoutSeconds = &v

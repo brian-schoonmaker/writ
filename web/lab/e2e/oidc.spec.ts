@@ -49,6 +49,13 @@ test("a viewer may look but not change or run anything", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
+test("a shared lab doesn't offer servers by URL unless it's told to", async ({ page }) => {
+  await signInAs(page, "bob@example.com", "/setups/new");
+  const upstream = page.getByTestId("upstream").getByLabel("Upstream", { exact: true });
+  await expect(upstream.locator("option", { hasText: "none set up in this lab" })).toHaveCount(1);
+  await expect(upstream.locator('option[value="url"]')).toHaveCount(0);
+});
+
 test("someone the policy doesn't list is refused, with the reason", async ({ page }) => {
   await signInAs(page, "mallory@example.net");
   await expect(page.getByRole("alert").first()).toContainText("isn't a lab viewer or operator");

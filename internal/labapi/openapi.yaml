@@ -48,11 +48,15 @@ paths:
                   login: {type: string, description: Where to sign in, when signed out}
   /api/v1/upstreams:
     get:
-      summary: Upstream kinds a setup can use
+      summary: What a setup's upstream can be
+      description: |
+        The kinds the lab simulates, the real servers it was started with (kind
+        server), whether setups may use any server by URL (kind url), and the URLs
+        it keeps a token for.
       responses:
         "200":
           description: OK
-          content: {application/json: {schema: {type: object, properties: {upstreams: {type: array, items: {type: object, properties: {kind: {type: string}, description: {type: string}}}}}}}}
+          content: {application/json: {schema: {type: object, properties: {upstreams: {type: array, items: {type: object, properties: {kind: {type: string}, description: {type: string}}}}, servers: {type: array, items: {type: object, properties: {name: {type: string}, description: {type: string}, type: {type: string, enum: [url, command]}}}}, urls: {type: boolean}, tokens: {type: array, items: {type: string}}}}}}
   /api/v1/upstreams/{kind}/tools:
     get:
       summary: Tools an upstream kind offers, as Writ classifies them
@@ -62,6 +66,25 @@ paths:
           description: OK
           content: {application/json: {schema: {type: object, properties: {kind: {type: string}, tools: {type: array, items: {$ref: "#/components/schemas/Tool"}}}}}}
         "404": {$ref: "#/components/responses/Error"}
+  /api/v1/upstreams/connect:
+    post:
+      summary: Try an upstream as a run would, and list its tools (calls none of them)
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Upstream"}}}}
+      responses:
+        "200":
+          description: Connected
+          content: {application/json: {schema: {type: object, properties: {tools: {type: array, items: {$ref: "#/components/schemas/Tool"}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/upstreams/token:
+    put:
+      summary: Keep a bearer token for a server used by URL
+      description: In memory until the lab stops, sent only to exactly this URL, and never returned. An empty token forgets it.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [url, token], properties: {url: {type: string}, token: {type: string}}}}}}
+      responses:
+        "204": {description: Kept, or forgotten}
+        "400": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
   /api/v1/policy/defaults:
     get:
       summary: Writ's default policy settings (policies/writ/data.json)
@@ -70,7 +93,8 @@ paths:
   /api/v1/policy/preview:
     post:
       summary: The settings a setup's policy.data produces, merged over the defaults
-      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PolicySpec"}}}}
+      description: A real upstream's default mode is readonly.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {data: {type: object, additionalProperties: true}, upstream: {$ref: "#/components/schemas/Upstream"}}}}}}
       responses:
         "200": {description: Merged settings, content: {application/json: {schema: {type: object, properties: {data: {type: object, additionalProperties: true}}}}}}
         "400": {$ref: "#/components/responses/Error"}
@@ -233,6 +257,13 @@ components:
     PolicySpec:
       type: object
       properties: {data: {type: object, additionalProperties: true, description: "Merged over the defaults: objects merge, other values replace, null removes"}}
+    Upstream:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [render-sim, fake, server, url]}
+        name: {type: string, description: "server: which of the lab's servers; url: its name in scopes and policy (default upstream)"}
+        url: {type: string, description: "url: the streamable HTTP endpoint"}
     Setup:
       type: object
       required: [apiVersion, kind, name, upstream]
@@ -241,7 +272,7 @@ components:
         kind: {const: Setup}
         name: {type: string}
         description: {type: string}
-        upstream: {type: object, required: [kind], properties: {kind: {type: string, enum: [render-sim, fake]}}}
+        upstream: {$ref: "#/components/schemas/Upstream"}
         policy: {$ref: "#/components/schemas/PolicySpec"}
         agents:
           type: array

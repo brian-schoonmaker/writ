@@ -119,6 +119,16 @@ func TestPolicyDecidesWhatEachPersonMayDo(t *testing.T) {
 		t.Errorf("a viewer may not run: %d %s", code, body)
 	}
 
+	// Connecting starts a real server, and a token is a credential.
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "/upstreams/connect", `{"kind":"fake"}`},
+		{"PUT", "/upstreams/token", `{"url":"http://localhost/mcp","token":"x"}`},
+	} {
+		if code, body := call(t, carol, tc.method, ts.URL+"/api/v1"+tc.path, tc.body); code != http.StatusForbidden || !strings.Contains(body, "operators only") {
+			t.Errorf("a viewer may not %s %s: %d %s", tc.method, tc.path, code, body)
+		}
+	}
+
 	mallory := signIn(t, ts, login, "mallory@example.net")
 	if code, body := call(t, mallory, "GET", ts.URL+"/api/v1/scenarios", ""); code != http.StatusForbidden || !strings.Contains(body, "isn't a lab viewer or operator") {
 		t.Errorf("an outsider: %d %s", code, body)

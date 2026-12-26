@@ -5,6 +5,7 @@ import type { components } from "./schema";
 
 type S = components["schemas"];
 export type Setup = S["Setup"];
+export type Upstream = S["Upstream"];
 export type Agent = NonNullable<Setup["agents"]>[number];
 export type Scenario = S["Scenario"];
 export type Step = S["Step"];
@@ -42,6 +43,14 @@ export interface Validation {
   problems?: string[];
   /** Allowed, but probably a mistake. */
   warnings?: string[];
+}
+/** What a setup's upstream can be in this lab. */
+export interface Upstreams {
+  servers: { name: string; description?: string; type: "url" | "command" }[];
+  /** Whether setups may use any server by URL. */
+  urls: boolean;
+  /** URLs a token is kept for. */
+  tokens: string[];
 }
 /** How the lab runs and what the visitor may do (GET /api/v1/me). */
 export interface Me {
@@ -121,14 +130,16 @@ export const api = {
 
   validate: (item: Setup | Scenario) => request<Validation>("POST", "/validate", item),
   tools: (kind: string) => request<{ kind: string; tools: Tool[] }>("GET", `/upstreams/${enc(kind)}/tools`),
-  policyPreview: (data: Record<string, unknown>) =>
-    request<{ data: Record<string, unknown> }>("POST", "/policy/preview", { data }),
+  upstreams: () => request<Upstreams>("GET", "/upstreams"),
+  connect: (u: Upstream) => request<{ tools: Tool[] }>("POST", "/upstreams/connect", u),
+  setToken: (url: string, token: string) => request<void>("PUT", "/upstreams/token", { url, token }),
+  policyPreview: (data: Record<string, unknown>, upstream: Upstream) =>
+    request<{ data: Record<string, unknown> }>("POST", "/policy/preview", { data, upstream }),
 
   startRun: (req: RunRequest) => request<RunSummary>("POST", "/runs", req),
   runs: () => request<{ runs: RunSummary[] }>("GET", "/runs"),
   run: (id: string) => request<Run>("GET", `/runs/${enc(id)}`),
   decide: (id: string, d: Decision) => request<DecisionReply>("POST", `/runs/${enc(id)}/decisions`, d),
-  policyDefaults: () => request<{ data: Record<string, unknown> }>("GET", "/policy/defaults"),
 };
 
 /**

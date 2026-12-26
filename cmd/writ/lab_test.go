@@ -77,3 +77,55 @@ func TestLabServesAWorkspace(t *testing.T) {
 	}
 	e2e.Contains(t, readFile(t, filepath.Join(dir, "ws", "setups", "mine.yaml")), "kind: Setup")
 }
+
+// Real servers listed at startup run as commands, with only the variables
+// they're given; setups name them. The command line can use the same file.
+func TestListedServerRunsAsACommand(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	dump := filepath.Join(dir, "env")
+	writeFile(t, filepath.Join(dir, "servers.yaml"), `servers:
+  - name: notes
+    command: ["`+os.Args[0]+`", `+stdioFake+`]
+    env: [`+dumpEnvTo+`]
+`)
+	if err := os.MkdirAll(filepath.Join(dir, "ws", "setups"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "ws", "setups", "notes.yaml"), `apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: notes
+upstream: {kind: server, name: notes}
+agents: [{name: bot, scopes: ["notes:destructive"]}]
+`)
+	writeFile(t, filepath.Join(dir, "ws", "notes.yaml"), `apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: notes
+setup: setups/notes.yaml
+steps:
+  - {call: {agent: bot, tool: list_items}, expect: {outcome: ok}}
+  - {call: {agent: bot, tool: create_item, args: {name: x}}, expect: {outcome: denied, textContains: read-only}}
+`)
+	env := []string{dumpEnvTo + "=" + dump, "WRIT_LAB_OIDC_CLIENT_SECRET=not-for-servers"}
+	if out := writ(t, dir, env, "scenario", "run", "-servers", "servers.yaml", "ws"); out.code != 0 {
+		t.Errorf("exit %d\n%s%s", out.code, out.stdout, out.stderr)
+	}
+	if got := readFile(t, dump); strings.Contains(got, "not-for-servers") {
+		t.Error("the server got the lab's own secrets")
+	}
+	if out := writ(t, dir, env, "scenario", "run", "ws"); out.code != 1 || !strings.Contains(out.stdout, `no server named "notes"`) {
+		t.Errorf("without -servers: exit %d\n%s", out.code, out.stdout)
+	}
+	if out := writ(t, dir, nil, "lab", "-servers", "servers.yaml", "-dir", "ws"); out.code != 1 || !strings.Contains(out.stderr, "$"+dumpEnvTo+" is not set") {
+		t.Errorf("a missing variable should stop the lab at startup: exit %d\n%s", out.code, out.stderr)
+	}
+
+	addr := freeAddr(t)
+	base := "http://" + addr
+	startWrit(t, dir, env, base+"/api/v1/health", "lab", "-servers", "servers.yaml", "-listen", addr, "-dir", "ws")
+	_, body := e2e.Get(t, e2e.NewClient(), base+"/api/v1/upstreams")
+	e2e.Contains(t, body, `"name": "notes"`, `"type": "command"`, `"urls": true`)
+	if strings.Contains(body, stdioFake) {
+		t.Errorf("the command's arguments are shown: %s", body)
+	}
+}

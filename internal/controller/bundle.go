@@ -39,6 +39,9 @@ func PolicyData(spec v1.WritPolicySpec) map[string]any {
 		if u.ProtectedAction != "" {
 			m["protected_action"] = u.ProtectedAction
 		}
+		if len(u.ApprovalClasses) > 0 {
+			m["approval_classes"] = u.ApprovalClasses
+		}
 		if u.ApprovalTimeoutSeconds != nil {
 			m["approval_timeout_seconds"] = *u.ApprovalTimeoutSeconds
 		}

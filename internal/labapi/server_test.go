@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"sigs.k8s.io/yaml"
 
+	"github.com/brian-schoonmaker/writ/internal/fakeupstream"
 	"github.com/brian-schoonmaker/writ/internal/lab"
 )
 
@@ -26,11 +28,16 @@ func TestMain(m *testing.M) {
 // newServer serves a copy of the repository's scenarios.
 func newServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
+	return newServerWith(t, nil)
+}
+
+func newServerWith(t *testing.T, servers *lab.Servers) (*httptest.Server, string) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../scenarios")); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{WS: &lab.Workspace{Dir: dir}, Spans: spans, Version: "test"}
+	s := &Server{WS: &lab.Workspace{Dir: dir}, Servers: servers, Spans: spans, Version: "test"}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	return ts, dir
@@ -540,5 +547,61 @@ func TestUnsavedRunKeepsItsScenario(t *testing.T) {
 	}
 	if r := start(`{"scenario":"scoped-tokens"}`); r.Unsaved || r.ScenarioSpec != nil {
 		t.Errorf("saved run: %+v", r)
+	}
+}
+
+func TestConnectToAServerByURL(t *testing.T) {
+	srv := fakeupstream.NewServer(fakeupstream.NewStore())
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer hunter2" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(up.Close)
+	ts, _ := newServerWith(t, &lab.Servers{AllowURLs: true})
+	api := ts.URL + "/api/v1"
+	spec := `{"kind":"url","name":"notes","url":"` + up.URL + `"}`
+
+	if code, body := do(t, "POST", api+"/upstreams/connect", spec); code != http.StatusUnprocessableEntity || !strings.Contains(body, "wants a token") {
+		t.Errorf("without a token: %d %s", code, body)
+	}
+	if code, body := do(t, "PUT", api+"/upstreams/token", `{"url":"`+up.URL+`","token":"hunter2"}`); code != http.StatusNoContent {
+		t.Fatalf("token: %d %s", code, body)
+	}
+	code, body := do(t, "POST", api+"/upstreams/connect", spec)
+	if r := decode[struct{ Tools []lab.Tool }](t, body); code != http.StatusOK || len(r.Tools) != 5 {
+		t.Errorf("connect: %d %s", code, body)
+	}
+	_, body = do(t, "GET", api+"/upstreams", "")
+	if !strings.Contains(body, `"urls": true`) || !strings.Contains(body, up.URL) || strings.Contains(body, "hunter2") {
+		t.Errorf("upstreams should say which URLs have a token, not the token: %s", body)
+	}
+
+	// The default mode the editor shows is the one a run uses.
+	_, body = do(t, "POST", api+"/policy/preview", `{"data":{},"upstream":`+spec+`}`)
+	if r := decode[struct {
+		Data struct{ Upstreams map[string]map[string]any }
+	}](t, body); r.Data.Upstreams["notes"]["mode"] != "readonly" {
+		t.Errorf("preview: %s", body)
+	}
+}
+
+func TestServersTheLabLacks(t *testing.T) {
+	ts, _ := newServer(t)
+	api := ts.URL + "/api/v1"
+	for _, spec := range []string{`{"kind":"url","url":"http://127.0.0.1:1/mcp"}`, `{"kind":"server","name":"x"}`} {
+		if code, body := do(t, "POST", api+"/upstreams/connect", spec); code != http.StatusUnprocessableEntity || !strings.Contains(body, "this lab") {
+			t.Errorf("connect %s: %d %s", spec, code, body)
+		}
+		setup := `{"apiVersion":"writ.dev/v1alpha1","kind":"Setup","name":"x","upstream":` + spec + `}`
+		if _, body := do(t, "POST", api+"/validate", setup); !strings.Contains(body, `"ok": true`) || !strings.Contains(body, "this lab") {
+			t.Errorf("a setup another lab can use is valid here, with a warning: %s", body)
+		}
+	}
+	if code, _ := do(t, "PUT", api+"/upstreams/token", `{"url":"http://127.0.0.1:1","token":"x"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("token: %d", code)
 	}
 }

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api, followRun, type Result } from "../api/client";
 import { compareRows, summarize } from "../lib/compare";
+import { sameUpstream, upstreamLabel } from "../lib/scopes";
 import { useTitle } from "../lib/text";
 import { Badge, Field, Loading, Problems } from "../components/ui";
 
@@ -32,7 +33,7 @@ export function ComparePage() {
     // Default: the scenario's own setup and the others on the same upstream.
     if (!scenario || !setups.data) return;
     const own = setups.data.items.find((s) => s.setup.name === scenario.setupName)?.setup;
-    setChosen(setups.data.items.filter((s) => s.setup.name === own?.name || s.setup.upstream.kind === own?.upstream.kind).map((s) => s.setup.name));
+    setChosen(setups.data.items.filter((s) => s.setup.name === own?.name || (own && sameUpstream(s.setup.upstream, own.upstream))).map((s) => s.setup.name));
   }, [scenario, setups.data]);
 
   const compare = async () => {
@@ -78,7 +79,7 @@ export function ComparePage() {
                   checked={chosen.includes(setup.name)}
                   onChange={(e) => setChosen((c) => (e.target.checked ? [...c, setup.name] : c.filter((n) => n !== setup.name)))}
                 />
-                {setup.name} <span className="muted">({setup.upstream.kind})</span>
+                {setup.name} <span className="muted">({upstreamLabel(setup.upstream)})</span>
               </label>
             ))}
           </fieldset>

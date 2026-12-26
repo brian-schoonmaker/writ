@@ -286,3 +286,37 @@ test_malformed_upstream_settings_deny if {
 			with data.writ.upstreams as bad
 	}
 }
+
+# Approval by tool class: for upstreams whose targets Writ can't look up.
+ask_first := {"notes": {"mode": "readwrite", "approval_classes": ["destructive"]}}
+
+test_approval_classes_ask_a_person if {
+	d := authz.decision with input as call("notes", "delete_note", "destructive")
+		with data.writ.upstreams as ask_first
+	not d.allow
+	d.require_approval
+	d.reasons == [`delete_note is a destructive tool; "notes" needs a person to approve those`]
+	d.approval_timeout_seconds == 120
+}
+
+test_other_classes_go_ahead if {
+	authz.decision.allow with input as call("notes", "add_note", "write")
+		with data.writ.upstreams as ask_first
+}
+
+test_a_denial_beats_approval_classes if {
+	d := authz.decision with input as call("notes", "delete_note", "destructive")
+		with data.writ.upstreams as {"notes": {"mode": "readonly", "approval_classes": ["destructive"]}}
+	not d.allow
+	not d.require_approval
+}
+
+# A typo must not lift the protection.
+test_malformed_approval_classes_deny if {
+	every bad in [null, "destructive", ["destuctive"], [1]] {
+		d := authz.decision with input as call("notes", "delete_note", "destructive")
+			with data.writ.upstreams as {"notes": {"mode": "readwrite", "approval_classes": bad}}
+		not d.allow
+		not d.require_approval
+	}
+}
