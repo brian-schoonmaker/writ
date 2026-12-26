@@ -52,6 +52,17 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"bad name":      {strings.Replace(devSetup, "name: dev", "name: Dev Setup", 1), "name"},
 		"no scopes":     {devSetup + "  - {name: idle-bot, scopes: []}\n", "at least one scope"},
 		"dup agent":     {devSetup + "  - {name: docs-bot, scopes: [render:read]}\n", "duplicate agent"},
+
+		"typo'd scope":       {devSetup + "  - {name: x, scopes: [render:raed]}\n", `agents[2] (x): invalid scope "render:raed"`},
+		"scope with no kind": {devSetup + "  - {name: x, scopes: [banana]}\n", `invalid scope "banana"`},
+		"long-lived token":   {devSetup + "  - {name: x, scopes: [render:read], ttl: 999h}\n", "ttl 999h0m0s exceeds the maximum of 24h0m0s"},
+		"agent name":         {devSetup + "  - {name: my bot, scopes: [render:read]}\n", "agent and on-behalf-of names"},
+		"typo'd mode":        {devSetup + "policy: {data: {upstreams: {render: {mode: raedonly}}}}\n", "policy.data.upstreams.render.mode: raedonly: want readwrite or readonly"},
+		"default mode":       {devSetup + "policy: {data: {default_mode: rw}}\n", "policy.data.default_mode"},
+		"protected action":   {devSetup + "policy: {data: {upstreams: {render: {protected_action: ask}}}}\n", "want deny or approve"},
+		"approval timeout":   {devSetup + "policy: {data: {upstreams: {render: {approval_timeout_seconds: 0}}}}\n", "want a number above 0"},
+		"anonymous":          {devSetup + "policy: {data: {allow_anonymous: \"yes\"}}\n", "want true or false"},
+		"approvers":          {devSetup + "policy: {data: {approvers: {render: bob@example.com}}}\n", "policy.data.approvers.render: want a list"},
 	}
 	for name, tc := range setups {
 		if _, err := lab.ParseSetup([]byte(tc.y)); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -298,5 +309,34 @@ func TestHumanStepNeedsTheConsole(t *testing.T) {
 `)), nil, nil)
 	if res.Passed || !strings.Contains(res.Steps[1].Error, "lab console") {
 		t.Fatalf("%s", res.MarshalIndent())
+	}
+}
+
+// Null removes a setting, and "*" scopes are real: neither is a mistake.
+func TestValidSettingsStayValid(t *testing.T) {
+	mustSetup(t, devSetup+`  - {name: x, scopes: ["*", "render:*"], ttl: 24h}
+policy: {data: {default_mode: null, upstreams: {render: {mode: null, protected_environments: []}}, approvers: {render: ["@example.com"]}}}
+`)
+}
+
+func TestSetupWarnings(t *testing.T) {
+	if w := mustSetup(t, devSetup+"  - {name: x, scopes: [\"*\"]}\n").Warnings(); len(w) != 0 {
+		t.Errorf("a sound setup: %q", w)
+	}
+	w := mustSetup(t, strings.Replace(devSetup, "render-sim", "fake", 1)).Warnings()
+	if len(w) != 2 || !strings.Contains(w[0], `docs-bot: scope "render:read" has no effect here: this setup's upstream is "fake"`) {
+		t.Errorf("scopes for another upstream: %q", w)
+	}
+}
+
+func TestCheckAgents(t *testing.T) {
+	setup := mustSetup(t, devSetup)
+	ok := mustScenario(t, scenario("  - call: {tool: x}\n  - call: {agent: docs-bot, tool: x}\n  - revoke: {agent: deploy-bot}\n"))
+	if err := ok.CheckAgents(setup); err != nil {
+		t.Error(err)
+	}
+	err := mustScenario(t, scenario("  - {name: go, call: {agent: ghost, tool: x}}\n  - revoke: {agent: ghoul}\n")).CheckAgents(setup)
+	if err == nil || !strings.Contains(err.Error(), `steps[0] (go): agent "ghost" is not in setup "dev"`) || !strings.Contains(err.Error(), "ghoul") {
+		t.Error(err)
 	}
 }

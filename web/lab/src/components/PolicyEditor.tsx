@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { applyEdit, describe, getIn, isOverridden, settingGroups, upstreamsOf, type Data, type Setting } from "../lib/policy";
-import { Badge } from "./ui";
+import { Badge, WordsInput } from "./ui";
 
 interface Props {
   /** The setup's overrides (policy.data). */
@@ -44,14 +44,7 @@ function Control({ setting, value, onChange, id }: { setting: Setting; value: un
         />
       );
     case "list":
-      return (
-        <input
-          id={id}
-          value={((value as string[] | undefined) ?? []).join(" ")}
-          placeholder="none"
-          onChange={(e) => onChange(e.target.value.split(/[\s,]+/).filter(Boolean))}
-        />
-      );
+      return <WordsInput id={id} value={(value as string[] | undefined) ?? []} placeholder="none, or several with spaces between" onChange={onChange} />;
     case "map": {
       const m = (value as Record<string, string> | undefined) ?? {};
       return (

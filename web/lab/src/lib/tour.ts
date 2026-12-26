@@ -99,7 +99,7 @@ export const tour: TourStop[] = [
       "This is how to check a policy change before shipping it: write the scenario once, run it against both.",
     ],
     compare: { scenario: "scoped-tokens", setups: ["render-dev", "render-read-only"] },
-    lookFor: ["deploy-bot's staging deploy: allowed by the defaults, denied in read-only mode.", "docs-bot isn't an agent in render-read-only, so its steps can't run there."],
+    lookFor: ["deploy-bot's staging deploy: allowed by the defaults, denied in read-only mode.", "docs-bot isn't an agent in render-read-only, so its steps can't run there and aren't counted as differences."],
     needs: { scenarios: ["scoped-tokens"], setups: ["render-dev", "render-read-only"] },
   },
   {

@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { plural, useTitle } from "../lib/text";
 import { useRun } from "../lib/useRun";
 import { HumanDecision } from "../components/HumanDecision";
 import { StepResultCard } from "../components/StepResultCard";
@@ -10,11 +11,16 @@ import { Badge, Loading, Problems } from "../components/ui";
 export function RunPage() {
   const { id = "" } = useParams();
   const summary = useQuery({ queryKey: ["run", id], queryFn: () => api.run(id) });
+  const scenarios = useQuery({ queryKey: ["scenarios"], queryFn: api.scenarios, enabled: summary.data?.unsaved === true });
+  useTitle(summary.data?.scenario ? `Run of ${summary.data.scenario}` : "Run");
   const { steps, result, human, error: streamError, done: isDone } = useRun(id);
 
   if (summary.isLoading) return <Loading />;
   if (summary.error) return <Problems error={summary.error} />;
   const run = summary.data!;
+  // A run of unsaved edits is edited from the steps it used.
+  const saved = scenarios.data?.items.some((s) => s.scenario.name === run.scenario);
+  const editLink = run.unsaved ? `/scenarios/${saved ? run.scenario : "new"}?run=${id}` : `/scenarios/${run.scenario}`;
   const done = isDone && result !== null;
 
   return (
@@ -40,13 +46,16 @@ export function RunPage() {
             </span>
             {result?.policyRevision && <span>policy {result.policyRevision}</span>}
             {done && <span>{result.durationMs} ms</span>}
-            <span>{steps.length} steps</span>
+            <span>{plural(steps.length, "step")}</span>
+            {run.unsaved && <Badge>unsaved edits</Badge>}
           </div>
         </div>
         <div className="actions">
-          <Link className="button" to={`/scenarios/${run.scenario}`}>
-            Edit scenario
-          </Link>
+          {(!run.unsaved || !scenarios.isLoading) && (
+            <Link className="button" to={editLink}>
+              Edit scenario
+            </Link>
+          )}
         </div>
       </div>
       {streamError && !done && <Problems error={streamError} />}

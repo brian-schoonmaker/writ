@@ -2,9 +2,11 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api } from "../api/client";
+import { plural, useTitle } from "../lib/text";
 import { Badge, Loading, Problems } from "../components/ui";
 
 export function SetupsPage() {
+  useTitle("Setups");
   const list = useQuery({ queryKey: ["setups"], queryFn: api.setups });
   const me = useMe();
   return (
@@ -38,7 +40,7 @@ export function SetupsPage() {
               <div className="meta">
                 <Badge>{setup.upstream.kind}</Badge>
                 <span>{(setup.agents ?? []).map((a) => a.name).join(", ") || "no agents"}</span>
-                {setup.policy?.data && <span>{Object.keys(setup.policy.data).length} policy override(s)</span>}
+                {setup.policy?.data && <span>{plural(Object.keys(setup.policy.data).length, "policy override")}</span>}
                 <span className="mono">{file}</span>
               </div>
             </div>

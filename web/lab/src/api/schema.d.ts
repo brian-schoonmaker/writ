@@ -341,6 +341,8 @@ export interface paths {
                             ok?: boolean;
                             kind?: string;
                             problems?: string[];
+                            /** @description Allowed but probably a mistake */
+                            warnings?: string[];
                             parsed?: {
                                 [key: string]: unknown;
                             };
@@ -428,7 +430,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description `*` creates only: 409 if the name is taken, instead of replacing it */
+                    "If-None-Match"?: components["parameters"]["CreateOnly"];
+                };
                 path: {
                     name: components["parameters"]["Name"];
                 };
@@ -459,6 +464,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
                 422: components["responses"]["Invalid"];
             };
         };
@@ -567,7 +573,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description `*` creates only: 409 if the name is taken, instead of replacing it */
+                    "If-None-Match"?: components["parameters"]["CreateOnly"];
+                };
                 path: {
                     name: components["parameters"]["Name"];
                 };
@@ -598,6 +607,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
                 422: components["responses"]["Invalid"];
             };
         };
@@ -1040,6 +1050,8 @@ export interface components {
             passed?: boolean;
             durationMs?: number;
             stepCount?: number;
+            /** @description The run was of unsaved edits (scenarioSpec) */
+            unsaved?: boolean;
         };
         Run: {
             id?: string;
@@ -1052,6 +1064,9 @@ export interface components {
             steps?: components["schemas"]["StepResult"][];
             result?: components["schemas"]["Result"];
             human?: components["schemas"]["HumanPrompt"];
+            /** @description The run was of unsaved edits (scenarioSpec) */
+            unsaved?: boolean;
+            scenarioSpec?: components["schemas"]["Scenario"];
         };
         Result: {
             scenario?: string;
@@ -1222,6 +1237,8 @@ export interface components {
     };
     parameters: {
         Name: string;
+        /** @description `*` creates only: 409 if the name is taken, instead of replacing it */
+        CreateOnly: "*";
     };
     requestBodies: never;
     headers: never;

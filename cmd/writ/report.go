@@ -92,7 +92,7 @@ func printSuggestion(w io.Writer, n int, s privilege.Suggestion) {
 	}
 	fmt.Fprintf(w, "\n%d. %s\n", n, s.Summary)
 	if s.Command != "" {
-		fmt.Fprintf(w, "   $ %s\n", s.Command)
+		fmt.Fprintf(w, "   $ %s\n", strings.ReplaceAll(s.Command, "\n", "\n   $ "))
 	}
 	for _, line := range strings.Split(s.Patch, "\n") {
 		if line != "" {

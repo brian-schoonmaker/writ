@@ -31,7 +31,7 @@ type Workspace struct {
 var (
 	ErrNotFound = errors.New("not found")
 	ErrInUse    = errors.New("in use")
-	ErrConflict = errors.New("conflict")
+	ErrConflict = errors.New("nothing was saved")
 )
 
 // SetupFile is a setup and where it lives.
@@ -165,9 +165,20 @@ func (w *Workspace) Scenario(name string) (ScenarioFile, *Setup, error) {
 	return ScenarioFile{}, nil, fmt.Errorf("scenario %q: %w", name, ErrNotFound)
 }
 
+// SaveMode says what saving may do to a file that's already there.
+type SaveMode int
+
+// Save modes.
+const (
+	// Replace overwrites the item with the same name, or creates it.
+	Replace SaveMode = iota
+	// CreateOnly refuses (ErrConflict) if the name or its file is taken.
+	CreateOnly
+)
+
 // SaveSetup writes s, replacing the file of the setup with the same name
 // (or creating setups/<name>.yaml). It reports whether it created one.
-func (w *Workspace) SaveSetup(s *Setup) (SetupFile, bool, error) {
+func (w *Workspace) SaveSetup(s *Setup, mode SaveMode) (SetupFile, bool, error) {
 	if err := s.Validate(); err != nil {
 		return SetupFile{}, false, err
 	}
@@ -180,15 +191,36 @@ func (w *Workspace) SaveSetup(s *Setup) (SetupFile, bool, error) {
 	} else if !errors.Is(err, ErrNotFound) {
 		return SetupFile{}, false, err
 	}
+	if err := w.free("setup", s.Name, rel, created, mode); err != nil {
+		return SetupFile{}, false, err
+	}
 	if err := w.write(rel, s); err != nil {
 		return SetupFile{}, false, err
 	}
 	return SetupFile{File: rel, Setup: s}, created, nil
 }
 
+// free checks that saving to rel keeps to mode. A new item's file can exist
+// without the item: it may not load, or hold something under another name.
+// Writing over that would lose it, so no mode allows it.
+func (w *Workspace) free(kind, name, rel string, created bool, mode SaveMode) error {
+	if !created {
+		if mode == CreateOnly {
+			return fmt.Errorf("a %s named %q already exists (%s): %w", kind, name, rel, ErrConflict)
+		}
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(w.Dir, filepath.FromSlash(rel))); err == nil {
+		return fmt.Errorf("%s already exists but isn't a %s named %q that loads; fix or rename that file: %w", rel, kind, name, ErrConflict)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // SaveScenario writes s. Its setup may be given by name; it's stored as the
 // setup's file path, as scenario files expect.
-func (w *Workspace) SaveScenario(s *Scenario) (ScenarioFile, bool, error) {
+func (w *Workspace) SaveScenario(s *Scenario, mode SaveMode) (ScenarioFile, bool, error) {
 	if err := s.Validate(); err != nil {
 		return ScenarioFile{}, false, err
 	}
@@ -198,12 +230,22 @@ func (w *Workspace) SaveScenario(s *Scenario) (ScenarioFile, bool, error) {
 	if err != nil {
 		return ScenarioFile{}, false, err
 	}
+	setup, err := w.Setup(setupName)
+	if err != nil {
+		return ScenarioFile{}, false, err
+	}
+	if err := s.CheckAgents(setup.Setup); err != nil {
+		return ScenarioFile{}, false, err
+	}
 	s.Setup = setupFile
 	rel := s.Name + ".yaml"
 	created := true
 	if cur, _, err := w.Scenario(s.Name); err == nil || (cur.Scenario != nil && cur.Scenario.Name == s.Name) {
 		rel, created = cur.File, false
 	} else if !errors.Is(err, ErrNotFound) {
+		return ScenarioFile{}, false, err
+	}
+	if err := w.free("scenario", s.Name, rel, created, mode); err != nil {
 		return ScenarioFile{}, false, err
 	}
 	if err := w.write(rel, s); err != nil {

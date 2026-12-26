@@ -148,28 +148,37 @@ func (i *Issuer) Audience() string { return i.audience }
 // PublicKey is the verification key, for JWKS.
 func (i *Issuer) PublicKey() ed25519.PublicKey { return i.key.Public().(ed25519.PublicKey) }
 
-// Issue signs a token for g and records it.
-func (i *Issuer) Issue(ctx context.Context, g Grant) (string, Record, error) {
+// Validate reports every reason a token can't be issued for g.
+func (g Grant) Validate() error {
+	var errs []error
 	if !nameRE.MatchString(g.Agent) || (g.OnBehalfOf != "" && !nameRE.MatchString(g.OnBehalfOf)) {
-		return "", Record{}, ErrInvalidName
+		errs = append(errs, ErrInvalidName)
 	}
 	if len(g.Scopes) == 0 {
-		return "", Record{}, errors.New("at least one scope is required, e.g. render:read")
+		errs = append(errs, errors.New("at least one scope is required, e.g. render:read"))
 	}
 	for _, s := range g.Scopes {
 		if !scopeRE.MatchString(s) {
-			return "", Record{}, fmt.Errorf("invalid scope %q (want <upstream>:<read|write|destructive|*> or *)", s)
+			errs = append(errs, fmt.Errorf("invalid scope %q (want <upstream>:<read|write|destructive|*> or *)", s))
 		}
 	}
 	if len(g.Task) > 200 {
-		return "", Record{}, errors.New("task must be at most 200 characters")
+		errs = append(errs, errors.New("task must be at most 200 characters"))
+	}
+	if g.TTL > MaxTTL {
+		errs = append(errs, fmt.Errorf("ttl %s exceeds the maximum of %s", g.TTL, MaxTTL))
+	}
+	return errors.Join(errs...)
+}
+
+// Issue signs a token for g and records it.
+func (i *Issuer) Issue(ctx context.Context, g Grant) (string, Record, error) {
+	if err := g.Validate(); err != nil {
+		return "", Record{}, err
 	}
 	ttl := g.TTL
 	if ttl <= 0 {
 		ttl = DefaultTTL
-	}
-	if ttl > MaxTTL {
-		return "", Record{}, fmt.Errorf("ttl %s exceeds the maximum of %s", ttl, MaxTTL)
 	}
 
 	now := i.now().UTC().Truncate(time.Second)

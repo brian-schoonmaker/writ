@@ -40,6 +40,15 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fileView[*lab.Setup]{File: f.File, Item: f.Setup, YAML: string(y)})
 }
 
+// saveMode reads a PUT's If-None-Match: "*" creates and never replaces, so
+// a new item can't silently overwrite one with the same name.
+func saveMode(r *http.Request) lab.SaveMode {
+	if r.Header.Get("If-None-Match") == "*" {
+		return lab.CreateOnly
+	}
+	return lab.Replace
+}
+
 func (s *Server) putSetup(w http.ResponseWriter, r *http.Request) {
 	var st lab.Setup
 	if err := readJSON(r, &st); err != nil {
@@ -50,9 +59,9 @@ func (s *Server) putSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the setup's name must match the URL")
 		return
 	}
-	f, created, err := s.WS.SaveSetup(&st)
+	f, created, err := s.WS.SaveSetup(&st, saveMode(r))
 	if err != nil {
-		if errors.Is(err, lab.ErrNotFound) || errors.Is(err, lab.ErrInUse) {
+		if errors.Is(err, lab.ErrNotFound) || errors.Is(err, lab.ErrConflict) {
 			writeLabError(w, err)
 		} else {
 			writeInvalid(w, err)
@@ -110,10 +119,13 @@ func (s *Server) putScenario(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the scenario's name must match the URL")
 		return
 	}
-	f, created, err := s.WS.SaveScenario(&sc)
+	f, created, err := s.WS.SaveScenario(&sc, saveMode(r))
 	switch {
 	case errors.Is(err, lab.ErrNotFound):
 		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: "invalid", Problems: []string{err.Error()}})
+		return
+	case errors.Is(err, lab.ErrConflict):
+		writeLabError(w, err)
 		return
 	case err != nil:
 		writeInvalid(w, err)
