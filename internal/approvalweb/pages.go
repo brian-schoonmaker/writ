@@ -42,6 +42,7 @@ button.approve{background:var(--ok);border-color:var(--ok);color:#fff} button.de
 .big{font-size:28px;font-weight:650}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap} th{color:var(--muted);font-weight:600}
+td.why{white-space:normal;min-width:240px;overflow-wrap:anywhere}
 .v-over-privileged,.v-unused,.o-denied{color:var(--bad)} .v-needs-review{color:var(--warn)} .v-right-sized,.o-ok{color:var(--ok)}
 </style></head><body>
 <header><nav><a href="/">Writ approvals</a>{{if .Session.Email}} · <a href="/dashboard">Dashboard</a>{{end}}</nav>
@@ -112,8 +113,8 @@ table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;
 {{range .Policy}}<div class="card"><div>{{.Summary}}</div>{{if .Patch}}<pre>{{.Patch}}</pre>{{end}}</div>{{end}}
 {{else}}<p class="muted">No agents with tokens or calls yet.</p>{{end}}{{end}}
 <h2>Recent calls</h2>
-{{if .Events}}<div class="scroll"><table><tr><th>Time</th><th>Who</th><th>Tool</th><th>Class</th><th>Outcome</th><th>Approver</th></tr>
-{{range .Events}}<tr><td>{{clock .Time}}</td><td>{{if .Agent}}{{.Agent}}{{if .OnBehalfOf}} for {{.OnBehalfOf}}{{end}}{{else}}anonymous{{end}}</td><td>{{.Tool}}</td><td>{{.Class}}</td><td><span class="pill o-{{.Outcome}}">{{.Outcome}}</span></td><td>{{.Approver}}</td></tr>{{end}}
+{{if .Events}}<div class="scroll"><table><tr><th>Time</th><th>Who</th><th>Tool</th><th>Class</th><th>Outcome</th><th>Approver</th><th>Why</th></tr>
+{{range .Events}}<tr><td>{{clock .Time}}</td><td>{{if .Agent}}{{.Agent}}{{if .OnBehalfOf}} for {{.OnBehalfOf}}{{end}}{{else}}anonymous{{end}}</td><td>{{.Tool}}</td><td>{{.Class}}</td><td><span class="pill o-{{.Outcome}}">{{.Outcome}}</span></td><td>{{.Approver}}</td><td class="why">{{if eq .Outcome "denied"}}{{.Error}}{{end}}</td></tr>{{end}}
 </table></div>{{else}}<p class="muted">No calls yet.</p>{{end}}
 <p class="muted">Updated {{clock .Generated}}; refreshes every 5 seconds.</p>
 {{end}}{{template "bottom" .P}}{{end}}

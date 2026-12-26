@@ -57,6 +57,8 @@ type Agent struct {
 	// longer holds access).
 	Verdict    string       `json:"verdict"`
 	Suggestion []Suggestion `json:"suggestions"`
+
+	actsFor []actingFor
 }
 
 // ServiceAccount identifies a Kubernetes workload.
@@ -101,6 +103,7 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 		}
 		a := get(t.Agent)
 		a.Tokens = append(a.Tokens, t.ID)
+		a.addPerson(t)
 		a.GrantedScopes = appendNew(a.GrantedScopes, t.Scopes...)
 		granted[t.Agent] = max(granted[t.Agent], level(t.Scopes, upstream))
 		if exchanged {
@@ -199,10 +202,42 @@ func narrowSuggestion(a *Agent, upstream string, g, u int, window string) Sugges
 	if a.Kubernetes != nil {
 		s.Patch = grantPatch(a.Kubernetes, scope)
 	} else {
-		s.Command = fmt.Sprintf("writ token issue -agent %s -scope %s   # then revoke: %s", a.Agent, scope, strings.Join(a.Tokens, " "))
+		var issue []string
+		for _, f := range a.actsFor {
+			cmd := "writ token issue -agent " + a.Agent
+			if f.person != "" {
+				cmd += " -for " + f.person
+			}
+			if f.task != "" {
+				cmd += " -task " + shellQuote(f.task)
+			}
+			issue = append(issue, cmd+" -scope "+scope)
+		}
+		s.Command = strings.Join(issue, "\n") + "   # then revoke: " + strings.Join(a.Tokens, " ")
 	}
 	return s
 }
+
+// actingFor is a person an agent holds tokens for ("" for nobody). task is
+// set when all of those tokens share it.
+type actingFor struct{ person, task string }
+
+// addPerson records whom a token acts for. A replacement token has to name
+// the same person: the two-person rule depends on it.
+func (a *Agent) addPerson(t identity.Record) {
+	for i := range a.actsFor {
+		if a.actsFor[i].person == t.OnBehalfOf {
+			if a.actsFor[i].task != t.Task {
+				a.actsFor[i].task = ""
+			}
+			return
+		}
+	}
+	a.actsFor = append(a.actsFor, actingFor{t.OnBehalfOf, t.Task})
+}
+
+// shellQuote makes s one word to a POSIX shell.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func unusedSuggestion(a *Agent, upstream, window string) Suggestion {
 	s := Suggestion{Summary: fmt.Sprintf("%s holds %s but made no successful calls on %s in %s. Remove its access.",

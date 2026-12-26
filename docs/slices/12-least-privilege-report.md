@@ -62,6 +62,9 @@ and `idle-bot  write  none  0  0  unused`, then suggestions such as:
    $ writ token issue -agent greedy-bot -scope render:read   # then revoke: tok_…
 ```
 
+If the agent's tokens act for someone (`-for alice`), the suggested command
+says so too: the two-person rule depends on it.
+
 ### 4. Follow the suggestion
 
 Run the suggested `writ token issue …` line, then revoke the old token(s)

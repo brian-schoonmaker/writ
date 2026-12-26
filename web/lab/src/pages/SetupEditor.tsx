@@ -3,9 +3,13 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api, type Agent, type Setup, type Validation } from "../api/client";
-import { Field, Loading, Problems } from "../components/ui";
+import { DraftNotes, Field, Loading, Problems, WordsInput } from "../components/ui";
 import { PolicyEditor } from "../components/PolicyEditor";
 import type { Data } from "../lib/policy";
+import { moveScopes, upstreamName } from "../lib/scopes";
+import { useTitle } from "../lib/text";
+import { useLeaveGuard } from "../lib/useLeaveGuard";
+import { formatJson, parseJsonObject, useTextDraft } from "../lib/useTextDraft";
 
 const blank = (): Setup => ({
   apiVersion: "writ.dev/v1alpha1",
@@ -17,7 +21,7 @@ const blank = (): Setup => ({
 
 /** Cleans a setup for saving: trims agents' empty fields. */
 function cleaned(s: Setup): Setup {
-  const out: Setup = { ...s };
+  const out: Setup = { ...s, name: s.name.trim() };
   out.agents = (s.agents ?? []).map((a) => {
     const c: Agent = { name: a.name.trim(), scopes: a.scopes.filter(Boolean) };
     if (a.onBehalfOf) c.onBehalfOf = a.onBehalfOf;
@@ -36,8 +40,13 @@ function cleaned(s: Setup): Setup {
   return out;
 }
 
+/** Edits a setup, or makes one. Keyed, so each item starts from its own state. */
 export function SetupEditor() {
   const { name } = useParams();
+  return <Editor key={name ?? ""} {...(name === undefined ? {} : { name })} />;
+}
+
+function Editor({ name }: { name?: string }) {
   const isNew = name === undefined;
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -48,23 +57,25 @@ export function SetupEditor() {
   const [draft, setDraft] = useState<Setup | null>(isNew ? blank() : null);
   const [dirty, setDirty] = useState(false);
   const [validation, setValidation] = useState<Validation | null>(null);
-  const [dataText, setDataText] = useState("{}");
-  const [dataError, setDataError] = useState("");
   const [effective, setEffective] = useState<Data | null>(null);
 
   useEffect(() => {
     if (loaded.data && !dirty) setDraft(loaded.data.item);
   }, [loaded.data, dirty]);
+  const update = (s: Setup) => {
+    setDraft(s);
+    setDirty(true);
+  };
   const data = (draft?.policy?.data ?? {}) as Data;
-  useEffect(() => {
-    setDataText(JSON.stringify(data, null, 2));
-    // Re-sync the text only when data changes from outside the text box.
-  }, [JSON.stringify(data)]);
+  const setData = (d: Data) => draft && update({ ...draft, policy: { data: d as never } });
+  const json = useTextDraft<Data>(data, formatJson, parseJsonObject, setData);
 
   const toSave = useMemo(() => (draft ? cleaned(draft) : null), [draft]);
 
   useEffect(() => {
-    if (!toSave || !dirty) return;
+    // A saved setup is checked as it opens (it may have warnings); a new one
+    // once there's something to check.
+    if (!toSave || (isNew && !dirty)) return;
     const t = setTimeout(() => api.validate(toSave).then(setValidation, () => setValidation(null)), 400);
     return () => clearTimeout(t);
   }, [toSave, dirty]);
@@ -73,20 +84,27 @@ export function SetupEditor() {
     return () => clearTimeout(t);
   }, [JSON.stringify(data)]);
 
+  const all = useQuery({ queryKey: ["setups"], queryFn: api.setups, enabled: isNew });
+  const letLeave = useLeaveGuard(dirty);
+  useTitle(isNew ? "New setup" : name!);
+
   const save = useMutation({
-    mutationFn: () => api.saveSetup(toSave!),
+    mutationFn: () => api.saveSetup(toSave!, isNew),
     onSuccess: async (v) => {
       setDirty(false);
-      setValidation(null);
       await qc.invalidateQueries({ queryKey: ["setups"] });
       qc.setQueryData(["setup", v.item.name], v);
-      if (isNew) navigate(`/setups/${v.item.name}`, { replace: true });
+      if (isNew) {
+        letLeave();
+        navigate(`/setups/${v.item.name}`, { replace: true });
+      }
     },
   });
   const remove = useMutation({
     mutationFn: () => api.deleteSetup(name!),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["setups"] });
+      letLeave();
       navigate("/setups");
     },
   });
@@ -95,15 +113,15 @@ export function SetupEditor() {
   if (loaded.error) return <Problems error={loaded.error} />;
   if (!draft) return <Loading />;
 
-  const update = (s: Setup) => {
-    setDraft(s);
-    setDirty(true);
-  };
-  const setData = (d: Data) => update({ ...draft, policy: { data: d as never } });
   const agents = draft.agents ?? [];
   const setAgent = (i: number, a: Agent) => update({ ...draft, agents: agents.map((x, j) => (j === i ? a : x)) });
-  const upstreamKey = draft.upstream.kind === "render-sim" ? "render" : "fake";
-  const problems = validation && !validation.ok ? validation.problems ?? [] : [];
+  const upstreamKey = upstreamName(draft.upstream.kind);
+  const setUpstream = (kind: Setup["upstream"]["kind"]) => update({ ...draft, upstream: { kind }, ...(draft.agents ? { agents: moveScopes(draft.agents, upstreamKey, upstreamName(kind)) } : {}) });
+  const problems = [
+    ...(isNew && all.data?.items.some((s) => s.setup.name === toSave?.name) ? [`A setup named "${toSave?.name}" already exists. Choose another name, or edit that one.`] : []),
+    ...(json.error ? [`Policy changes as JSON: ${json.error}`] : []),
+    ...(validation && !validation.ok ? validation.problems ?? [] : []),
+  ];
 
   return (
     <>
@@ -117,7 +135,7 @@ export function SetupEditor() {
         </div>
         <div className="actions">
           {dirty && <span className="muted">Unsaved changes</span>}
-          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || (!dirty && !isNew) || problems.length > 0 || dataError !== ""}>
+          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || !dirty || !toSave?.name || problems.length > 0}>
             Save
           </button>
           {!isNew && me.can.edit && (
@@ -128,24 +146,15 @@ export function SetupEditor() {
         </div>
       </div>
       <Problems error={save.error ?? remove.error} />
-      {problems.length > 0 && (
-        <div className="problems" role="alert">
-          <strong>Not valid yet</strong>
-          <ul>
-            {problems.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <DraftNotes problems={problems} warnings={validation?.warnings ?? []} />
 
       <section className="card">
         <div className="grid">
-          <Field label="Name" hint="lowercase letters, digits, and dashes">
+          <Field label="Name" hint={isNew ? "lowercase letters, digits, and dashes" : "can't be changed: scenarios refer to it"}>
             <input value={draft.name} disabled={!isNew} placeholder="my-setup" onChange={(e) => update({ ...draft, name: e.target.value })} />
           </Field>
           <Field label="Upstream">
-            <select value={draft.upstream.kind} onChange={(e) => update({ ...draft, upstream: { kind: e.target.value as Setup["upstream"]["kind"] } })}>
+            <select value={draft.upstream.kind} onChange={(e) => setUpstream(e.target.value as Setup["upstream"]["kind"])}>
               <option value="render-sim">Render simulator</option>
               <option value="fake">Generic fake server</option>
             </select>
@@ -157,7 +166,7 @@ export function SetupEditor() {
       </section>
 
       <h2>Agents</h2>
-      <p className="muted">Each gets a Writ token at the start of a run. Scopes look like render:read, render:write, render:destructive.</p>
+      <p className="muted">Each gets a Writ token at the start of a run. Scopes here look like {upstreamKey}:read, {upstreamKey}:write, {upstreamKey}:destructive; each level includes the ones before it.</p>
       <div className="list">
         {agents.map((a, i) => (
           <div className="card grid" key={i} data-testid="agent-row">
@@ -168,9 +177,9 @@ export function SetupEditor() {
               <input value={a.onBehalfOf ?? ""} placeholder="(nobody)" onChange={(e) => setAgent(i, { ...a, onBehalfOf: e.target.value })} />
             </Field>
             <Field label="Scopes" hint="space-separated">
-              <input value={a.scopes.join(" ")} onChange={(e) => setAgent(i, { ...a, scopes: e.target.value.split(/[\s,]+/) })} />
+              <WordsInput value={a.scopes} placeholder={`${upstreamKey}:read`} onChange={(scopes) => setAgent(i, { ...a, scopes })} />
             </Field>
-            <Field label="Token lifetime">
+            <Field label="Token lifetime" hint="at most 24h">
               <input value={a.ttl ?? ""} placeholder="15m" onChange={(e) => setAgent(i, { ...a, ttl: e.target.value })} />
             </Field>
             <div className="row" style={{ alignSelf: "end" }}>
@@ -191,23 +200,13 @@ export function SetupEditor() {
       <details className="card" style={{ marginTop: 8 }}>
         <summary>Advanced: the changes as JSON, and the effective settings</summary>
         <div className="grid" style={{ marginTop: 12 }}>
-          <Field label="Settings changed (JSON, merged over the defaults)" {...(dataError ? { hint: dataError } : {})}>
+          <Field label="Settings changed (JSON, merged over the defaults)" {...(json.error ? { hint: json.error } : {})}>
             <textarea
               className="mono"
               rows={12}
-              value={dataText}
-              aria-invalid={dataError !== ""}
-              onChange={(e) => {
-                setDataText(e.target.value);
-                try {
-                  const v: unknown = JSON.parse(e.target.value || "{}");
-                  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("must be a JSON object");
-                  setDataError("");
-                  setData(v as Data);
-                } catch (err) {
-                  setDataError(err instanceof Error ? err.message : "invalid JSON");
-                }
-              }}
+              value={json.text}
+              aria-invalid={json.error !== ""}
+              onChange={(e) => json.edit(e.target.value)}
             />
           </Field>
           <div>

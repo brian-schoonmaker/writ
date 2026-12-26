@@ -20,7 +20,6 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/fakeupstream"
-	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/rendersim"
@@ -103,9 +102,9 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 	sb.stack.Gateway.EnableApprovals(sb.approvals, timeout, maxTimeout)
 
 	for _, a := range setup.Agents {
-		tok, rec, err := sb.stack.Issuer.Issue(ctx, identity.Grant{
-			Agent: a.Name, OnBehalfOf: a.OnBehalfOf, Task: a.Task, Scopes: a.Scopes, TTL: a.TTL.Duration, IssuedBy: "writ-lab",
-		})
+		g := a.grant()
+		g.IssuedBy = "writ-lab"
+		tok, rec, err := sb.stack.Issuer.Issue(ctx, g)
 		if err != nil {
 			return nil, fmt.Errorf("agent %s: %w", a.Name, err)
 		}
@@ -145,7 +144,7 @@ func (sb *Sandbox) startUpstream(kind string) (upstream.Upstream, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &upstream.HTTP{ID: "fake", Endpoint: base + "/mcp"}, nil
+		return &upstream.HTTP{ID: UpstreamName(kind), Endpoint: base + "/mcp"}, nil
 	}
 	return nil, fmt.Errorf("unknown upstream kind %q", kind)
 }

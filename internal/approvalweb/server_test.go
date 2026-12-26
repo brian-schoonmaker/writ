@@ -322,7 +322,7 @@ func withDashboard(t *testing.T, e *env, pol approval.ApproverPolicy) {
 	events := []audit.Event{
 		{Time: now.Add(-48 * time.Hour), Agent: "old-bot", Tool: "list_services", Outcome: audit.OK},
 		{Time: now.Add(-time.Hour), Agent: "deploy-bot", OnBehalfOf: "alice", Tool: "trigger_deploy", Class: "destructive", Outcome: audit.OK, Approver: "bob@example.com"},
-		{Time: now.Add(-time.Minute), Agent: "ro-bot", Tool: "trigger_deploy", Class: "destructive", Outcome: audit.Denied},
+		{Time: now.Add(-time.Minute), Agent: "ro-bot", Tool: "trigger_deploy", Class: "destructive", Outcome: audit.Denied, Error: "render is <read-only>"},
 	}
 	dash := &approvalweb.Dashboard{
 		Upstream: "render",
@@ -362,6 +362,7 @@ func TestDashboard(t *testing.T) {
 		`Waiting for approval</div><div class="big">1</div>`,
 		"greedy-bot", "over-privileged", "writ token issue -agent greedy-bot -scope render:read",
 		"abc123def456", "deploy-bot for alice", "bob@example.com",
+		`<td class="why">render is &lt;read-only&gt;</td>`, // why it was denied
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("dashboard missing %q", want)

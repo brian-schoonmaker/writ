@@ -6,6 +6,7 @@ import { HumanDecision } from "../components/HumanDecision";
 import { StepResultCard } from "../components/StepResultCard";
 import { Badge, Problems } from "../components/ui";
 import { tour, type TourStop } from "../lib/tour";
+import { useTitle } from "../lib/text";
 import { useRun } from "../lib/useRun";
 import { useMe } from "../me";
 import { Comparison } from "./Compare";
@@ -17,6 +18,7 @@ function LiveRun({ id }: { id: string }) {
       {steps.map((s) => (
         <StepResultCard key={s.index} step={s} />
       ))}
+      {result?.error && <Problems error={result.error} title="The run couldn't start" />}
       {human && !result && <HumanDecision key={human.step} runId={id} prompt={human} />}
       {result ? (
         <p>
@@ -51,6 +53,7 @@ export function TourPage() {
   const { n = "1" } = useParams();
   const i = Math.min(Math.max(Number(n) || 1, 1), tour.length) - 1;
   const stop = tour[i]!;
+  useTitle(`Tour: ${stop.title}`);
   const navigate = useNavigate();
   const me = useMe();
   const [runId, setRunId] = useState<{ stop: string; id: string } | null>(null);

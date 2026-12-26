@@ -22,9 +22,15 @@ test("the tour runs each stop for real", async ({ page }) => {
   await panel.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText("✓ passed").first()).toBeVisible({ timeout: 30_000 });
 
+  // The tour's own scenario isn't saved, but its run can still be edited.
+  await page.getByRole("link", { name: "Open this run" }).click();
+  await page.getByRole("link", { name: "Edit scenario" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("tour-be-the-approver");
+  page.once("dialog", (d) => void d.accept());
+
   await page.goto("/tour/6");
   await page.getByRole("button", { name: "▶ Compare" }).click();
-  await expect(page.getByRole("heading", { name: /steps behave differently/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /steps? behaves? differently/ })).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/tour/7");
   await expect(page.getByRole("link", { name: "New scenario →" })).toBeVisible();

@@ -25,12 +25,25 @@ five minutes.
 | **Tour** | Learn Writ in seven stops: scoped tokens, policy, human approval, you as the approver, the audit log, and comparing policies. |
 | **Scenarios** | Run the examples, or build your own: steps (call a tool, approve, deny, a person decides, revoke, verify or tamper with the audit log, wait) and what each should produce. Save it as a file, or run unsaved edits. |
 | **Setups** | The gateways scenarios run against: upstream (the Render simulator or a generic fake), agents and their scopes, approval timeouts, and every policy setting next to its default. |
-| **Compare** | One scenario against up to eight setups. The table marks the steps that behave differently. |
+| **Compare** | One scenario against up to eight setups. The table marks the steps that behave differently; steps a setup can't run (it lacks the agent) are shown but not counted. |
 | **Runs** | Live and recent runs. Each call shows identity, target, policy, approval, upstream, and audit, with reasons, approvers, the audit seq, and a trace. |
 
 ![Deciding a waiting call: the approver policy refuses alice (two-person rule)](images/lab-approve.png)
 
 ![Comparing scoped-tokens across the defaults and read-only mode](images/lab-compare.png)
+
+## Editing
+
+- **Mistakes show as you type.** Scopes, token lifetimes, policy values,
+  arguments that aren't valid JSON, and agents the setup doesn't have all
+  block Save and Run, with the reason. Scopes for another upstream are a
+  warning: they're allowed but do nothing. The same checks apply to files, so
+  a file with a mistake is listed as not loading.
+- **New never replaces.** A new setup or scenario can't take a name that's in
+  use, or overwrite a file that doesn't load.
+- **Drafts aren't lost.** Leaving with unsaved changes asks first. A run of
+  unsaved edits keeps them: **Edit scenario** (or Back) reopens the draft. Runs
+  are in memory, so restarting the lab drops them.
 
 ## How it fits together
 
