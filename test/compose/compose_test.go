@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -228,11 +229,14 @@ func TestLabSignIn(t *testing.T) {
 	e2e.Contains(t, body, "sso-approval")
 }
 
-// The image's own policy bundle wants a token; only simulators.json opens it.
-func TestImagePolicyRequiresAToken(t *testing.T) {
-	out, err := e2e.Run(nil, "docker", "run", "--rm", "writ:dev", "mcpprobe", "-cmd",
-		"writ serve -upstream-name fake -upstream-cmd fakemcp -policy-config /opt/writ/policy/opa.yaml", "call", "list_items", "{}")
-	if !strings.Contains(out, "anonymous calls are not allowed") {
-		t.Errorf("a call without a token: %v\n%s", err, out)
+// The image people deploy: its own policy wants a token (only simulators.json
+// opens it), and the development tools aren't in it.
+func TestProductionImage(t *testing.T) {
+	agent := e2e.ConnectStdio(t, exec.Command("docker", "run", "--rm", "-i", "--network", "writ-test_default", "-e", "RENDER_API_KEY=rnd_sim_demo_key_not_a_secret", "writ:dev",
+		"writ", "serve", "-upstream-preset=render", "-upstream-url=http://rendersim:8091/mcp", "-policy-config=/opt/writ/policy/opa.yaml"))
+	agent.MustFail(t, "list_services", "", "anonymous calls are not allowed")
+
+	if out, err := e2e.Run(nil, "docker", "run", "--rm", "writ:dev", "writ-dev"); err == nil || !strings.Contains(out, "executable file not found") {
+		t.Errorf("writ-dev is in the production image: %v\n%s", err, out)
 	}
 }

@@ -1,7 +1,7 @@
 // Command writ is the Writ gateway and its operator CLI.
 //
 //	writ serve -policy-config opa.yaml -upstream-url http://localhost:8090/mcp -listen 127.0.0.1:8790
-//	writ serve -policy-config opa.yaml -upstream-cmd ./bin/fakemcp   # stdio, for local MCP clients
+//	writ serve -policy-config opa.yaml -upstream-cmd './bin/writ-dev fake'   # stdio, for local MCP clients
 //	RENDER_API_KEY=rnd_... writ serve -policy-config opa.yaml -upstream-preset render -listen 127.0.0.1:8792
 package main
 

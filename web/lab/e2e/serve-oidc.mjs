@@ -35,7 +35,7 @@ execFileSync(join(root, "bin/writ"), ["policy", "build", "-dir", join(root, "pol
 const inbox = spawn(join(root, "bin/writ-dev"), ["inbox", "-listen", `127.0.0.1:${inboxPort}`, ...links("Inbox")], { stdio: "inherit", env });
 const gateway = spawn(
   join(root, "bin/writ"),
-  ["serve", "-listen", `127.0.0.1:${gatewayPort}`, "-upstream-name", "fake", "-upstream-cmd", join(root, "bin/fakemcp"), "-audit-db", join(data, "audit.db"),
+  ["serve", "-listen", `127.0.0.1:${gatewayPort}`, "-upstream-name", "fake", "-upstream-cmd", `${join(root, "bin/writ-dev")} fake`, "-audit-db", join(data, "audit.db"),
     "-policy-config", join(root, "deploy/opa/local.yaml"), "-identity-dir", data, "-approvals-listen", `127.0.0.1:${approvalsPort}`,
     "-oidc-issuer", `http://localhost:${idpPort}`, "-approvals-webhook-env", "WRIT_APPROVALS_WEBHOOK", ...links("Approvals", "-approvals-site-link")],
   { stdio: "inherit", env: { ...env, WRIT_POLICY_BUNDLE: join(data, "bundle.tar.gz") } },

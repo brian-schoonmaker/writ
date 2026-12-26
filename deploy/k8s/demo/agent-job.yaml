@@ -1,5 +1,5 @@
 # A secretless agent: no Secret, no API key. The kubelet projects a
-# short-lived ServiceAccount token for audience writ:render; mcpprobe exchanges
+# short-lived ServiceAccount token for audience writ:render; writ-dev exchanges
 # it at the gateway for a Writ token and lists services.
 #
 #   kubectl --kubeconfig .writ/kubeconfig apply -f deploy/k8s/demo/agent-job.yaml
@@ -22,13 +22,13 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agent
-          image: writ:dev
+          image: writ-devtools:dev
           imagePullPolicy: IfNotPresent
           command:
-            - mcpprobe
+            - writ-dev
+            - call
             - -url=http://writ-gw-render.writ-demo.svc:8080/mcp
             - -subject-token-file=/var/run/secrets/writ/token
-            - call
             - list_services
           securityContext:
             allowPrivilegeEscalation: false

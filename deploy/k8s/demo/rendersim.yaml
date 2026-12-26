@@ -27,9 +27,9 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: rendersim
-          image: writ:dev
+          image: writ-devtools:dev
           imagePullPolicy: IfNotPresent
-          command: [rendersim, -http, ":8091"]
+          command: [writ-dev, render, -listen=:8091]
           env:
             - name: RENDERSIM_API_KEY
               valueFrom: {secretKeyRef: {name: render-api-key, key: key}}

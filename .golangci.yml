@@ -20,8 +20,8 @@ linters:
       # Test helpers deliberately ignore Close errors in t.Cleanup.
       - path: _test\.go
         linters: [gosec]
-      # mcpprobe and fakemcp are local dev tools that spawn user-supplied commands.
-      - path: cmd/mcpprobe/
+      # writ-dev is a local tool that spawns the command its user gives it.
+      - path: cmd/writ-dev/
         text: "G204"
         linters: [gosec]
 

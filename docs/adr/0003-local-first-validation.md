@@ -2,6 +2,10 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated 2026-12-26:** `mcpprobe`, `fakemcp`, and `rendersim` are now
+> `writ-dev tools`/`call`, `writ-dev fake`, and `writ-dev render`. `writ-dev`
+> has an image of its own and isn't in the one people deploy.
+
 ## Context
 
 The project must be demonstrable without cloud spend, and each increment must

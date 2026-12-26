@@ -39,7 +39,7 @@ func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "", "serve streamable HTTP on this address (e.g. :8790); empty means stdio")
 	upURL := fs.String("upstream-url", "", "upstream MCP endpoint (streamable HTTP)")
-	upCmd := fs.String("upstream-cmd", "", "upstream MCP command (stdio), e.g. ./bin/fakemcp")
+	upCmd := fs.String("upstream-cmd", "", "upstream MCP command (stdio), e.g. './bin/writ-dev fake'")
 	upEnv := fs.String("upstream-env", "", "comma-separated environment variables to pass to -upstream-cmd, which otherwise gets only PATH, HOME, and the like")
 	upName := fs.String("upstream-name", "", "name for the upstream in logs and errors (default: preset name or \"upstream\")")
 	upPreset := fs.String("upstream-preset", "", "adapter preset: \"render\" (Render MCP; key from $RENDER_API_KEY)")

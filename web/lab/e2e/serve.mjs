@@ -12,10 +12,10 @@ cpSync(join(root, "scenarios"), ws, { recursive: true });
 // A file someone left broken, for yaml.spec.ts to fix.
 writeFileSync(join(ws, "setups/broken.yaml"), "kind: Setup\nname: [\n");
 process.stdout.write(`workspace ${ws}\n`);
-const fakemcp = join(root, "bin/fakemcp");
+const fake = [join(root, "bin/writ-dev"), "fake"];
 const servers = join(mkdtempSync(join(tmpdir(), "writ-lab-e2e-servers-")), "servers.yaml");
-writeFileSync(servers, JSON.stringify({ servers: [{ name: "notes", description: "Team notes", command: [fakemcp] }] }));
-const mcp = spawn(fakemcp, ["-http", `127.0.0.1:${mcpPort}`], { stdio: "inherit" });
+writeFileSync(servers, JSON.stringify({ servers: [{ name: "notes", description: "Team notes", command: fake }] }));
+const mcp = spawn(fake[0], [fake[1], "-listen", `127.0.0.1:${mcpPort}`], { stdio: "inherit" });
 const lab = spawn(join(root, "bin/writ"), ["lab", "-servers", servers, "-listen", `127.0.0.1:${port}`, "-dir", ws], { stdio: "inherit" });
 const stop = () => {
   lab.kill("SIGTERM");

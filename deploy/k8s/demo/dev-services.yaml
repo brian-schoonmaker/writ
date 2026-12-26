@@ -27,7 +27,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: idp
-          image: writ:dev
+          image: writ-devtools:dev
           imagePullPolicy: IfNotPresent
           command: [writ-dev, idp, -listen=:8796, -issuer=http://localhost:8796, -redirect=http://localhost:8795/callback,
                     "-users=alice@example.com,bob@example.com,mallory@example.net"]
@@ -68,7 +68,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: inbox
-          image: writ:dev
+          image: writ-devtools:dev
           imagePullPolicy: IfNotPresent
           command: [writ-dev, inbox, -listen=:8797, "-site-link=Approvals=http://localhost:8795"]
           ports: [{name: http, containerPort: 8797}]

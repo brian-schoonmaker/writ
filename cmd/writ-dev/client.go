@@ -1,9 +1,3 @@
-// Command mcpprobe is a tiny MCP client for checking a server (or the Writ
-// gateway) by hand, without an LLM or Node.js.
-//
-//	mcpprobe -cmd ./bin/fakemcp tools
-//	mcpprobe -url http://localhost:8090/mcp call create_item '{"name":"gamma"}'
-//	mcpprobe -url https://mcp.example.com/mcp -token "$TOKEN" tools
 package main
 
 import (
@@ -24,69 +18,57 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const usage = `usage:
-  mcpprobe (-cmd "<command>" | -url <endpoint>) [-token <bearer>] tools
-  mcpprobe (-cmd "<command>" | -url <endpoint>) [-token <bearer>] call <tool> ['<json args>']
-`
+func toolsCmd(ctx context.Context, args []string) error {
+	return withServer(ctx, "tools", args, func(ctx context.Context, cs *mcp.ClientSession, rest []string) error {
+		if len(rest) > 0 {
+			return fmt.Errorf("unexpected argument %q", rest[0])
+		}
+		return listTools(ctx, os.Stdout, cs)
+	})
+}
 
-func main() {
-	cmdLine := flag.String("cmd", "", "spawn this command and speak MCP over its stdio")
-	url := flag.String("url", "", "streamable HTTP endpoint, e.g. http://localhost:8090/mcp")
-	token := flag.String("token", "", "bearer token sent as the Authorization header (HTTP only)")
-	subjectTokenFile := flag.String("subject-token-file", "", "exchange this token (e.g. a projected Kubernetes ServiceAccount token) for a Writ token at <url without /mcp>/token (RFC 8693) and use it")
-	timeout := flag.Duration("timeout", 30*time.Second, "overall timeout")
-	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
-	flag.Parse()
+func callCmd(ctx context.Context, args []string) error {
+	return withServer(ctx, "call", args, func(ctx context.Context, cs *mcp.ClientSession, rest []string) error {
+		switch len(rest) {
+		case 1:
+			return callTool(ctx, os.Stdout, cs, rest[0], "{}")
+		case 2:
+			return callTool(ctx, os.Stdout, cs, rest[0], rest[1])
+		}
+		return errors.New("give a tool name and, if it takes any, its arguments as one JSON object, after the flags")
+	})
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+// withServer connects to the server the flags name and hands do the session
+// and the arguments after the flags.
+func withServer(ctx context.Context, name string, args []string, do func(context.Context, *mcp.ClientSession, []string) error) error {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	cmdLine := fs.String("cmd", "", "spawn this command and speak MCP over its stdio")
+	url := fs.String("url", "", "streamable HTTP endpoint, e.g. http://localhost:8791/mcp")
+	token := fs.String("token", "", "bearer token sent as the Authorization header (HTTP only)")
+	subjectTokenFile := fs.String("subject-token-file", "", "exchange this token (e.g. a projected Kubernetes ServiceAccount token) for a Writ token at <url without /mcp>/token (RFC 8693) and use it")
+	timeout := fs.Duration("timeout", 30*time.Second, "overall timeout")
+	_ = fs.Parse(args)
+
+	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-
 	if *subjectTokenFile != "" {
 		tok, err := exchangeToken(ctx, *url, *subjectTokenFile)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "mcpprobe:", err)
-			os.Exit(1)
+			return err
 		}
 		*token = tok
 	}
-
-	if err := run(ctx, os.Stdout, *cmdLine, *url, *token, flag.Args()); err != nil {
-		fmt.Fprintln(os.Stderr, "mcpprobe:", err)
-		os.Exit(1)
-	}
-}
-
-func run(ctx context.Context, w io.Writer, cmdLine, url, token string, args []string) error {
-	transport, err := newTransport(cmdLine, url, token)
+	transport, err := newTransport(*cmdLine, *url, *token)
 	if err != nil {
 		return err
 	}
-	if len(args) == 0 {
-		return errors.New("missing subcommand (tools | call)")
-	}
-
-	client := mcp.NewClient(&mcp.Implementation{Name: "mcpprobe", Version: "0.1.0"}, nil)
-	cs, err := client.Connect(ctx, transport, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "writ-dev", Version: "0.1.0"}, nil).Connect(ctx, transport, nil)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
 	defer func() { _ = cs.Close() }()
-
-	switch args[0] {
-	case "tools":
-		return listTools(ctx, w, cs)
-	case "call":
-		if len(args) < 2 {
-			return errors.New("call requires a tool name")
-		}
-		raw := "{}"
-		if len(args) > 2 {
-			raw = args[2]
-		}
-		return callTool(ctx, w, cs, args[1], raw)
-	default:
-		return fmt.Errorf("unknown subcommand %q", args[0])
-	}
+	return do(ctx, cs, fs.Args())
 }
 
 func newTransport(cmdLine, url, token string) (mcp.Transport, error) {
@@ -217,6 +199,6 @@ func exchangeToken(ctx context.Context, mcpURL, subjectFile string) (string, err
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("token exchange: %s: %s", body.Error, body.Description)
 	}
-	fmt.Fprintf(os.Stderr, "mcpprobe: exchanged subject token for a Writ token (scope %q, expires in %ds)\n", body.Scope, body.ExpiresIn)
+	fmt.Fprintf(os.Stderr, "writ-dev: exchanged subject token for a Writ token (scope %q, expires in %ds)\n", body.Scope, body.ExpiresIn)
 	return body.AccessToken, nil
 }
