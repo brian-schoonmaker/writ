@@ -14,6 +14,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: { allow: [".", "../../internal/webui"] }, // the shared stylesheet
     proxy: { "/api": "http://127.0.0.1:8799" },
   },
   test: {

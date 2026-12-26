@@ -119,6 +119,10 @@ func TestSharedLinkSignInAndApprove(t *testing.T) {
 	if code != 200 || !strings.Contains(html, "trigger_deploy on render") || !strings.Contains(html, `value="approve"`) {
 		t.Fatalf("after sign-in: %d\n%s", code, html)
 	}
+	// The cluster's site has no dashboard, so it doesn't link to one.
+	if strings.Contains(html, "/dashboard") {
+		t.Error("a link to a dashboard that isn't there")
+	}
 	code, html = post(t, c, e.site.URL+"/r/"+r.ID, url.Values{"csrf": {e2e.CSRF(t, html)}, "action": {"approve"}, "comment": {"looks good"}}, e.site.URL)
 	if code != 200 || !strings.Contains(html, "approved") {
 		t.Fatalf("approve: %d\n%s", code, html)
@@ -356,10 +360,11 @@ func TestDashboard(t *testing.T) {
 		t.Fatalf("bob: %d\n%s", code, html)
 	}
 	for _, want := range []string{
-		`Calls, last 24h</div><div class="big">2</div>`,    // the 48h-old call doesn't count
-		`Denied, last 24h</div><div class="big">1</div>`,   //
-		`Approved by a human, 24h</div><div class="big">1`, //
-		`Waiting for approval</div><div class="big">1</div>`,
+		`<a href="/dashboard" class="active" aria-current="page">Dashboard</a>`,
+		`Calls, last 24h</div><div class="figure">2</div>`,    // the 48h-old call doesn't count
+		`Denied, last 24h</div><div class="figure">1</div>`,   //
+		`Approved by a human, 24h</div><div class="figure">1`, //
+		`Waiting for approval</div><div class="figure">1</div>`,
 		"greedy-bot", "over-privileged", "writ token issue -agent greedy-bot -scope render:read",
 		"abc123def456", "deploy-bot for alice", "bob@example.com",
 		`<td class="why">render is &lt;read-only&gt;</td>`, // why it was denied

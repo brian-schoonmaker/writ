@@ -45,6 +45,19 @@ function Account() {
   );
 }
 
+function OtherSites() {
+  return (
+    <nav className="sites" aria-label="Other sites">
+      {(useMe().sites ?? []).map((s) => (
+        <a key={s.name} href={s.url}>
+          {s.name}
+        </a>
+      ))}
+      <a href="/api/v1/openapi.yaml">API</a>
+    </nav>
+  );
+}
+
 export function App() {
   return (
     <div className="shell">
@@ -52,7 +65,7 @@ export function App() {
         <NavLink to="/" className="brand">
           <span className="brand-mark" aria-hidden="true">W</span> Writ lab
         </NavLink>
-        <nav aria-label="Main">
+        <nav className="pages" aria-label="Main">
           <NavLink to="/tour">Tour</NavLink>
           <NavLink to="/try">Try it</NavLink>
           <NavLink to="/scenarios">Scenarios</NavLink>
@@ -60,7 +73,7 @@ export function App() {
           <NavLink to="/compare">Compare</NavLink>
           <NavLink to="/runs">Runs</NavLink>
         </nav>
-        <a className="api-link" href="/api/v1/openapi.yaml">API</a>
+        <OtherSites />
         <Account />
       </header>
       <main>

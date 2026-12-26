@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/devidp"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 func main() {
@@ -49,11 +50,13 @@ func main() {
 			RedirectURIs: strings.Split(*redirects, ","), Users: strings.Split(*users, ",")}
 		fmt.Fprintf(os.Stderr, "writ-dev idp (DEVELOPMENT ONLY) issuer %s on %s\n", *issuer, *listen)
 	case "inbox":
+		var sites webui.Sites
+		fs.Var(&sites, "site-link", webui.SitesUsage)
 		_ = fs.Parse(os.Args[2:])
 		if *listen == "" {
 			*listen = "127.0.0.1:8797"
 		}
-		h = &devidp.Inbox{}
+		h = &devidp.Inbox{Sites: sites}
 		fmt.Fprintf(os.Stderr, "writ-dev inbox (DEVELOPMENT ONLY) on %s\n", *listen)
 	default:
 		fmt.Fprintf(os.Stderr, "writ-dev: unknown command %q\n", os.Args[1])

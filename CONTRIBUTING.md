@@ -25,8 +25,8 @@ issue or pull request.
 1. Open an issue first for anything larger than a small fix.
 2. Keep pull requests to one vertical slice or one fix.
 3. Run `make test` and `make lint` before pushing (`make vuln` too, if you
-   changed dependencies). CI runs them and the
-   suites below.
+   changed dependencies). `make ci` runs everything, including the suites
+   below; see [GitHub Actions](#github-actions).
 4. Include, in the PR description, the steps a reviewer can run to see the
    change working (see the slice checklists in [docs/ROADMAP.md](docs/ROADMAP.md)).
 
@@ -44,3 +44,18 @@ Put a test in the first place on this list that can catch the bug:
 | `test/kind` | What needs a real API server, kubelet, and pods | `make test-kind` |
 
 The last two have a build tag, so plain `go test ./...` needs no Docker.
+
+## GitHub Actions
+
+Actions is switched off for now, to save its cost while the repository is
+private. Until it's back on, run `make ci` before merging and say so in the
+pull request. It runs the same checks, one after another, and needs Docker,
+kind, and Node 22.
+
+```sh
+make ci-on     # let the workflow in .github/workflows/ci.yml run again
+make ci-off    # stop it
+```
+
+Both need the `gh` CLI and write access to the repository. The switch is a
+setting on GitHub, so there's no file to change.

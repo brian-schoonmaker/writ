@@ -8,6 +8,8 @@ WORKDIR /src/web/lab
 COPY web/lab/package.json web/lab/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/lab/ ./
+# The stylesheet it shares with the pages Go serves.
+COPY internal/webui/base.css /src/internal/webui/
 RUN npm run build
 
 FROM golang:1.27.5-alpine AS modules

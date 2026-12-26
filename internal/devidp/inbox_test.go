@@ -36,7 +36,7 @@ func TestInboxShowsLinks(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, page)
 		}
 	}
-	if strings.Contains(page, "<script") || strings.Count(page, "<a ") != 2 {
+	if strings.Contains(page, "<script") || strings.Count(page[strings.Index(page, "<main"):], "<a ") != 2 {
 		t.Errorf("only http(s) links become links:\n%s", page)
 	}
 	if strings.Index(page, "bare") > strings.Index(page, "Review request") {

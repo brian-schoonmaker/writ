@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function signInAs(page: Page, email: string, path = "/scenarios") {
   await page.goto(path);
   // The console asks the API, gets 401, and sends us to the IdP's page.
-  await expect(page).toHaveTitle("Writ dev sign-in");
+  await expect(page).toHaveTitle("Sign in · Writ dev sign-in");
   await page.getByRole("link", { name: email, exact: true }).click();
   await expect(page.getByTestId("signed-in-as")).toHaveText(email);
 }
@@ -19,7 +19,7 @@ test("signed out, the console sends you to sign in, and back", async ({ page }) 
   // Signed out, the console reloads, the API says 401, and you're back at
   // the IdP. (Wait for that redirect rather than racing it with a goto.)
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveTitle("Writ dev sign-in");
+  await expect(page).toHaveTitle("Sign in · Writ dev sign-in");
   expect((await page.request.get("/api/v1/scenarios")).status()).toBe(401);
 });
 

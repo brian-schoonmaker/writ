@@ -7,11 +7,14 @@ package labui
 import (
 	"bytes"
 	"embed"
+	"html/template"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
 	"time"
+
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 //go:embed all:dist
@@ -43,7 +46,9 @@ func Handler() http.Handler {
 		if !Built() {
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			h.Set("Cache-Control", "no-store")
-			_, _ = w.Write([]byte(notBuilt))
+			// This page's styles are inline; the console's are files.
+			h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+			_ = notBuilt.Execute(w, webui.Page{Title: "Scenario lab", Site: "lab", Narrow: true})
 			return
 		}
 		p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
@@ -66,14 +71,12 @@ func Handler() http.Handler {
 	})
 }
 
-const notBuilt = `<!doctype html>
-<meta charset="utf-8"><title>Writ lab</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}code{background:#f0f0ee;padding:0 .2em}</style>
-<h1>Writ scenario lab</h1>
+var notBuilt = template.Must(webui.New("not built").Parse(`{{template "page-top" .}}
+<h1>The console isn't in this build</h1>
 <p>The API is running, but this binary was built without the web console.</p>
 <p>Build it (needs Node 22): <code>make lab</code> builds the console and starts the lab, or <code>make lab-ui</code> builds it only.</p>
 <ul>
 <li><a href="/api/v1/openapi.yaml">API description (OpenAPI)</a></li>
 <li><a href="/api/v1/scenarios">Scenarios</a> · <a href="/api/v1/setups">Setups</a> · <a href="/api/v1/runs">Runs</a></li>
 </ul>
-`
+{{template "page-bottom" .}}`))

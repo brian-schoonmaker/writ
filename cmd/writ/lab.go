@@ -25,6 +25,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/labui"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 	"github.com/brian-schoonmaker/writ/policies"
 )
 
@@ -68,6 +69,8 @@ func labCmd(args []string) error {
 	sessionKeyEnv := fs.String("session-key-env", "", "environment variable holding a base64 key (32+ bytes) for session cookies, so sessions survive restarts (default: a new key each start)")
 	serversFile := fs.String("servers", "", "YAML file listing real MCP servers setups may use by name: URLs with their credentials, or commands")
 	allowURLs := fs.Bool("allow-urls", false, "with sign-in, also let setups use any MCP server by URL; editors can then make the lab connect to anything it can reach (always allowed without sign-in)")
+	var sites webui.Sites
+	fs.Var(&sites, "site-link", webui.SitesUsage)
 	_ = fs.Parse(args)
 
 	_, _, err := net.SplitHostPort(*listen)
@@ -97,7 +100,7 @@ func labCmd(args []string) error {
 
 	spans := lab.NewSpanRecorder(500)
 	spans.Install()
-	api := &labapi.Server{WS: &lab.Workspace{Dir: abs}, Servers: servers, Spans: spans, Log: log, Version: gateway.Version}
+	api := &labapi.Server{WS: &lab.Workspace{Dir: abs}, Servers: servers, Sites: sites, Spans: spans, Log: log, Version: gateway.Version}
 	if *oidcIssuer != "" {
 		auth, closeAuth, err := labAuth(ctx, labAuthFlags{
 			publicURL: *publicURL, issuer: *oidcIssuer, clientID: *oidcClientID, secretEnv: *oidcSecretEnv,
