@@ -395,3 +395,52 @@ func TestConfigChangeRollsGateway(t *testing.T) {
 		t.Fatal("reconcile undid kubectl rollout restart")
 	}
 }
+
+// With storage, the gateway's files are on a claim that the MCPUpstream
+// doesn't own, and only one pod at a time opens them.
+func TestStorageOutlivesTheGateway(t *testing.T) {
+	up := &v1.MCPUpstream{
+		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u5"},
+		Spec:       v1.MCPUpstreamSpec{Preset: "render", Storage: &v1.GatewayStorage{Size: "1Gi", StorageClassName: "fast"}},
+	}
+	c := newClient(t, up)
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	ctx, req := context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
+	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
+	claimWith := func(size string) corev1.PersistentVolumeClaim {
+		t.Helper()
+		var got v1.MCPUpstream
+		_ = c.Get(ctx, req.NamespacedName, &got)
+		got.Spec.Storage.Size = size
+		if err := c.Update(ctx, &got); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		var pvc corev1.PersistentVolumeClaim
+		if err := c.Get(ctx, key, &pvc); err != nil {
+			t.Fatal(err)
+		}
+		return pvc
+	}
+
+	pvc := claimWith("1Gi")
+	if len(pvc.OwnerReferences) != 0 || *pvc.Spec.StorageClassName != "fast" || pvc.Spec.AccessModes[0] != corev1.ReadWriteOnce {
+		t.Errorf("claim: %+v", pvc)
+	}
+	var dep appsv1.Deployment
+	_ = c.Get(ctx, key, &dep)
+	if v := dep.Spec.Template.Spec.Volumes[0]; v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != "writ-gw-render" {
+		t.Errorf("data volume: %+v", v)
+	}
+	if dep.Spec.Strategy.Type != appsv1.RecreateDeploymentStrategyType {
+		t.Errorf("strategy %q: two pods could write the same files", dep.Spec.Strategy.Type)
+	}
+	for _, size := range []string{"2Gi", "1Gi"} { // grows, and doesn't shrink
+		pvc := claimWith(size)
+		if got := pvc.Spec.Resources.Requests.Storage().String(); got != "2Gi" {
+			t.Errorf("asked for %s after 1Gi: claim is %s, want 2Gi", size, got)
+		}
+	}
+}

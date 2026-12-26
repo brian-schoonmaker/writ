@@ -90,6 +90,10 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, fmt.Errorf("rolebinding: %w", err)
 	}
 
+	if err := r.ensureStorage(ctx, &up); err != nil {
+		return ctrl.Result{}, fmt.Errorf("storage: %w", err)
+	}
+
 	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
 		r.mutateDeployment(&up, dep)
@@ -135,6 +139,35 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 	meta.SetStatusCondition(&up.Status.Conditions, cond)
 	return ctrl.Result{}, r.Status().Update(ctx, &up)
+}
+
+// ensureStorage creates the claim for a gateway's files, or grows it. The
+// claim has no owner, so the audit log outlives the MCPUpstream; an upstream
+// made again under the same name continues it.
+func (r *UpstreamReconciler) ensureStorage(ctx context.Context, up *v1.MCPUpstream) error {
+	if up.Spec.Storage == nil {
+		return nil
+	}
+	size, err := resource.ParseQuantity(up.Spec.Storage.Size)
+	if err != nil {
+		return err
+	}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: GatewayName(up.Name), Namespace: up.Namespace}}
+	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, pvc, func() error {
+		if pvc.CreationTimestamp.IsZero() {
+			pvc.Labels = labels(up.Name)
+			pvc.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
+			if class := up.Spec.Storage.StorageClassName; class != "" {
+				pvc.Spec.StorageClassName = &class
+			}
+		}
+		// Claims can't shrink.
+		if size.Cmp(pvc.Spec.Resources.Requests[corev1.ResourceStorage]) > 0 {
+			pvc.Spec.Resources.Requests = corev1.ResourceList{corev1.ResourceStorage: size}
+		}
+		return nil
+	})
+	return err
 }
 
 // upstreamCredentialDir is where a gateway pod sees its upstream credential.
@@ -244,8 +277,15 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 		{Name: "data", MountPath: "/data"},
 		{Name: "config", MountPath: "/etc/writ", ReadOnly: true},
 	}
+	data := corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+	strategy := appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType}
+	if up.Spec.Storage != nil {
+		data = corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: GatewayName(up.Name)}}
+		// The old pod has to stop before a new one opens the same files.
+		strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
+	}
 	volumes := []corev1.Volume{
-		{Name: "data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		{Name: "data", VolumeSource: data},
 		{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
 			LocalObjectReference: corev1.LocalObjectReference{Name: GatewayName(up.Name)},
 		}}},
@@ -262,6 +302,9 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	noEscalation, readOnly, nonRoot, gid := false, true, true, int64(65532)
 	dep.Labels = labels(up.Name)
 	dep.Spec.Replicas = &replicas
+	if dep.Spec.Strategy.Type != strategy.Type { // keep the defaults the API server filled in
+		dep.Spec.Strategy = strategy
+	}
 	dep.Spec.Selector = &metav1.LabelSelector{MatchLabels: selector(up.Name)}
 	dep.Spec.Template.Labels = labels(up.Name)
 	dep.Spec.Template.Spec = corev1.PodSpec{

@@ -2,6 +2,11 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated 2026-12-26:** `storage` on an `MCPUpstream` keeps the gateway's files
+> on a PersistentVolumeClaim, with one replica, since SQLite has one writer. The
+> claim has no owner and the controller can't delete claims, so records outlive
+> the gateway.
+
 ## Context
 
 Platform teams manage access policy as Kubernetes resources, reviewed in Git

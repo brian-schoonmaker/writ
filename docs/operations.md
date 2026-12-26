@@ -289,6 +289,19 @@ kubectl apply -k deploy/k8s/approvals     # after the ConfigMap and Secret below
   [`approvals-config.yaml`](../deploy/k8s/demo/approvals-config.yaml). The API
   server lets nothing else approve a request.
 
-**Each gateway pod keeps its audit log, keys, and tokens in an `emptyDir`,** so
-they are lost when the pod is replaced, and each replica has its own. Collect the
-gateways' logs, and don't rely on this for records you have to keep.
+**To keep a gateway's records, give it storage:**
+
+```yaml
+spec:
+  storage: {size: 10Gi}     # and storageClassName, if not the default
+```
+
+Its audit log, keys, and issued tokens are then on a PersistentVolumeClaim called
+`writ-gw-<name>`. The claim stays when you delete the `MCPUpstream`, and one made
+again with the same name carries on from it, so delete the claim yourself once
+you no longer need the records. Such a gateway has one replica, and agents can't
+reach it for a few seconds while it's replaced.
+
+Without `storage`, all of that is lost when the pod is replaced, and with more
+than one replica each has its own. Either way the signing key is next to the log,
+so send the gateway's logs somewhere else to be able to notice missing events.

@@ -3,11 +3,28 @@
 One gateway stands between AI agents and one MCP server. Everything else in this
 repository configures it, watches it, or tries it out.
 
+```mermaid
+flowchart TB
+    Agent["Agent"] --> GW
+    Browser["Approver's browser"] --> Web["approvalweb"]
+    CLI["writ commands"] --> Admin["adminapi"]
+    subgraph Serve["writ serve, assembled by internal/stack"]
+        GW["gateway"] --> ID["identity"]
+        GW --> AU["audit"]
+        GW --> PO["policy"]
+        GW --> AP["approval"]
+        GW --> UP["upstream<br/>+ render"]
+        Web --> AP
+        Admin --> ID
+        Admin --> AP
+        Admin --> AU
+    end
+    UP --> Server["MCP server"]
+    Lab["The lab: lab, labapi, web/lab"] -- "starts a sandboxed one<br/>for each run" --> Serve
+    Ctl["controller"] -- "runs one for<br/>each server" --> Serve
 ```
- agent ── MCP + Writ token ──▶ gateway ── MCP + upstream credential ──▶ MCP server
-                                 ▲  ▲
-        approver, in a browser ──┘  └── policy bundle (OPA)
-```
+
+[The design doc](design.md) has the reasons behind this, and more diagrams.
 
 ## What happens to a call
 

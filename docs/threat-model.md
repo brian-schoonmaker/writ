@@ -153,8 +153,10 @@ What Writ doesn't defend against today, roughly in order of importance:
    Out of the box that copy is the gateway's own log output. Production
    should ship logs off the host, or add an external anchor (a transparency
    log or a write-once bucket).
-4. **Audit storage on Kubernetes is an `emptyDir`.** It's lost when the pod
-   is replaced. Production needs a PersistentVolume or audit export.
+4. **On Kubernetes, audit logs last only if you ask.** Without `storage` on the
+   `MCPUpstream`, they're lost when the pod is replaced. With it, the signing
+   key is on the same volume as the log, so whoever can change that volume can
+   re-sign it, and only a head kept elsewhere shows it.
 5. **The admin token** is one shared secret with full rights over its
    gateway. A process running as the gateway's user can read it, and it
    doesn't say which operator acted.

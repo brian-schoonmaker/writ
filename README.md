@@ -45,6 +45,8 @@ the link, sign in as bob@example.com, and approve: the deploy goes through. The
 dashboard (http://localhost:8795/dashboard) shows the call, and so does
 `./bin/writ audit tail -url http://localhost:9791`.
 
+![A deploy waits, the approver signs in and approves, and the call goes through](docs/images/approval.gif)
+
 Stop the servers with `make stop`. `make reset-data` also deletes their data.
 
 ## What's running
@@ -85,8 +87,10 @@ sign in as anyone. They listen on this machine only. Edit
 | [The lab](docs/lab.md) | Trying setups, scenarios, and real servers; sharing it with a team |
 | [Scenario files](scenarios/README.md) | The format, and running them in CI |
 | [Running a gateway](docs/operations.md) | Every flag, what to watch and back up, Kubernetes |
+| [Design](docs/design.md) | The problem, the decisions and what they cost, and how it would grow to a platform |
 | [Architecture](docs/architecture.md) | What happens to a call, and where the code is |
 | [Threat model](docs/threat-model.md) | What Writ defends against, and what it doesn't |
+| [Security controls](docs/compliance.md) | How they relate to SOC 2 and ISO 27001 |
 | [Decision records](docs/adr/) | Why it's built this way |
 
 `make help` lists the development commands. [CONTRIBUTING.md](CONTRIBUTING.md)

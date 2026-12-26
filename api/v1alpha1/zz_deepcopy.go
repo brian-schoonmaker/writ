@@ -130,6 +130,10 @@ func (in *MCPUpstreamSpec) DeepCopyInto(out *MCPUpstreamSpec) {
 		v := *in.Replicas
 		out.Replicas = &v
 	}
+	if in.Storage != nil {
+		v := *in.Storage
+		out.Storage = &v
+	}
 	if in.ServiceAccountGrants != nil {
 		out.ServiceAccountGrants = make([]ServiceAccountGrant, len(in.ServiceAccountGrants))
 		for i, g := range in.ServiceAccountGrants {

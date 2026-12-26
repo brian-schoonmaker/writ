@@ -43,6 +43,8 @@ spec:
               x-kubernetes-validations:
                 - rule: "has(self.url) || self.preset == 'render'"
                   message: url is required unless preset is render
+                - rule: "!has(self.storage) || !has(self.replicas) || self.replicas <= 1"
+                  message: a gateway with storage has one replica
               properties:
                 url:
                   description: The upstream's streamable HTTP endpoint.
@@ -73,6 +75,21 @@ spec:
                   format: int32
                   minimum: 0
                   default: 1
+                storage:
+                  description: >-
+                    Keep the gateway's audit log, keys, and issued tokens on a
+                    PersistentVolumeClaim, which outlives this object. Without
+                    it they go when the pod does. Allows one replica.
+                  type: object
+                  required: [size]
+                  properties:
+                    size:
+                      description: Size of the claim, e.g. 10Gi. It can grow if the storage class allows.
+                      type: string
+                      pattern: '^[1-9][0-9]*(Mi|Gi|Ti)$'
+                    storageClassName:
+                      description: The cluster's default class if empty.
+                      type: string
                 serviceAccountGrants:
                   description: >-
                     ServiceAccounts that may exchange their token (audience
