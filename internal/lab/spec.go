@@ -239,6 +239,9 @@ type HumanAction struct {
 	Prompt string `json:"prompt,omitempty"`
 	// Timeout ends the wait as a step error (default 10m).
 	Timeout Duration `json:"timeout,omitzero"`
+	// IfWaiting makes the step do nothing when no call is waiting, instead
+	// of failing: for calls policy may or may not hold.
+	IfWaiting bool `json:"ifWaiting,omitempty"`
 }
 
 // RevokeAction revokes an agent's token; later calls as it are rejected.

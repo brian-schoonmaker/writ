@@ -23,14 +23,34 @@ five minutes.
 | Page | What you do there |
 |---|---|
 | **Tour** | Learn Writ in seven stops: scoped tokens, policy, human approval, you as the approver, the audit log, and comparing policies. |
+| **Try it** | Make [one call](#trying-one-call): pick a setup, an agent, and a tool, and see what Writ does with it. |
 | **Scenarios** | Run the examples, or build your own: steps (call a tool, approve, deny, a person decides, revoke, verify or tamper with the audit log, wait) and what each should produce. Save it as a file, or run unsaved edits. |
 | **Setups** | The gateways scenarios run against: upstream (a simulator, or a [real MCP server](#testing-your-own-mcp-servers)), agents and their scopes, approval timeouts, and every policy setting next to its default. |
 | **Compare** | One scenario against up to eight setups. The table marks the steps that behave differently; steps a setup can't run (it lacks the agent) are shown but not counted. |
-| **Runs** | Live and recent runs. Each call shows identity, target, policy, approval, upstream, and audit, with reasons, approvers, the audit seq, and a trace. |
+| **Runs** | Live and recent runs. Each call shows identity, target, policy, approval, upstream, and audit, with reasons, approvers, the audit seq, and a trace. **Cancel** stops a run; **Run again** repeats it. |
 
 ![Deciding a waiting call: the approver policy refuses alice (two-person rule)](images/lab-approve.png)
 
 ![Comparing scoped-tokens across the defaults and read-only mode](images/lab-compare.png)
+
+## Trying one call
+
+**Try it** answers "what happens if this agent calls that tool?" without
+writing a scenario. Setups link to it too.
+
+- **Arguments.** Below them is what the tool takes, from its own schema: types,
+  choices, defaults, and **Add** for the optional ones. Arguments the server
+  would probably refuse are pointed out, but you can still send them. Scenario
+  steps have the same hints.
+- **Approval.** If policy holds the call, you decide it on the page, before the
+  time shown runs out.
+- **Save as a scenario** opens a new scenario that expects what just happened,
+  so it can check that it stays that way. A decision you made becomes an
+  approve or deny step, so it runs without you.
+
+Each call gets a new gateway, so nothing carries over from the last one, except
+what a real server keeps. The arguments stay out of the page's address. The lab
+does keep them with the run, in memory.
 
 ## Testing your own MCP servers
 

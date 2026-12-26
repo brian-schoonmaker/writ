@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { plural, useTitle } from "../lib/text";
-import { Badge, Loading, Problems } from "../components/ui";
+import { Badge, Loading, Problems, RunBadge } from "../components/ui";
 
 export function RunsPage() {
   useTitle("Runs");
@@ -40,7 +40,7 @@ export function RunsPage() {
             {r.status === "running" ? (
               <Badge tone="wait">running</Badge>
             ) : (
-              <Badge tone={r.passed ? "pass" : "block"}>{r.passed ? "✓ passed" : "✗ failed"}</Badge>
+              <RunBadge passed={r.passed} stopped={r.stopped} />
             )}
           </div>
         ))}

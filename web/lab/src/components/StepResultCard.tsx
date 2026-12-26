@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { StepResult } from "../api/client";
 import { pipeline, waterfall, type Stage } from "../lib/pipeline";
 import { StatusBadge } from "./ui";
@@ -56,20 +57,30 @@ function Waterfall({ step }: { step: StepResult }) {
   );
 }
 
-/** One finished step: status, its path through Writ, checks, and details. */
-export function StepResultCard({ step }: { step: StepResult }) {
+/**
+ * One finished step: status, its path through Writ, checks, and details. A
+ * call made on its own, with nothing to check, gets a badge that says how it
+ * ended instead of a step number and status.
+ */
+export function StepResultCard({ step, badge }: { step: StepResult; badge?: ReactNode }) {
   const stages = pipeline(step);
   const checks = step.checks ?? [];
   const audit = step.audit;
   return (
-    <article className={`card step-result ${step.status ?? ""}`} data-testid="step-result">
+    <article className={`card step-result ${badge ? "" : (step.status ?? "")}`} data-testid="step-result">
       <div className="step-head">
         <h3>
-          <span className="step-number">{(step.index ?? 0) + 1}.</span> {step.name}
+          {badge ? (
+            `${step.call?.agent || "anonymous"} calls ${step.call?.tool}`
+          ) : (
+            <>
+              <span className="step-number">{(step.index ?? 0) + 1}.</span> {step.name}
+            </>
+          )}
         </h3>
         <div className="actions">
           <span className="muted mono">{step.durationMs} ms</span>
-          <StatusBadge status={step.status ?? ""} />
+          {badge ?? <StatusBadge status={step.status ?? ""} />}
         </div>
       </div>
       {step.error && <div className="problems">{step.error}</div>}

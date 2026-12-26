@@ -605,3 +605,25 @@ func TestServersTheLabLacks(t *testing.T) {
 		t.Errorf("token: %d", code)
 	}
 }
+
+func TestCancelRun(t *testing.T) {
+	ts, _ := newServer(t)
+	id := startRun(t, ts, `{"scenarioSpec":{"apiVersion":"writ.dev/v1alpha1","kind":"Scenario","name":"slow","setup":"render-dev","steps":[{"wait":"5m"},{"verifyAudit":{}}]}}`)
+	cancel := ts.URL + "/api/v1/runs/" + id + "/cancel"
+	if code, body := do(t, "POST", cancel, "{}"); code != http.StatusNoContent {
+		t.Fatalf("cancel: %d %s", code, body)
+	}
+	_, res := events(t, ts.URL+"/api/v1/runs/"+id+"/events")
+	if res == nil || res.Passed || !res.Stopped || len(res.Steps) > 1 {
+		t.Errorf("result: %+v", res)
+	}
+	if code, _ := do(t, "POST", cancel, "{}"); code != http.StatusConflict {
+		t.Errorf("a finished run: %d", code)
+	}
+	if code, _ := do(t, "POST", ts.URL+"/api/v1/runs/run_nope/cancel", "{}"); code != http.StatusNotFound {
+		t.Errorf("no such run: %d", code)
+	}
+	if _, body := do(t, "GET", ts.URL+"/api/v1/runs", ""); !strings.Contains(body, `"stopped": true`) {
+		t.Errorf("list: %s", body)
+	}
+}

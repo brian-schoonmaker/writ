@@ -209,6 +209,17 @@ paths:
       responses:
         "200": {description: Event stream, content: {text/event-stream: {}}}
         "404": {$ref: "#/components/responses/Error"}
+  /api/v1/runs/{id}/cancel:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      summary: Stop a run that's in progress
+      description: |
+        The run ends where it is, with `stopped` in its result. Anything it already did on a
+        real server stays done.
+      responses:
+        "204": {description: Stopping}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /api/v1/runs/{id}/decisions:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     post:
@@ -304,7 +315,7 @@ components:
         verifyAudit: {type: object, additionalProperties: false}
         tamper: {type: object, required: [seq], properties: {seq: {type: integer}, set: {type: object, additionalProperties: {type: string}}, delete: {type: boolean}}}
         wait: {type: string, example: 2s}
-        human: {type: object, description: Wait for a person in the console to decide the waiting call, properties: {step: {type: string}, prompt: {type: string}, timeout: {type: string, example: 10m}}}
+        human: {type: object, description: Wait for a person in the console to decide the waiting call, properties: {step: {type: string}, prompt: {type: string}, timeout: {type: string, example: 10m}, ifWaiting: {type: boolean, description: "Do nothing if no call is waiting, instead of failing"}}}
         expect:
           type: object
           properties:
@@ -349,6 +360,7 @@ components:
         setup: {type: string}
         started: {type: string, format: date-time}
         passed: {type: boolean}
+        stopped: {type: boolean}
         durationMs: {type: integer}
         stepCount: {type: integer}
         unsaved: {type: boolean, description: The run was of unsaved edits (scenarioSpec)}
@@ -376,6 +388,7 @@ components:
         durationMs: {type: integer}
         steps: {type: array, items: {$ref: "#/components/schemas/StepResult"}}
         error: {type: string}
+        stopped: {type: boolean, description: It was canceled or took too long}
     StepResult:
       type: object
       properties:
@@ -477,6 +490,7 @@ components:
             reasons: {type: array, items: {type: string}}
             agent: {type: string}
             onBehalfOf: {type: string}
+            expires: {type: string, format: date-time, description: When the call is denied if nobody decides}
     Decision:
       type: object
       required: [approve, by]

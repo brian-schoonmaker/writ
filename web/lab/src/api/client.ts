@@ -139,6 +139,7 @@ export const api = {
   startRun: (req: RunRequest) => request<RunSummary>("POST", "/runs", req),
   runs: () => request<{ runs: RunSummary[] }>("GET", "/runs"),
   run: (id: string) => request<Run>("GET", `/runs/${enc(id)}`),
+  cancelRun: (id: string) => request<void>("POST", `/runs/${enc(id)}/cancel`, {}),
   decide: (id: string, d: Decision) => request<DecisionReply>("POST", `/runs/${enc(id)}/decisions`, d),
 };
 
