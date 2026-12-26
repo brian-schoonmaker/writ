@@ -40,6 +40,9 @@ type Server struct {
 	// Version is reported by /api/v1/health.
 	Version string
 
+	// Servers are the real MCP servers setups may use (nil: none).
+	Servers *lab.Servers
+
 	// Auth, if set, requires sign-in and checks every request against the
 	// lab policy; nil serves everyone who can reach it (loopback only).
 	Auth *Auth
@@ -85,6 +88,8 @@ func (s *Server) routes() []route {
 		{"GET /api/v1/me", "", s.me},
 		{"GET /api/v1/upstreams", view, s.upstreams},
 		{"GET /api/v1/upstreams/{kind}/tools", view, s.tools},
+		{"POST /api/v1/upstreams/connect", run, s.connect},
+		{"PUT /api/v1/upstreams/token", edit, s.setToken},
 		{"GET /api/v1/policy/defaults", view, s.policyDefaults},
 		{"POST /api/v1/policy/preview", view, s.policyPreview},
 		{"POST /api/v1/validate", view, s.validate},
@@ -258,7 +263,7 @@ func (s *Server) upstreams(w http.ResponseWriter, _ *http.Request) {
 		Kind        string `json:"kind"`
 		Description string `json:"description"`
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"upstreams": []kind{
+	writeJSON(w, http.StatusOK, map[string]any{"servers": s.Servers.List(), "urls": s.Servers != nil && s.Servers.AllowURLs, "tokens": s.Servers.TokenURLs(), "upstreams": []kind{
 		{lab.UpstreamRenderSim, "The offline Render simulator: Render's full tool catalog, three services in staging and production."},
 		{lab.UpstreamFake, "A generic fake server: read, write, destructive, and unannotated tools."},
 	}})
@@ -282,13 +287,48 @@ func (s *Server) tools(w http.ResponseWriter, r *http.Request) {
 	tools, ok := s.catalog[kind]
 	if !ok {
 		var err error
-		if tools, err = lab.Catalog(r.Context(), kind); err != nil {
+		if tools, err = lab.Catalog(r.Context(), lab.UpstreamSpec{Kind: kind}, nil, s.Log); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		s.catalog[kind] = tools
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "tools": tools})
+}
+
+// connect tries an upstream as a run would, and lists its tools with how
+// Writ classifies each. It calls none of them. Starting a real server needs
+// the right to run, not just to view.
+func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
+	var spec lab.UpstreamSpec
+	if err := readJSON(r, &spec); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tools, err := lab.Catalog(r.Context(), spec, s.Servers, s.Log)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: "couldn't connect", Problems: problems(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tools": tools})
+}
+
+// setToken keeps a token for a server used by URL, in memory. Nothing
+// returns it, and it's only ever sent to that URL.
+func (s *Server) setToken(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL   string `json:"url"`
+		Token string `json:"token"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Servers.SetToken(in.URL, in.Token); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) policyDefaults(w http.ResponseWriter, _ *http.Request) {
@@ -301,12 +341,15 @@ func (s *Server) policyDefaults(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) policyPreview(w http.ResponseWriter, r *http.Request) {
-	var spec lab.PolicySpec
-	if err := readJSON(r, &spec); err != nil {
+	var in struct {
+		lab.PolicySpec
+		Upstream lab.UpstreamSpec `json:"upstream"`
+	}
+	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	b, err := lab.PolicyData(spec)
+	b, err := (&lab.Setup{Upstream: in.Upstream, Policy: in.PolicySpec}).Settings()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -341,6 +384,9 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 		var st *lab.Setup
 		if st, verr = lab.ParseSetup(body); verr == nil {
 			warnings = append(warnings, st.Warnings()...)
+			if err := s.Servers.Check(st.Upstream); err != nil {
+				warnings = append(warnings, err.Error())
+			}
 		}
 		parsed = st
 	case lab.KindScenario:

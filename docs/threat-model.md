@@ -134,7 +134,9 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Approving as someone else | Signed in, decisions are made as the session's person; naming anyone else is refused (403). |
 | A hostile web page driving the lab through a visitor's browser | The Host must be loopback or the lab's own (no DNS rebinding); writes must be JSON from the same origin (no cross-site forms, no CORS); cookies are `HttpOnly` and `SameSite=Lax`; the console has a strict CSP with no inline scripts and no framing. |
 | Open redirects through sign-in | `next` accepts local paths only. |
-| Sandboxes reaching real systems | Upstreams are in-process simulators; sandboxes listen on loopback and hold no real credentials. |
+| Sandboxes changing real systems | Simulators by default. A real MCP server is read-only until its setup sets the mode, and pointing the console at another server resets that ([ADR 0025](adr/0025-real-servers-in-the-lab.md)). Sandboxes listen on loopback. |
+| Running programs, or taking credentials, by editing a setup | Commands and credentials are only in the operator's `-servers` file; setups name them. A token typed in the console is tied to one exact URL, kept in memory, and never returned. Redirects aren't followed, and tokens need https beyond this machine. |
+| Making a shared lab connect to internal addresses | With sign-in, servers by URL are off unless started with `-allow-urls`. |
 
 ## Residual risks
 
@@ -169,6 +171,10 @@ What Writ doesn't defend against today, roughly in order of importance:
    own container and connect with `-upstream-url`.
 10. **The gateway's own log** has connection and protocol errors in full,
     which can quote the upstream or its URL. Restrict who reads it.
-11. **The lab doesn't audit its own users.** Runs live in memory, and who
+11. **A real server's own tool annotations** decide what counts as read-only,
+    in the lab and in `writ serve`. A server that lies about a tool is
+    believed; use a read-only credential for one you don't trust. In a shared
+    lab, results from real servers show to everyone who may view runs.
+12. **The lab doesn't audit its own users.** Runs live in memory, and who
     edited which file is left to version control. Saving a scenario writes
     the workspace directly.

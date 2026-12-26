@@ -6,7 +6,8 @@ import { api, type Agent, type Setup, type Validation } from "../api/client";
 import { DraftNotes, Field, Loading, Problems, WordsInput } from "../components/ui";
 import { PolicyEditor } from "../components/PolicyEditor";
 import type { Data } from "../lib/policy";
-import { moveScopes, upstreamName } from "../lib/scopes";
+import { UpstreamEditor } from "../components/UpstreamEditor";
+import { upstreamName } from "../lib/scopes";
 import { useTitle } from "../lib/text";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 import { formatJson, parseJsonObject, useTextDraft } from "../lib/useTextDraft";
@@ -52,9 +53,16 @@ function Editor({ name }: { name?: string }) {
   const qc = useQueryClient();
   const me = useMe();
   const loaded = useQuery({ queryKey: ["setup", name], queryFn: () => api.setup(name!), enabled: !isNew });
-  const defaults = useQuery({ queryKey: ["policy-defaults"], queryFn: api.policyDefaults, staleTime: Infinity });
-
   const [draft, setDraft] = useState<Setup | null>(isNew ? blank() : null);
+  // The defaults depend on the upstream: a real server's mode is read-only.
+  const upstream = draft?.upstream ?? { kind: "render-sim" as const };
+  const upstreamKey = upstreamName(upstream);
+  const defaults = useQuery({
+    queryKey: ["policy-defaults", upstream.kind, upstreamKey],
+    queryFn: () => api.policyPreview({}, upstream),
+    staleTime: Infinity,
+    placeholderData: (previous) => previous,
+  });
   const [dirty, setDirty] = useState(false);
   const [validation, setValidation] = useState<Validation | null>(null);
   const [effective, setEffective] = useState<Data | null>(null);
@@ -80,9 +88,9 @@ function Editor({ name }: { name?: string }) {
     return () => clearTimeout(t);
   }, [toSave, dirty]);
   useEffect(() => {
-    const t = setTimeout(() => api.policyPreview(data).then((r) => setEffective(r.data), () => setEffective(null)), 300);
+    const t = setTimeout(() => api.policyPreview(data, upstream).then((r) => setEffective(r.data), () => setEffective(null)), 300);
     return () => clearTimeout(t);
-  }, [JSON.stringify(data)]);
+  }, [JSON.stringify(data), upstream.kind, upstreamKey]);
 
   const all = useQuery({ queryKey: ["setups"], queryFn: api.setups, enabled: isNew });
   const letLeave = useLeaveGuard(dirty);
@@ -115,8 +123,6 @@ function Editor({ name }: { name?: string }) {
 
   const agents = draft.agents ?? [];
   const setAgent = (i: number, a: Agent) => update({ ...draft, agents: agents.map((x, j) => (j === i ? a : x)) });
-  const upstreamKey = upstreamName(draft.upstream.kind);
-  const setUpstream = (kind: Setup["upstream"]["kind"]) => update({ ...draft, upstream: { kind }, ...(draft.agents ? { agents: moveScopes(draft.agents, upstreamKey, upstreamName(kind)) } : {}) });
   const problems = [
     ...(isNew && all.data?.items.some((s) => s.setup.name === toSave?.name) ? [`A setup named "${toSave?.name}" already exists. Choose another name, or edit that one.`] : []),
     ...(json.error ? [`Policy changes as JSON: ${json.error}`] : []),
@@ -153,17 +159,14 @@ function Editor({ name }: { name?: string }) {
           <Field label="Name" hint={isNew ? "lowercase letters, digits, and dashes" : "can't be changed: scenarios refer to it"}>
             <input value={draft.name} disabled={!isNew} placeholder="my-setup" onChange={(e) => update({ ...draft, name: e.target.value })} />
           </Field>
-          <Field label="Upstream">
-            <select value={draft.upstream.kind} onChange={(e) => setUpstream(e.target.value as Setup["upstream"]["kind"])}>
-              <option value="render-sim">Render simulator</option>
-              <option value="fake">Generic fake server</option>
-            </select>
-          </Field>
         </div>
         <Field label="Description">
           <textarea rows={2} value={draft.description ?? ""} onChange={(e) => update({ ...draft, description: e.target.value })} />
         </Field>
       </section>
+
+      <h2>Upstream</h2>
+      <UpstreamEditor setup={draft} onChange={update} />
 
       <h2>Agents</h2>
       <p className="muted">Each gets a Writ token at the start of a run. Scopes here look like {upstreamKey}:read, {upstreamKey}:write, {upstreamKey}:destructive; each level includes the ones before it.</p>

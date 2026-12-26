@@ -6,6 +6,7 @@ import { api, type Scenario, type Step, type Validation } from "../api/client";
 import { StepEditor } from "../components/StepEditor";
 import { DraftNotes, Field, Loading, Problems } from "../components/ui";
 import { cleanStep, stepKinds, withKind, type StepKind, kindLabels } from "../lib/steps";
+import { allowsWrites, isReal, upstreamLabel } from "../lib/scopes";
 import { useTitle } from "../lib/text";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 
@@ -84,10 +85,12 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
 
   const setup = setups.data?.items.find((s) => s.setup.name === setupName)?.setup;
   const tools = useQuery({
-    queryKey: ["tools", setup?.upstream.kind],
-    queryFn: () => api.tools(setup!.upstream.kind),
-    enabled: setup !== undefined,
+    queryKey: ["tools", setup?.upstream],
+    queryFn: () => (isReal(setup!.upstream) ? api.connect(setup!.upstream) : api.tools(setup!.upstream.kind)),
+    // Asking a real server connects to it, which only people who may run can.
+    enabled: setup !== undefined && (!isReal(setup.upstream) || me.can.run === true),
     staleTime: Infinity,
+    retry: false,
   });
 
   const toSave = useMemo(() => (draft ? cleaned({ ...draft, setup: setupName }) : null), [draft, setupName]);
@@ -228,7 +231,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
             >
               {setups.data?.items.map(({ setup: s }) => (
                 <option key={s.name} value={s.name}>
-                  {s.name} ({s.upstream.kind})
+                  {s.name} ({upstreamLabel(s.upstream)})
                 </option>
               ))}
             </select>
@@ -244,6 +247,9 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
           </p>
         )}
       </section>
+
+      {setup && allowsWrites(setup) && <p className="notice warn">Runs can change things on {upstreamLabel(setup.upstream)}, a real server.</p>}
+      {tools.error && <Problems error={tools.error} title="Couldn't list the server's tools" />}
 
       <h2>Steps</h2>
       <div className="list">

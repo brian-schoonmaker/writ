@@ -90,6 +90,8 @@ const OutcomeRejected = "rejected"
 // Options configure a run.
 type Options struct {
 	Log *slog.Logger
+	// Servers are the real MCP servers setups may use (nil: none).
+	Servers *Servers
 	// OnStep, if set, is called as each step finishes (for live views).
 	OnStep func(StepResult)
 	// Spans, if set, attaches each call's trace (see SpanRecorder).
@@ -115,7 +117,7 @@ func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Res
 		res.Error = err.Error()
 		return res
 	}
-	sb, err := Start(ctx, setup, log)
+	sb, err := Start(ctx, setup, opts.Servers, log)
 	if err != nil {
 		res.Error = "start setup " + setup.Name + ": " + err.Error()
 		return res

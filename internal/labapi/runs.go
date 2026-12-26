@@ -170,9 +170,10 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 		defer cancel()
 		res := lab.RunWith(ctx, setup, sc, lab.Options{
-			Log:   s.Log,
-			Spans: s.Spans,
-			Human: rn.inbox,
+			Log:     s.Log,
+			Servers: s.Servers,
+			Spans:   s.Spans,
+			Human:   rn.inbox,
 			OnHuman: func(p lab.HumanPrompt) {
 				rn.mu.Lock()
 				defer rn.mu.Unlock()

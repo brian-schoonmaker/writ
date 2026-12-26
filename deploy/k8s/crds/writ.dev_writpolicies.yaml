@@ -73,6 +73,12 @@ spec:
                       protectedAction:
                         type: string
                         enum: [deny, approve]
+                      approvalClasses:
+                        description: Tool classes a person must approve, whatever the call touches.
+                        type: array
+                        items:
+                          type: string
+                          enum: [read, write, destructive]
                       approvalTimeoutSeconds:
                         type: integer
                         format: int32
