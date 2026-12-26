@@ -128,6 +128,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .notice ul { margin: 4px 0 0; padding-left: 18px; }
 .notice.warn { border-color: var(--wait); background: var(--wait-bg); color: var(--wait); }
 .problem-detail { overflow-wrap: anywhere; }
+.upstream { display: grid; gap: 12px; }
+.tool-group { margin: 6px 0; overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 24px 0; }
 
 .step-editor { display: grid; gap: 12px; }

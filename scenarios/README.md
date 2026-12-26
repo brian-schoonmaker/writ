@@ -35,7 +35,7 @@ kind: Setup
 name: render-prod-approval          # lowercase, digits, dashes
 description: Production deploys wait for a human.
 upstream:
-  kind: render-sim                  # render-sim (Render simulator) or fake
+  kind: render-sim                  # or fake, server, url (below)
 policy:
   data:                             # merged over policies/writ/data.json
     upstreams:
@@ -51,6 +51,24 @@ approvals:
   timeout: 2m                       # when policy doesn't say
   maxTimeout: 1h                    # caps every wait
 ```
+
+Upstreams:
+
+| `kind` | Is | Also needs |
+|---|---|---|
+| `render-sim` | The Render simulator (called `render` in scopes and policy) | |
+| `fake` | A generic fake server | |
+| `server` | A real MCP server from the `-servers` file ([lab docs](../docs/lab.md#testing-your-own-mcp-servers)) | `name`: which one |
+| `url` | Any streamable HTTP MCP server | `url`, and optionally `name` for scopes and policy (default `upstream`) |
+
+[`servers.yaml`](servers.yaml) lists a real server to try, `memory`, which the
+`memory` setup uses. No scenario here uses it, so running them all needs no
+network.
+
+Real servers (`server`, `url`) are read-only unless the setup sets
+`policy.data.upstreams.<name>.mode: readwrite`. On any upstream,
+`approval_classes: [write, destructive]` makes those calls wait for one of its
+`approvers`.
 
 ## Scenario
 

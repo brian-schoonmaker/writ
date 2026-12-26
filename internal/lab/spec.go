@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,7 +39,7 @@ const (
 	KindScenario = "Scenario"
 )
 
-// Upstream kinds a sandbox can run in-process.
+// Upstream kinds: two that run in-process, and two that are real MCP servers.
 const (
 	// UpstreamRenderSim is the offline Render simulator, with Render's tool
 	// profile and resource resolver: the same as -upstream-preset render.
@@ -46,15 +47,74 @@ const (
 	// UpstreamFake is the generic fake server (read, write, destructive, and
 	// unannotated tools).
 	UpstreamFake = "fake"
+	// UpstreamServer is a server the lab was started with (see Servers):
+	// Name says which. Only the lab's operator can add one, because it may
+	// be a command and may come with a credential.
+	UpstreamServer = "server"
+	// UpstreamURL is any streamable HTTP server, by URL.
+	UpstreamURL = "url"
 )
 
-// UpstreamName is the name an upstream kind goes by in scopes and policy
-// settings (render:read, upstreams.render).
-func UpstreamName(kind string) string {
-	if kind == UpstreamRenderSim {
+// PolicyName is what the upstream is called in scopes and policy settings
+// (render:read, upstreams.render).
+func (u UpstreamSpec) PolicyName() string {
+	switch {
+	case u.Kind == UpstreamRenderSim:
 		return "render"
+	case u.Real() && u.Name != "":
+		return u.Name
+	case u.Real():
+		return "upstream" // as writ serve calls one without a name
 	}
-	return kind
+	return u.Kind
+}
+
+// Real says whether the upstream is an actual MCP server rather than one the
+// lab simulates, so calls that get through have real effects.
+func (u UpstreamSpec) Real() bool { return u.Kind == UpstreamServer || u.Kind == UpstreamURL }
+
+func (u UpstreamSpec) validate() []error {
+	var errs []error
+	switch u.Kind {
+	case UpstreamRenderSim, UpstreamFake:
+		if u.Name != "" || u.URL != "" {
+			errs = append(errs, fmt.Errorf("upstream: name and url don't go with kind %s", u.Kind))
+		}
+	case UpstreamServer:
+		if u.Name == "" {
+			errs = append(errs, errors.New("upstream.name is required: which of the lab's servers"))
+		}
+		if u.URL != "" {
+			errs = append(errs, errors.New("upstream.url goes with kind url; a server's address is in the lab's -servers file"))
+		}
+	case UpstreamURL:
+		if err := checkURL(u.URL); err != nil {
+			errs = append(errs, fmt.Errorf("upstream.url: %w", err))
+		}
+	case "":
+		errs = append(errs, errors.New("upstream.kind is required (render-sim, fake, server, or url)"))
+	default:
+		errs = append(errs, fmt.Errorf("upstream.kind %q: want render-sim, fake, server, or url", u.Kind))
+	}
+	if u.Real() && u.Name != "" && !nameRE.MatchString(u.Name) {
+		errs = append(errs, fmt.Errorf("upstream.name %q: want lowercase letters, digits, and dashes", u.Name))
+	}
+	return errs
+}
+
+// checkURL accepts http(s) URLs without credentials in them.
+func checkURL(raw string) error {
+	if raw == "" {
+		return errors.New("required, e.g. http://localhost:3000/mcp")
+	}
+	p, err := url.Parse(raw)
+	switch {
+	case err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "":
+		return errors.New("want http(s)://host/path")
+	case p.User != nil:
+		return errors.New("leave the user name and password out; setups are shared files")
+	}
+	return nil
 }
 
 // Setup declares one gateway configuration.
@@ -72,8 +132,13 @@ type Setup struct {
 
 // UpstreamSpec picks the upstream the gateway fronts.
 type UpstreamSpec struct {
-	// Kind is render-sim or fake.
+	// Kind is render-sim, fake, server, or url.
 	Kind string `json:"kind"`
+	// Name is, for kind server, which of the lab's servers; for kind url,
+	// what to call it in scopes and policy (default "upstream").
+	Name string `json:"name,omitempty"`
+	// URL is the endpoint, for kind url.
+	URL string `json:"url,omitempty"`
 }
 
 // PolicySpec is Writ's Rego (embedded) with settings changed.
@@ -246,13 +311,7 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`)
 func (s *Setup) Validate() error {
 	var errs []error
 	errs = append(errs, header(s.APIVersion, s.Kind, KindSetup, s.Name)...)
-	switch s.Upstream.Kind {
-	case UpstreamRenderSim, UpstreamFake:
-	case "":
-		errs = append(errs, errors.New("upstream.kind is required (render-sim or fake)"))
-	default:
-		errs = append(errs, fmt.Errorf("upstream.kind %q: want render-sim or fake", s.Upstream.Kind))
-	}
+	errs = append(errs, s.Upstream.validate()...)
 	seen := map[string]bool{}
 	for i, a := range s.Agents {
 		switch {
@@ -278,15 +337,30 @@ func (s *Setup) Validate() error {
 }
 
 // Warnings lists what is allowed but probably a mistake: scopes for an
-// upstream the setup doesn't have.
+// upstream the setup doesn't have, approvals nobody can give, and a URL that
+// may hold a key.
 func (s *Setup) Warnings() []string {
 	var out []string
-	up := UpstreamName(s.Upstream.Kind)
+	up := s.Upstream.PolicyName()
 	for _, a := range s.Agents {
 		for _, sc := range a.Scopes {
 			if u, _, ok := strings.Cut(sc, ":"); ok && u != up {
 				out = append(out, fmt.Sprintf("%s: scope %q has no effect here: this setup's upstream is %q", a.Name, sc, up))
 			}
+		}
+	}
+	if u, err := url.Parse(s.Upstream.URL); err == nil && u.RawQuery != "" {
+		out = append(out, "the upstream's URL has a query; if that's an API key, keep it out of this file (list the server in the lab's -servers file instead)")
+	}
+	if b, err := s.Settings(); err == nil {
+		var data struct {
+			Upstreams map[string]struct {
+				Classes []string `json:"approval_classes"`
+			}
+			Approvers map[string][]string
+		}
+		if json.Unmarshal(b, &data) == nil && len(data.Upstreams[up].Classes) > 0 && len(data.Approvers[up])+len(data.Approvers["*"]) == 0 {
+			out = append(out, fmt.Sprintf("calls on %q need approval, but it has no approvers, so nobody can approve them", up))
 		}
 	}
 	return out
@@ -357,6 +431,12 @@ func checkSettings(data map[string]any) []error {
 		oneOf(at+".mode", u["mode"], "readwrite", "readonly")
 		oneOf(at+".protected_action", u["protected_action"], "deny", "approve")
 		list(at+".protected_environments", u["protected_environments"])
+		list(at+".approval_classes", u["approval_classes"])
+		if classes, ok := u["approval_classes"].([]any); ok {
+			for _, c := range classes {
+				oneOf(at+".approval_classes", c, "read", "write", "destructive")
+			}
+		}
 		if v := u["approval_timeout_seconds"]; v != nil {
 			if n, ok := v.(float64); !ok || n <= 0 {
 				errs = append(errs, fmt.Errorf("policy.data.%s.approval_timeout_seconds: %v: want a number above 0", at, v))

@@ -24,13 +24,78 @@ five minutes.
 |---|---|
 | **Tour** | Learn Writ in seven stops: scoped tokens, policy, human approval, you as the approver, the audit log, and comparing policies. |
 | **Scenarios** | Run the examples, or build your own: steps (call a tool, approve, deny, a person decides, revoke, verify or tamper with the audit log, wait) and what each should produce. Save it as a file, or run unsaved edits. |
-| **Setups** | The gateways scenarios run against: upstream (the Render simulator or a generic fake), agents and their scopes, approval timeouts, and every policy setting next to its default. |
+| **Setups** | The gateways scenarios run against: upstream (a simulator, or a [real MCP server](#testing-your-own-mcp-servers)), agents and their scopes, approval timeouts, and every policy setting next to its default. |
 | **Compare** | One scenario against up to eight setups. The table marks the steps that behave differently; steps a setup can't run (it lacks the agent) are shown but not counted. |
 | **Runs** | Live and recent runs. Each call shows identity, target, policy, approval, upstream, and audit, with reasons, approvers, the audit seq, and a trace. |
 
 ![Deciding a waiting call: the approver policy refuses alice (two-person rule)](images/lab-approve.png)
 
 ![Comparing scoped-tokens across the defaults and read-only mode](images/lab-compare.png)
+
+## Testing your own MCP servers
+
+A setup can stand in front of a real MCP server instead of a simulator, so you
+can see how Writ would treat it before you deploy anything.
+
+**One to start with.** `make lab` lists **memory**, the official MCP memory
+server ([scenarios/servers.yaml](../scenarios/servers.yaml)). It runs on your
+machine, needs no login, and labels its tools as read, write, or destructive.
+The `memory` setup puts Writ in front of it: `reader` can only read, `writer`
+can add notes, and `admin`'s deletes wait for bob. The first connection
+downloads it from npm. Each run starts with no notes.
+
+Make a scenario on that setup with these calls:
+
+| Agent | Tool | Arguments | Result |
+|---|---|---|---|
+| `writer` | `create_entities` | `{"entities": [{"name": "Writ", "entityType": "project", "observations": ["a test"]}]}` | ok |
+| `reader` | `read_graph` | `{}` | ok |
+| `writer` | `delete_entities` | `{"entityNames": ["Writ"]}` | denied |
+| `admin` | `delete_entities` | `{"entityNames": ["Writ"]}` | waits for bob |
+
+**By URL.** In a setup, choose **A server by URL…** and enter its streamable
+HTTP endpoint. If it needs a token, enter that too: the lab keeps it in memory
+until it stops, sends it only to that URL, and never writes it to a file.
+
+**By name.** Servers that run as a command, and credentials you don't want to
+retype, go in a file you start the lab with:
+
+```yaml
+# servers.yaml
+servers:
+  - name: github
+    url: https://api.githubcopilot.com/mcp/
+    tokenEnv: GITHUB_TOKEN              # the variable's name, not the token
+  - name: files
+    description: A scratch directory
+    command: [npx, -y, "@modelcontextprotocol/server-filesystem", /tmp/scratch]
+    env: []                             # variables to pass on; it gets no others
+  - name: render
+    preset: render                      # Render's own URL, tool classes, and lookups
+```
+
+```sh
+./bin/writ lab -servers servers.yaml     # or add yours to scenarios/servers.yaml
+./bin/writ scenario run -servers servers.yaml scenarios/
+```
+
+Setups only name these servers. Someone who can edit a setup can't start a
+program or see an address, argument, or credential.
+
+Then:
+
+1. **Test connection** connects as a run would and lists the tools by what Writ
+   takes them to do. It calls none of them. Tools the server doesn't describe
+   (no annotations) are *unknown*, and Writ always denies those.
+2. **Real servers are read-only** until you turn on **Allow tools that change
+   things**. After that, calls that policy allows really happen there. Pointing
+   the setup at another server turns it off again.
+3. **Ask a person before** (under Policy) makes chosen kinds of call wait for an
+   approver, on any server. List the **Approvers** too.
+
+Read-only relies on the server describing its tools honestly: one that calls a
+destructive tool read-only is believed. For a server you don't trust, also use
+a read-only credential.
 
 ## Editing
 
@@ -87,6 +152,9 @@ WRIT_LAB_OIDC_CLIENT_SECRET=… writ lab \
   emails or `@domains`. By default the policy is the one built into the
   binary; `-policy-config` points the lab at your bundle server, like the
   gateway.
+- **Real servers.** Operators can use the ones in `-servers`. Using any server
+  by URL is off, because it lets an editor make the lab connect to whatever it
+  can reach, such as your internal network; `-allow-urls` turns it on.
 - **Decisions are yours.** Signed in, you approve or deny waiting calls as
   yourself, and the approver policy sees who you are.
 - **Sessions.** Signed cookies (`HttpOnly`, `SameSite=Lax`, and `Secure` on

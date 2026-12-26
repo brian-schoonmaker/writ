@@ -3,13 +3,14 @@
 
 export type Data = Record<string, unknown>;
 
-export type SettingKind = "bool" | "enum" | "list" | "number" | "map";
+export type SettingKind = "bool" | "enum" | "choice" | "list" | "number" | "map";
 
 export interface Setting {
   path: string[];
   label: string;
   kind: SettingKind;
   help: string;
+  /** For enum, values; for choice, values as JSON. */
   options?: { value: string; label: string }[];
 }
 
@@ -22,6 +23,21 @@ export interface SettingGroup {
 const modes = [
   { value: "readwrite", label: "read and write" },
   { value: "readonly", label: "read-only" },
+];
+
+const environmentSettings = (u: string): Setting[] => [
+  { path: ["upstreams", u, "protected_environments"], label: "Protected environments", kind: "list", help: "Destructive calls on targets in these environments are denied or need approval." },
+  {
+    path: ["upstreams", u, "protected_action"],
+    label: "In protected environments",
+    kind: "enum",
+    options: [
+      { value: "deny", label: "deny destructive calls" },
+      { value: "approve", label: "ask a human" },
+    ],
+    help: "Anything other than asking a human denies.",
+  },
+  { path: ["upstreams", u, "environments"], label: "Environments", kind: "map", help: "Environment IDs and the names policy uses for them." },
 ];
 
 /** Every editable setting: general ones, then per upstream. */
@@ -37,24 +53,28 @@ export function settingGroups(upstreams: string[]): SettingGroup[] {
     },
   ];
   for (const u of upstreams) {
+    // Environments come from looking targets up, which only the Render
+    // adapter does; elsewhere these settings would do nothing.
+    const lookups = u === "render";
     groups.push({
       id: u,
       title: u,
       settings: [
         { path: ["upstreams", u, "mode"], label: "Mode", kind: "enum", options: modes, help: "Read-only denies write and destructive tools, whatever tokens allow." },
-        { path: ["upstreams", u, "protected_environments"], label: "Protected environments", kind: "list", help: "Destructive calls on targets in these environments are denied or need approval." },
         {
-          path: ["upstreams", u, "protected_action"],
-          label: "In protected environments",
-          kind: "enum",
+          path: ["upstreams", u, "approval_classes"],
+          label: "Ask a person before",
+          kind: "choice",
           options: [
-            { value: "deny", label: "deny destructive calls" },
-            { value: "approve", label: "ask a human" },
+            { value: "[]", label: "nothing" },
+            { value: '["destructive"]', label: "destructive calls" },
+            { value: '["write","destructive"]', label: "anything that changes something" },
+            { value: '["read","write","destructive"]', label: "every call" },
           ],
-          help: "Anything other than asking a human denies.",
+          help: "These calls wait for an approver, whatever they touch.",
         },
+        ...(lookups ? environmentSettings(u) : []),
         { path: ["upstreams", u, "approval_timeout_seconds"], label: "Approval timeout (seconds)", kind: "number", help: "How long a call waits for a human before it's denied." },
-        { path: ["upstreams", u, "environments"], label: "Environments", kind: "map", help: "Environment IDs and the names policy uses for them." },
         { path: ["approvers", u], label: "Approvers", kind: "list", help: "Emails or @domains who may approve. The person an agent acts for never may." },
       ],
     });

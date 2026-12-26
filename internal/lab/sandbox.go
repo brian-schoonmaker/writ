@@ -36,6 +36,7 @@ type Sandbox struct {
 	URL string
 
 	stack     *stack.Stack
+	profile   policy.Profile
 	dir       string
 	auditPath string
 	approvals *approval.Store
@@ -54,7 +55,8 @@ type staticToken string
 func (t staticToken) Token(context.Context) (string, error) { return string(t), nil }
 
 // Start builds and starts a sandbox. Close it when done.
-func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err error) {
+// servers holds the real MCP servers it may use; nil for none.
+func Start(ctx context.Context, setup *Setup, servers *Servers, log *slog.Logger) (_ *Sandbox, err error) {
 	if err := setup.Validate(); err != nil {
 		return nil, err
 	}
@@ -72,14 +74,24 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 		}
 	}()
 
-	up, err := sb.startUpstream(setup.Upstream.Kind)
+	var up upstream.Upstream
+	isRender := setup.Upstream.Kind == UpstreamRenderSim
+	if setup.Upstream.Real() {
+		up, isRender, err = servers.open(setup.Upstream)
+	} else {
+		up, err = sb.startUpstream(setup.Upstream)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("upstream: %w", err)
+	}
+	sb.profile = policy.AnnotationProfile{}
+	if isRender {
+		sb.profile = render.Profile()
 	}
 
 	sb.auditPath = filepath.Join(dir, "audit.db")
 	sb.stack, err = stack.Open(ctx, stack.Config{
-		Upstream: up, Render: setup.Upstream.Kind == UpstreamRenderSim,
+		Upstream: up, Render: isRender,
 		AuditDB: sb.auditPath, IdentityDir: dir,
 		Policy: func(ctx context.Context) (o *policy.OPA, err error) {
 			o, sb.revision, err = startPolicy(ctx, setup)
@@ -111,10 +123,21 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 		sb.agents[a.Name] = agentToken{token: tok, id: rec.ID}
 	}
 
-	readyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if err := sb.stack.Gateway.WaitReady(readyCtx); err != nil {
-		return nil, err
+	if setup.Upstream.Real() {
+		// Once, without retries: a wrong address should say so now. The time
+		// allows for a command that downloads itself first (npx, uvx).
+		readyCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		if err := sb.stack.Gateway.Sync(readyCtx); err != nil {
+			log.Warn("couldn't connect to the setup's server", "setup", setup.Name, "server", up.Name(), "error", err)
+			return nil, connectError(readyCtx, up.Name(), err)
+		}
+	} else {
+		readyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if err := sb.stack.Gateway.WaitReady(readyCtx); err != nil {
+			return nil, err
+		}
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", sb.stack.Gateway.HTTPHandler(sb.stack.Issuer))
@@ -125,8 +148,8 @@ func Start(ctx context.Context, setup *Setup, log *slog.Logger) (_ *Sandbox, err
 	return sb, nil
 }
 
-func (sb *Sandbox) startUpstream(kind string) (upstream.Upstream, error) {
-	switch kind {
+func (sb *Sandbox) startUpstream(spec UpstreamSpec) (upstream.Upstream, error) {
+	switch spec.Kind {
 	case UpstreamRenderSim:
 		srv, err := rendersim.New().Server()
 		if err != nil {
@@ -144,9 +167,9 @@ func (sb *Sandbox) startUpstream(kind string) (upstream.Upstream, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &upstream.HTTP{ID: UpstreamName(kind), Endpoint: base + "/mcp"}, nil
+		return &upstream.HTTP{ID: spec.PolicyName(), Endpoint: base + "/mcp"}, nil
 	}
-	return nil, fmt.Errorf("unknown upstream kind %q", kind)
+	return nil, fmt.Errorf("unknown upstream kind %q", spec.Kind)
 }
 
 // serve runs h on a free loopback port and returns its base URL.
@@ -164,7 +187,7 @@ func (sb *Sandbox) serve(h http.Handler) (string, error) {
 // startPolicy starts embedded OPA on Writ's own Rego with the default
 // settings and the setup's merged over them.
 func startPolicy(ctx context.Context, setup *Setup) (*policy.OPA, string, error) {
-	data, err := PolicyData(setup.Policy)
+	data, err := setup.Settings()
 	if err != nil {
 		return nil, "", err
 	}
@@ -188,6 +211,28 @@ func PolicyData(spec PolicySpec) ([]byte, error) {
 		return nil, err
 	}
 	return json.MarshalIndent(policy.MergeSettings(base, spec.Data), "", "  ")
+}
+
+// Settings are the policy settings the setup's gateway uses. A real server is
+// read-only until the setup says otherwise, by setting its mode.
+func (s *Setup) Settings() ([]byte, error) {
+	if !s.Upstream.Real() {
+		return PolicyData(s.Policy)
+	}
+	name := s.Upstream.PolicyName()
+	mode := any("readonly")
+	if ups, ok := s.Policy.Data["upstreams"].(map[string]any); ok {
+		if u, ok := ups[name].(map[string]any); ok && u["mode"] != nil {
+			mode = u["mode"]
+		}
+	}
+	// Last, so removing the mode (null), or everything above it, means
+	// read-only too.
+	data := policy.MergeSettings(s.Policy.Data, nil)
+	ups, _ := data["upstreams"].(map[string]any)
+	u, _ := ups[name].(map[string]any)
+	data["upstreams"] = policy.MergeSettings(ups, map[string]any{name: policy.MergeSettings(u, map[string]any{"mode": mode})})
+	return PolicyData(PolicySpec{Data: data})
 }
 
 // Close stops the sandbox and deletes its directory.
