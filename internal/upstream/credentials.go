@@ -245,9 +245,3 @@ func (o *OAuthToken) Status() CredentialStatus {
 	return CredentialStatus{Source: "oauth " + o.TokenURL, Fingerprint: Fingerprint(o.tok), Expires: o.expires,
 		Refreshes: o.refreshes, LastRefresh: o.last, LastError: o.lastErr}
 }
-
-// HTTPClientFor returns an HTTP client that sends creds to the upstream
-// the way an HTTP upstream does (bearer token, refresh-and-retry once).
-func HTTPClientFor(creds CredentialSource) *http.Client {
-	return (&HTTP{Credentials: creds}).httpClient()
-}

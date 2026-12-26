@@ -171,7 +171,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer func() { <-s.runs.sem }()
 		defer stop()
-		res := lab.RunWith(ctx, setup, sc, lab.Options{
+		res := lab.Run(ctx, setup, sc, lab.Options{
 			Log:     s.Log,
 			Servers: s.Servers,
 			Spans:   s.Spans,

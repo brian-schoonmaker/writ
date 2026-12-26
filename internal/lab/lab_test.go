@@ -137,7 +137,7 @@ func TestFailingExpectationFails(t *testing.T) {
     expect: {outcome: denied}
   - call: {agent: docs-bot, tool: list_services}
     expect: {outcome: ok, decision: allow}
-`)), nil, nil)
+`)), lab.Options{})
 	if res.Passed || len(res.Steps) != 2 {
 		t.Fatalf("want a failed run with both steps: %+v", res)
 	}
@@ -159,7 +159,7 @@ func TestStepErrors(t *testing.T) {
   - approve: {by: bob@example.com}
   - revoke: {agent: nobody}
   - tamper: {seq: 99, delete: true}
-`)), nil, nil)
+`)), lab.Options{})
 	if res.Passed {
 		t.Fatal("errors must fail the run")
 	}
@@ -175,7 +175,7 @@ func TestOnStepStreamsResults(t *testing.T) {
 	res := lab.Run(context.Background(), mustSetup(t, devSetup), mustScenario(t, scenario(`
   - {name: first, call: {tool: list_services}}
   - {name: second, verifyAudit: {}}
-`)), nil, func(s lab.StepResult) { got = append(got, s.Name) })
+`)), lab.Options{OnStep: func(s lab.StepResult) { got = append(got, s.Name) }})
 	if !res.Passed || strings.Join(got, ",") != "first,second" {
 		t.Fatalf("streamed %v; result %+v", got, res)
 	}
@@ -192,7 +192,7 @@ func TestParallelRunsAreIsolated(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make([]*lab.Result, 4)
 	for i := range results {
-		wg.Go(func() { results[i] = lab.Run(context.Background(), mustSetup(t, devSetup), sc, nil, nil) })
+		wg.Go(func() { results[i] = lab.Run(context.Background(), mustSetup(t, devSetup), sc, lab.Options{}) })
 	}
 	wg.Wait()
 	for i, r := range results {
@@ -205,7 +205,7 @@ func TestParallelRunsAreIsolated(t *testing.T) {
 func TestBadSetupIsAnError(t *testing.T) {
 	s := mustSetup(t, devSetup)
 	s.Upstream.Kind = "nope"
-	res := lab.Run(context.Background(), s, mustScenario(t, scenario("  - verifyAudit: {}\n")), nil, nil)
+	res := lab.Run(context.Background(), s, mustScenario(t, scenario("  - verifyAudit: {}\n")), lab.Options{})
 	if res.Passed || !strings.Contains(res.Error, "upstream.kind") {
 		t.Fatalf("%+v", res)
 	}
@@ -227,7 +227,7 @@ func TestRepoScenarios(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res := lab.Run(context.Background(), l.Setup, l.Scenario, nil, nil)
+			res := lab.Run(context.Background(), l.Setup, l.Scenario, lab.Options{})
 			if !res.Passed {
 				t.Fatalf("%s", res.MarshalIndent())
 			}
@@ -271,7 +271,7 @@ func TestWaitingCallWithoutExpectationsReturnsAtOnce(t *testing.T) {
 	setup := mustSetup(t, devSetup+"policy:\n  data:\n    upstreams:\n      render: {protected_action: approve}\n")
 	res := lab.Run(context.Background(), setup, mustScenario(t, scenario(`
   - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
-`)), nil, nil)
+`)), lab.Options{})
 	if !res.Passed || res.DurationMS > 10_000 {
 		t.Fatalf("passed=%v in %dms", res.Passed, res.DurationMS)
 	}
@@ -293,7 +293,7 @@ func TestHumanStep(t *testing.T) {
 	var prompts []lab.HumanPrompt
 	done := make(chan *lab.Result, 1)
 	go func() {
-		done <- lab.RunWith(ctx, mustSetup(t, approvalSetup), mustScenario(t, scenario(`
+		done <- lab.Run(ctx, mustSetup(t, approvalSetup), mustScenario(t, scenario(`
   - name: prod deploy
     call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
     expect: {waits: true}
@@ -338,7 +338,7 @@ func TestHumanStepNeedsTheConsole(t *testing.T) {
 	res := lab.Run(context.Background(), mustSetup(t, approvalSetup), mustScenario(t, scenario(`
   - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
   - human: {}
-`)), nil, nil)
+`)), lab.Options{})
 	if res.Passed || !strings.Contains(res.Steps[1].Error, "lab console") {
 		t.Fatalf("%s", res.MarshalIndent())
 	}
@@ -397,7 +397,7 @@ func TestStoppingARunThatWaitsForApproval(t *testing.T) {
   - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
     expect: {outcome: denied}
   - verifyAudit: {}
-`)), nil, nil)
+`)), lab.Options{})
 			if res.Passed || !strings.Contains(res.Error, tc.want) || res.DurationMS > 8_000 {
 				t.Errorf("passed=%v error=%q in %dms", res.Passed, res.Error, res.DurationMS)
 			}
@@ -416,11 +416,11 @@ func TestHumanStepIfWaiting(t *testing.T) {
   - human: {ifWaiting: true}
 `))
 	}
-	res := lab.Run(t.Context(), mustSetup(t, approvalSetup), steps("srv-sim-staging-api"), nil, nil)
+	res := lab.Run(t.Context(), mustSetup(t, approvalSetup), steps("srv-sim-staging-api"), lab.Options{})
 	if !res.Passed || len(res.Steps) != 2 || res.Steps[0].Call.Outcome != "ok" || res.Steps[1].Call != nil {
 		t.Errorf("nothing waits: %s", res.MarshalIndent())
 	}
-	res = lab.Run(t.Context(), mustSetup(t, approvalSetup), steps("srv-sim-prod-api"), nil, nil)
+	res = lab.Run(t.Context(), mustSetup(t, approvalSetup), steps("srv-sim-prod-api"), lab.Options{})
 	if res.Passed || !strings.Contains(res.Steps[1].Error, "lab console") {
 		t.Errorf("a waiting call still needs a person: %s", res.MarshalIndent())
 	}
@@ -431,7 +431,7 @@ func TestHumanStepIfWaiting(t *testing.T) {
 func TestHumanStepEndsWithItsApproval(t *testing.T) {
 	setup := mustSetup(t, devSetup+"policy:\n  data:\n    upstreams:\n      render: {protected_action: approve, approval_timeout_seconds: 1}\n")
 	for expect, want := range map[string]string{"": lab.StatusError, "\n    expect: {outcome: denied}": lab.StatusPassed} {
-		res := lab.RunWith(t.Context(), setup, mustScenario(t, scenario(`
+		res := lab.Run(t.Context(), setup, mustScenario(t, scenario(`
   - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
   - human: {}`+expect+"\n")), lab.Options{Human: lab.NewHumanInbox()})
 		if s := res.Steps[1]; s.Status != want || s.Call == nil || s.Call.Outcome != "denied" || res.DurationMS > 10_000 {

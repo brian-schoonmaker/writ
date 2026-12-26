@@ -108,12 +108,5 @@ func (s *BundleStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no policy bundle yet", http.StatusServiceUnavailable)
 		return
 	}
-	etag := `"` + rev + `"`
-	w.Header().Set("ETag", etag)
-	if r.Header.Get("If-None-Match") == etag {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.Header().Set("Content-Type", "application/gzip")
-	_, _ = w.Write(tarball)
+	policy.ServeBundle(w, r, tarball, rev)
 }

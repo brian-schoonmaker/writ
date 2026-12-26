@@ -23,23 +23,9 @@ import (
 // records to l.
 func auditedGateway(t *testing.T, up upstream.Upstream, l audit.Log) *mcp.ClientSession {
 	t.Helper()
-	ctx := context.Background()
 	gw := gateway.New(up, quiet)
 	gw.EnableAudit(l)
-	t.Cleanup(func() { _ = gw.Close() })
-	if err := gw.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	st, ct := mcp.NewInMemoryTransports()
-	if _, err := gw.Server().Connect(ctx, st, nil); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "1.2"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cs.Close() })
-	return cs
+	return agentOf(t, gw)
 }
 
 func openAudit(t *testing.T) *audit.SQLite {

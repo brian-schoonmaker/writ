@@ -36,23 +36,25 @@ func (u inMemory) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 	return mcp.NewClient(&mcp.Implementation{Name: "writ-test"}, nil).Connect(ctx, ct, nil)
 }
 
-// startGateway syncs a gateway in front of up and returns a client session
-// connected to it.
+// startGateway starts a gateway in front of up and connects an agent to it.
 func startGateway(t *testing.T, up upstream.Upstream) *mcp.ClientSession {
 	t.Helper()
-	ctx := context.Background()
-	gw := gateway.New(up, quiet)
+	return agentOf(t, gateway.New(up, quiet))
+}
+
+// agentOf syncs gw and connects an agent to it.
+func agentOf(t *testing.T, gw *gateway.Gateway) *mcp.ClientSession {
+	t.Helper()
 	t.Cleanup(func() { _ = gw.Close() })
+	ctx := context.Background()
 	if err := gw.Sync(ctx); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	st, ct := mcp.NewInMemoryTransports()
-	ss, err := gw.Server().Connect(ctx, st, nil)
-	if err != nil {
+	if _, err := gw.Server().Connect(ctx, st, nil); err != nil {
 		t.Fatalf("gateway connect: %v", err)
 	}
-	t.Cleanup(func() { _ = ss.Close() })
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "agent"}, nil).Connect(ctx, ct, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "1.2"}, nil).Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatalf("agent connect: %v", err)
 	}

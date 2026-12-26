@@ -3,7 +3,7 @@
 // Pure, so it's unit-tested apart from the UI.
 import type { CallResult, Span, StepResult } from "../api/client";
 
-export type StageStatus = "pass" | "block" | "wait" | "skip";
+type StageStatus = "pass" | "block" | "wait" | "skip";
 
 export interface Stage {
   id: "identity" | "resolve" | "policy" | "approval" | "upstream" | "audit";

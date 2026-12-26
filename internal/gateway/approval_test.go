@@ -28,7 +28,6 @@ func (approvalEngine) Close(context.Context) {}
 
 func approvalGateway(t *testing.T, store *approval.Store, timeout time.Duration) (*mcp.ClientSession, *audit.SQLite, *fakeupstream.Store) {
 	t.Helper()
-	ctx := context.Background()
 	db := openAudit(t)
 	items := fakeupstream.NewStore()
 	gw := gateway.New(inMemory{fakeupstream.NewServer(items)}, quiet)
@@ -37,19 +36,7 @@ func approvalGateway(t *testing.T, store *approval.Store, timeout time.Duration)
 	if store != nil {
 		gw.EnableApprovals(store, time.Minute, time.Hour)
 	}
-	t.Cleanup(func() { _ = gw.Close() })
-	if err := gw.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	st, ct := mcp.NewInMemoryTransports()
-	if _, err := gw.Server().Connect(ctx, st, nil); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "agent"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cs.Close() })
+	cs := agentOf(t, gw)
 	return cs, db, items
 }
 
@@ -139,7 +126,7 @@ func TestApprovalRequestCarriesContext(t *testing.T) {
 	}()
 	call(t, cs, "delete_item", map[string]any{"id": "item-1", "password": "pw"})
 	r := <-got
-	if r.Tool != "delete_item" || r.Upstream != "mem" || r.Client != "agent" || r.Reasons[0] != "deletes need a human" {
+	if r.Tool != "delete_item" || r.Upstream != "mem" || r.Client != "test-agent/1.2" || r.Reasons[0] != "deletes need a human" {
 		t.Errorf("request: %+v", r)
 	}
 	if strings.Contains(string(r.Args), "pw") || len(r.Hidden) != 1 || r.Hidden[0] != "password" {

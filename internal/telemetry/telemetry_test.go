@@ -38,8 +38,8 @@ func TestExportsOverOTLPHTTP(t *testing.T) {
 	if err != nil || !enabled {
 		t.Fatalf("enabled=%v err=%v", enabled, err)
 	}
-	ctx, span := telemetry.Tracer().Start(context.Background(), "tools/call list_items")
-	if telemetry.TraceID(ctx) == "" {
+	_, span := telemetry.Tracer().Start(context.Background(), "tools/call list_items")
+	if !span.SpanContext().IsValid() {
 		t.Error("no trace ID inside a span")
 	}
 	span.End()

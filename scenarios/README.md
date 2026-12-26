@@ -11,7 +11,7 @@ make build
 
 Each run starts its own sandboxed gateway (no Docker, nothing shared), so
 the scenarios are also regression tests: `go test ./internal/lab/` runs every
-file here. `make lab` serves them over an HTTP API (slice 17), and the
+file here. `make lab` serves them over an HTTP API, and the
 lab's web console edits and runs the same files. Saving through the API
 rewrites a file in a standard layout (comments aren't kept).
 

@@ -11,29 +11,28 @@ export type Scenario = S["Scenario"];
 export type Step = S["Step"];
 export type Expect = NonNullable<Step["expect"]>;
 export type Tool = S["Tool"];
-export type RunSummary = S["RunSummary"];
+type RunSummary = S["RunSummary"];
 export type Run = S["Run"];
 export type Result = S["Result"];
 export type StepResult = S["StepResult"];
 export type CallResult = S["CallResult"];
 export type Span = S["Span"];
-export type AuditEvent = S["AuditEvent"];
 export type Invalid = S["Invalid"];
 export type HumanPrompt = S["HumanPrompt"];
-export type Decision = S["Decision"];
-export type TextFile = S["TextFile"];
+type Decision = S["Decision"];
+type TextFile = S["TextFile"];
 export type DecisionReply = S["DecisionReply"];
 
-export interface SetupItem {
+interface SetupItem {
   file: string;
   setup: Setup;
 }
-export interface ScenarioItem {
+interface ScenarioItem {
   file: string;
   setupName: string;
   scenario: Scenario;
 }
-export interface FileView<T> {
+interface FileView<T> {
   file: string;
   item: T;
   yaml: string;
@@ -48,7 +47,7 @@ export interface Validation {
   warnings?: string[];
 }
 /** What a setup's upstream can be in this lab. */
-export interface Upstreams {
+interface Upstreams {
   servers: { name: string; description?: string; type: "url" | "command" }[];
   /** Whether setups may use any server by URL. */
   urls: boolean;

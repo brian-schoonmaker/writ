@@ -22,8 +22,7 @@ security reasoning behind slices 0 to 14 was spread across fourteen ADRs.
   - an Ed25519 signature over the hash (`sig`).
 
   A sealed event is never updated again. Calls that never finished, because
-  the gateway stopped, are sealed as `started` on the next start, along with
-  events from files older than slice 15, so upgrades just work.
+  the gateway stopped, are sealed as `started` on the next start.
 - **Why seal at finish rather than at insert:** the outcome, decision, and
   approver are the parts worth protecting, and they're only known at the
   end. A call still in progress is reported as open rather than hidden.

@@ -3,7 +3,7 @@
 
 export type Data = Record<string, unknown>;
 
-export type SettingKind = "bool" | "enum" | "choice" | "list" | "number" | "map";
+type SettingKind = "bool" | "enum" | "choice" | "list" | "number" | "map";
 
 export interface Setting {
   path: string[];
@@ -14,7 +14,7 @@ export interface Setting {
   options?: { value: string; label: string }[];
 }
 
-export interface SettingGroup {
+interface SettingGroup {
   id: string;
   title: string;
   settings: Setting[];
@@ -110,7 +110,7 @@ export function setIn(data: Data, path: string[], value: unknown): Data {
   return out;
 }
 
-export function sameValue(a: unknown, b: unknown): boolean {
+function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
