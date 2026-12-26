@@ -3,7 +3,8 @@ import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api, followRun, type Result } from "../api/client";
-import { compareRows } from "../lib/compare";
+import { compareRows, summarize } from "../lib/compare";
+import { useTitle } from "../lib/text";
 import { Badge, Field, Loading, Problems } from "../components/ui";
 
 /** The lab runs at most 8 scenarios at once. */
@@ -16,6 +17,7 @@ const maxSetups = 8;
 export function ComparePage() {
   const [params, setParams] = useSearchParams();
   const me = useMe();
+  useTitle("Compare setups");
   const scenarioName = params.get("scenario") ?? "";
   const runIds = (params.get("runs") ?? "").split(",").filter(Boolean);
 
@@ -114,7 +116,7 @@ export function Comparison({ runIds }: { runIds: string[] }) {
   if (runs.isLoading) return <Loading />;
   if (runs.error) return <Problems error={runs.error} />;
   const finished = results.filter(Boolean).length;
-  const differing = rows.filter((r) => r.differs).length;
+  const summary = summarize(rows);
   return (
     <section aria-label="Comparison">
       <h2>
@@ -122,12 +124,12 @@ export function Comparison({ runIds }: { runIds: string[] }) {
           <>
             <span className="spinner" aria-hidden="true" /> Running {runIds.length - finished} of {runIds.length}…
           </>
-        ) : differing === 0 ? (
-          "Every step behaves the same"
         ) : (
-          `${differing} of ${rows.length} steps behave differently`
+          summary.heading
         )}
       </h2>
+      {finished === runIds.length && summary.note && <p className="muted">{summary.note}</p>}
+      {results.map((r, i) => r?.error && <Problems key={runIds[i]} error={r.error} title={`${runs.data![i]!.setup}: the run couldn't start`} />)}
       <div className="table-scroll">
         <table className="compare">
           <thead>

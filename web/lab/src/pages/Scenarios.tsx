@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api } from "../api/client";
+import { plural, useTitle } from "../lib/text";
 import { Loading, Problems } from "../components/ui";
 
 const tourSeen = "writ-lab-tour-dismissed";
@@ -41,6 +42,7 @@ function TourBanner() {
 }
 
 export function ScenariosPage() {
+  useTitle("Scenarios");
   const navigate = useNavigate();
   const me = useMe();
   const list = useQuery({ queryKey: ["scenarios"], queryFn: api.scenarios });
@@ -85,7 +87,7 @@ export function ScenariosPage() {
                 <span>
                   setup {setupName ? <Link to={`/setups/${setupName}`}>{setupName}</Link> : <em>missing</em>}
                 </span>
-                <span>{scenario.steps.length} steps</span>
+                <span>{plural(scenario.steps.length, "step")}</span>
                 <span className="mono">{file}</span>
               </div>
             </div>

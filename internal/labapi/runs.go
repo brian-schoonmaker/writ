@@ -39,6 +39,9 @@ type run struct {
 	Result   *lab.Result      `json:"result,omitempty"`
 	// Human is what a human step is waiting for a person to decide.
 	Human *lab.HumanPrompt `json:"human,omitempty"`
+	// Spec is the scenario of a run of unsaved edits, so they can be edited
+	// again (nil when a saved scenario ran).
+	Spec  *lab.Scenario `json:"scenarioSpec,omitempty"`
 	inbox *lab.HumanInbox
 	subs  []chan event
 }
@@ -58,12 +61,14 @@ type summary struct {
 	Passed     *bool     `json:"passed,omitempty"`
 	DurationMS int64     `json:"durationMs,omitempty"`
 	StepCount  int       `json:"stepCount"`
+	// Unsaved: the run was of unsaved edits, not the saved scenario.
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 func (r *run) summary() summary {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := summary{ID: r.ID, Status: r.Status, Scenario: r.Scenario, Setup: r.Setup, Started: r.Started, StepCount: len(r.Steps)}
+	s := summary{ID: r.ID, Status: r.Status, Scenario: r.Scenario, Setup: r.Setup, Started: r.Started, StepCount: len(r.Steps), Unsaved: r.Spec != nil}
 	if r.Result != nil {
 		p := r.Result.Passed
 		s.Passed, s.DurationMS = &p, r.Result.DurationMS
@@ -75,10 +80,14 @@ func (r *run) summary() summary {
 func (r *run) snapshot() map[string]any {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return map[string]any{
+	m := map[string]any{
 		"id": r.ID, "status": r.Status, "scenario": r.Scenario, "setup": r.Setup,
 		"started": r.Started, "steps": append([]lab.StepResult{}, r.Steps...), "result": r.Result, "human": r.Human,
 	}
+	if r.Spec != nil {
+		m["scenarioSpec"], m["unsaved"] = r.Spec, true
+	}
+	return m
 }
 
 func (r *run) publish(e event) {
@@ -154,7 +163,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rn := &run{ID: "run_" + randomID(), Status: RunRunning, Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []lab.StepResult{}, inbox: lab.NewHumanInbox()}
+	rn := &run{ID: "run_" + randomID(), Status: RunRunning, Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []lab.StepResult{}, Spec: req.ScenarioSpec, inbox: lab.NewHumanInbox()}
 	s.runs.add(rn)
 	go func() {
 		defer func() { <-s.runs.sem }()

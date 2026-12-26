@@ -91,6 +91,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .list { display: grid; gap: 8px; }
 .list-item { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.list-item > button { white-space: nowrap; flex-shrink: 0; }
 .list-item .title { font-weight: 600; color: var(--text); text-decoration: none; }
 .list-item .title:hover { text-decoration: underline; }
 .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
@@ -113,6 +114,7 @@ input, select, textarea {
   font: inherit; font-size: 14px; color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%;
 }
+input:disabled, select:disabled, textarea:disabled { background: var(--skip-bg); color: var(--muted); cursor: not-allowed; }
 input[type="checkbox"] { width: auto; }
 textarea { resize: vertical; min-height: 64px; }
 input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -123,6 +125,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .problems { border: 1px solid var(--block); background: var(--block-bg); color: var(--block); border-radius: var(--radius); padding: 10px 14px; margin: 12px 0; }
 .problems ul { margin: 4px 0 0; padding-left: 18px; }
 .notice { border: 1px solid var(--line); background: var(--code-bg); border-radius: var(--radius); padding: 10px 14px; margin: 12px 0; }
+.notice ul { margin: 4px 0 0; padding-left: 18px; }
+.notice.warn { border-color: var(--wait); background: var(--wait-bg); color: var(--wait); }
+.problem-detail { overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 24px 0; }
 
 .step-editor { display: grid; gap: 12px; }

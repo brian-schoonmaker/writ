@@ -1,9 +1,11 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { plural, useTitle } from "../lib/text";
 import { Badge, Loading, Problems } from "../components/ui";
 
 export function RunsPage() {
+  useTitle("Runs");
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs, refetchInterval: 2000 });
   return (
     <>
@@ -30,7 +32,8 @@ export function RunsPage() {
               <div className="meta">
                 <span>setup {r.setup}</span>
                 <span>{new Date(r.started ?? "").toLocaleTimeString()}</span>
-                <span>{r.stepCount} steps</span>
+                <span>{plural(r.stepCount ?? 0, "step")}</span>
+                {r.unsaved && <Badge>unsaved edits</Badge>}
                 {r.durationMs !== undefined && <span>{r.durationMs} ms</span>}
               </div>
             </div>

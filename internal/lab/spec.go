@@ -20,9 +20,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/brian-schoonmaker/writ/internal/identity"
 )
 
 // APIVersion is the version of the setup and scenario file format.
@@ -43,6 +47,15 @@ const (
 	// unannotated tools).
 	UpstreamFake = "fake"
 )
+
+// UpstreamName is the name an upstream kind goes by in scopes and policy
+// settings (render:read, upstreams.render).
+func UpstreamName(kind string) string {
+	if kind == UpstreamRenderSim {
+		return "render"
+	}
+	return kind
+}
 
 // Setup declares one gateway configuration.
 type Setup struct {
@@ -79,6 +92,11 @@ type AgentSpec struct {
 	Scopes     []string `json:"scopes"`
 	// TTL is the token's lifetime (default 15m).
 	TTL Duration `json:"ttl,omitzero"`
+}
+
+// grant is the token the agent gets.
+func (a AgentSpec) grant() identity.Grant {
+	return identity.Grant{Agent: a.Name, OnBehalfOf: a.OnBehalfOf, Task: a.Task, Scopes: a.Scopes, TTL: a.TTL.Duration}
 }
 
 // ApprovalsSpec configures waiting for humans.
@@ -244,15 +262,116 @@ func (s *Setup) Validate() error {
 			errs = append(errs, fmt.Errorf("agents[%d]: duplicate agent %q", i, a.Name))
 		}
 		seen[a.Name] = true
-		if len(a.Scopes) == 0 {
-			errs = append(errs, fmt.Errorf("agents[%d] (%s): at least one scope is required, e.g. render:read", i, a.Name))
+		if a.Name == "" {
+			continue
+		}
+		// The same rules as `writ token issue`, so a setup that validates
+		// can start.
+		if err := a.grant().Validate(); err != nil {
+			for _, line := range strings.Split(err.Error(), "\n") {
+				errs = append(errs, fmt.Errorf("agents[%d] (%s): %s", i, a.Name, line))
+			}
+		}
+	}
+	errs = append(errs, checkSettings(s.Policy.Data)...)
+	return errors.Join(errs...)
+}
+
+// Warnings lists what is allowed but probably a mistake: scopes for an
+// upstream the setup doesn't have.
+func (s *Setup) Warnings() []string {
+	var out []string
+	up := UpstreamName(s.Upstream.Kind)
+	for _, a := range s.Agents {
+		for _, sc := range a.Scopes {
+			if u, _, ok := strings.Cut(sc, ":"); ok && u != up {
+				out = append(out, fmt.Sprintf("%s: scope %q has no effect here: this setup's upstream is %q", a.Name, sc, up))
+			}
+		}
+	}
+	return out
+}
+
+// CheckAgents reports steps that act as agents setup doesn't declare.
+func (s *Scenario) CheckAgents(setup *Setup) error {
+	known := map[string]bool{"": true} // a call without an agent is anonymous
+	for _, a := range setup.Agents {
+		known[a.Name] = true
+	}
+	var errs []error
+	for i, st := range s.Steps {
+		name := ""
+		switch {
+		case st.Call != nil:
+			name = st.Call.Agent
+		case st.Revoke != nil:
+			name = st.Revoke.Agent
+		}
+		if !known[name] {
+			errs = append(errs, fmt.Errorf("steps[%d] (%s): agent %q is not in setup %q", i, st.label(i), name, setup.Name))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// Validate reports every problem with the scenario (agents are checked
-// against the setup when it runs).
+// checkSettings reports policy settings whose values Writ's policy wouldn't
+// understand. (Null removes a setting, so it's always fine.)
+func checkSettings(data map[string]any) []error {
+	var errs []error
+	oneOf := func(path string, v any, want ...string) {
+		if s, ok := v.(string); v != nil && (!ok || !slices.Contains(want, s)) {
+			errs = append(errs, fmt.Errorf("policy.data.%s: %v: want %s", path, v, strings.Join(want, " or ")))
+		}
+	}
+	list := func(path string, v any) {
+		if v == nil {
+			return
+		}
+		items, ok := v.([]any)
+		for _, x := range items {
+			_, isString := x.(string)
+			ok = ok && isString
+		}
+		if !ok {
+			errs = append(errs, fmt.Errorf("policy.data.%s: want a list of names", path))
+		}
+	}
+	object := func(path string, v any) map[string]any {
+		m, ok := v.(map[string]any)
+		if v != nil && !ok {
+			errs = append(errs, fmt.Errorf("policy.data.%s: want an object", path))
+		}
+		return m
+	}
+
+	if v, ok := data["allow_anonymous"]; ok && v != nil {
+		if _, isBool := v.(bool); !isBool {
+			errs = append(errs, fmt.Errorf("policy.data.allow_anonymous: %v: want true or false", v))
+		}
+	}
+	oneOf("default_mode", data["default_mode"], "readwrite", "readonly")
+	upstreams := object("upstreams", data["upstreams"])
+	for _, name := range slices.Sorted(maps.Keys(upstreams)) {
+		at := "upstreams." + name
+		u := object(at, upstreams[name])
+		oneOf(at+".mode", u["mode"], "readwrite", "readonly")
+		oneOf(at+".protected_action", u["protected_action"], "deny", "approve")
+		list(at+".protected_environments", u["protected_environments"])
+		if v := u["approval_timeout_seconds"]; v != nil {
+			if n, ok := v.(float64); !ok || n <= 0 {
+				errs = append(errs, fmt.Errorf("policy.data.%s.approval_timeout_seconds: %v: want a number above 0", at, v))
+			}
+		}
+	}
+	approvers := object("approvers", data["approvers"])
+	for _, name := range slices.Sorted(maps.Keys(approvers)) {
+		list("approvers."+name, approvers[name])
+	}
+	return errs
+}
+
+// Validate reports every problem with the scenario by itself (CheckAgents
+// checks it against a setup).
 func (s *Scenario) Validate() error {
 	var errs []error
 	errs = append(errs, header(s.APIVersion, s.Kind, KindScenario, s.Name)...)

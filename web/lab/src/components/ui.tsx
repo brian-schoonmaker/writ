@@ -1,5 +1,6 @@
 import { cloneElement, useId, type ReactElement, type ReactNode } from "react";
 import { ApiError } from "../api/client";
+import { formatWords, parseWords, useTextDraft } from "../lib/useTextDraft";
 
 /** A status pill: passed, failed, error, running, or a tool class. */
 export function Badge({ tone, children }: { tone?: string; children: ReactNode }) {
@@ -21,6 +22,7 @@ export function Problems({ error, title }: { error: unknown; title?: string }) {
   return (
     <div className="problems" role="alert">
       <strong>{title ?? (message === "invalid" ? "Not valid yet" : message)}</strong>
+      {title && message !== "invalid" && <div className="problem-detail">{message}</div>}
       {problems.length > 0 && (
         <ul>
           {problems.map((p) => (
@@ -32,12 +34,46 @@ export function Problems({ error, title }: { error: unknown; title?: string }) {
   );
 }
 
+/** What an editor's draft gets wrong, and what is probably a mistake. */
+export function DraftNotes({ problems, warnings }: { problems: string[]; warnings: string[] }) {
+  return (
+    <>
+      {problems.length > 0 && (
+        <div className="problems" role="alert">
+          <strong>Not valid yet</strong>
+          <ul>
+            {problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div className="notice warn" role="status">
+          <strong>Probably a mistake</strong>
+          <ul>
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function Loading() {
   return (
     <p className="muted" role="status">
       <span className="spinner" aria-hidden="true" /> Loading…
     </p>
   );
+}
+
+/** A list of words (scopes, emails, environments), separated by spaces. */
+export function WordsInput({ value, onChange, ...rest }: { value: string[]; onChange: (v: string[]) => void; id?: string; placeholder?: string; "aria-describedby"?: string }) {
+  const { text, edit } = useTextDraft(value, formatWords, parseWords, onChange);
+  return <input {...rest} value={text} onChange={(e) => edit(e.target.value)} />;
 }
 
 /** A labelled control: the label points at the control (for/id), so the

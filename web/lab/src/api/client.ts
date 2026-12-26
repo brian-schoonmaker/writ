@@ -40,6 +40,8 @@ export interface Validation {
   ok: boolean;
   kind?: string;
   problems?: string[];
+  /** Allowed, but probably a mistake. */
+  warnings?: string[];
 }
 /** How the lab runs and what the visitor may do (GET /api/v1/me). */
 export interface Me {
@@ -69,10 +71,10 @@ export class ApiError extends Error {
 
 const base = "/api/v1";
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: {} };
+async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const init: RequestInit = { method, headers };
   if (body !== undefined) {
-    init.headers = { "Content-Type": "application/json" };
+    init.headers = { ...headers, "Content-Type": "application/json" };
     init.body = JSON.stringify(body);
   }
   const res = await fetch(base + path, init);
@@ -83,7 +85,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  const data: unknown = text ? JSON.parse(text) : undefined;
+  let data: unknown;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    // Not from the API: a proxy's error page, or a path it doesn't serve.
+    throw new ApiError(res.status, `The lab gave an unexpected answer (${`${res.status} ${res.statusText}`.trim()})`);
+  }
   if (!res.ok) {
     const e = (data ?? {}) as { error?: string; problems?: string[] };
     throw new ApiError(res.status, e.error ?? res.statusText, e.problems ?? []);
@@ -93,19 +101,22 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const enc = encodeURIComponent;
 
+/** Creating never replaces: 409 if the name is taken. */
+const createOnly = { "If-None-Match": "*" };
+
 export const api = {
   me: () => request<Me>("GET", "/me"),
   signOut: () => fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
   setups: () => request<{ items: SetupItem[]; invalid: Invalid[] }>("GET", "/setups"),
   setup: (name: string) => request<FileView<Setup>>("GET", `/setups/${enc(name)}`),
-  saveSetup: (s: Setup) => request<FileView<Setup>>("PUT", `/setups/${enc(s.name)}`, s),
+  saveSetup: (s: Setup, create: boolean) => request<FileView<Setup>>("PUT", `/setups/${enc(s.name)}`, s, create ? createOnly : {}),
   deleteSetup: (name: string) => request<void>("DELETE", `/setups/${enc(name)}`),
 
   scenarios: () => request<{ items: ScenarioItem[]; invalid: Invalid[] }>("GET", "/scenarios"),
   scenario: (name: string) =>
     request<FileView<Scenario> & { setupName: string }>("GET", `/scenarios/${enc(name)}`),
-  saveScenario: (s: Scenario) =>
-    request<FileView<Scenario> & { setupName: string }>("PUT", `/scenarios/${enc(s.name)}`, s),
+  saveScenario: (s: Scenario, create: boolean) =>
+    request<FileView<Scenario> & { setupName: string }>("PUT", `/scenarios/${enc(s.name)}`, s, create ? createOnly : {}),
   deleteScenario: (name: string) => request<void>("DELETE", `/scenarios/${enc(name)}`),
 
   validate: (item: Setup | Scenario) => request<Validation>("POST", "/validate", item),
