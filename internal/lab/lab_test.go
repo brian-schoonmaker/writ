@@ -234,6 +234,36 @@ func TestRepoScenarios(t *testing.T) {
 	}
 }
 
+// The setups that use a listed server name one that scenarios/servers.yaml,
+// which make lab starts with, has. Nothing connects to it here: that would
+// download it.
+func TestRepoServersCoverRepoSetups(t *testing.T) {
+	servers, err := lab.LoadServers("../../scenarios/servers.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setups, bad, err := (&lab.Workspace{Dir: "../../scenarios"}).Setups()
+	if err != nil || len(bad) > 0 {
+		t.Fatal(err, bad)
+	}
+	used := 0
+	for _, s := range setups {
+		if s.Setup.Upstream.Kind != lab.UpstreamServer {
+			continue
+		}
+		used++
+		if err := servers.Check(s.Setup.Upstream); err != nil {
+			t.Errorf("%s: %v", s.File, err)
+		}
+		if w := s.Setup.Warnings(); len(w) > 0 {
+			t.Errorf("%s: %q", s.File, w)
+		}
+	}
+	if used == 0 {
+		t.Error("no setup uses a listed server")
+	}
+}
+
 // A call that waits for a human doesn't hold its step until the approval
 // times out unless the step expects how it ends.
 func TestWaitingCallWithoutExpectationsReturnsAtOnce(t *testing.T) {

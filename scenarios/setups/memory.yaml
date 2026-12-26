@@ -1,0 +1,24 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: memory
+description: A real MCP server that keeps notes. Writes are allowed; deleting waits for a person.
+upstream:
+  kind: server
+  name: memory
+policy:
+  data:
+    upstreams:
+      memory:
+        mode: readwrite
+        approval_classes: [destructive]
+    approvers:
+      memory: [bob@example.com]
+agents:
+  - name: reader
+    scopes: [memory:read]
+  - name: writer
+    scopes: [memory:write]
+  - name: admin
+    scopes: [memory:destructive]
+approvals:
+  timeout: 2m
