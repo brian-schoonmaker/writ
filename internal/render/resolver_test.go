@@ -90,7 +90,7 @@ func TestResolverFailuresAreUnresolvedAndNotCached(t *testing.T) {
 	r := render.NewResolver(time.Minute)
 	for range 2 {
 		got := r.Resolve(context.Background(), lookup(t, "trigger_deploy", map[string]any{"serviceId": "srv-gone"}, f))
-		if len(got) != 1 || got[0].Resolved || got[0].Error != "service not found" {
+		if len(got) != 1 || got[0].Resolved || got[0].Error != "get_service returned an error" {
 			t.Fatalf("got %+v", got)
 		}
 	}
@@ -98,9 +98,9 @@ func TestResolverFailuresAreUnresolvedAndNotCached(t *testing.T) {
 		t.Errorf("failures must not be cached: %d lookups", f.calls)
 	}
 
-	f.err = errors.New("connection refused")
+	f.err = errors.New("Post \"https://mcp.example/?key=s3cret\": EOF")
 	got := r.Resolve(context.Background(), lookup(t, "trigger_deploy", map[string]any{"serviceId": "srv-x"}, f))
-	if got[0].Resolved || got[0].Error != "connection refused" {
+	if got[0].Resolved || got[0].Error != "get_service failed: the request failed" {
 		t.Errorf("transport error: %+v", got)
 	}
 }

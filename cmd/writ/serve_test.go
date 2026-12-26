@@ -60,7 +60,8 @@ func TestServeOverStdio(t *testing.T) {
 	dir := t.TempDir()
 	childEnv := filepath.Join(dir, "child-env")
 	const adminToken = "WRIT_ADMIN_TOKEN=an-admin-token-for-this-test"
-	cmd := writCmd(dir, []string{adminToken, dumpEnvTo + "=" + childEnv}, "serve",
+	secrets := []string{"RENDER_API_KEY=rnd_x", "WRIT_OIDC_CLIENT_SECRET=x", "WRIT_UPSTREAM_CLIENT_SECRET=x", "SLACK_WEBHOOK=http://x", "UNRELATED=x"}
+	cmd := writCmd(dir, append(secrets, adminToken, "LC_TIME=C", dumpEnvTo+"="+childEnv), "serve", "-upstream-env", dumpEnvTo,
 		"-upstream-name", "fake", "-upstream-cmd", os.Args[0]+" "+stdioFake, "-audit-db", "audit.db", "-admin-listen", "127.0.0.1:0", "-no-policy")
 	agent := e2e.ConnectStdio(t, cmd)
 	if name := agent.InitializeResult().ServerInfo.Name; name != "writ" {
@@ -71,9 +72,11 @@ func TestServeOverStdio(t *testing.T) {
 
 	e2e.Contains(t, writ(t, dir, nil, "audit", "tail", "-db", "audit.db").stdout, "create_item", "e2e/1")
 	env := readFile(t, childEnv)
-	e2e.Contains(t, env, dumpEnvTo)
-	if strings.Contains(env, "WRIT_ADMIN_TOKEN") {
-		t.Error("the upstream process was given the gateway's admin token")
+	e2e.Contains(t, env, dumpEnvTo, "PATH=", "LC_TIME=C")
+	for _, kv := range append(secrets, adminToken) {
+		if name, _, _ := strings.Cut(kv, "="); strings.Contains(env, name+"=") {
+			t.Errorf("the upstream process was given the gateway's $%s", name)
+		}
 	}
 }
 

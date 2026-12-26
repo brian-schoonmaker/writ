@@ -9,11 +9,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/telemetry"
@@ -36,15 +40,41 @@ var clientImpl = &mcp.Implementation{Name: "writ", Version: "0.1.0"}
 type Command struct {
 	ID   string
 	Argv []string
+	// PassEnv names variables of the gateway's environment that the process
+	// gets too. Without it, the process only gets the ones in baseEnv: the
+	// gateway's environment holds secrets that aren't the upstream's.
+	PassEnv []string
 }
 
 // NewCommand parses a space-separated command line, e.g. "./bin/fakemcp".
-func NewCommand(id, cmdLine string) (*Command, error) {
+// Every variable named in passEnv must be set.
+func NewCommand(id, cmdLine string, passEnv []string) (*Command, error) {
 	argv := strings.Fields(cmdLine)
 	if len(argv) == 0 {
 		return nil, errors.New("upstream command is empty")
 	}
-	return &Command{ID: id, Argv: argv}, nil
+	for _, name := range passEnv {
+		if _, ok := os.LookupEnv(name); !ok {
+			return nil, fmt.Errorf("environment variable %s, to pass to the upstream command, is not set", name)
+		}
+	}
+	return &Command{ID: id, Argv: argv, PassEnv: passEnv}, nil
+}
+
+// baseEnv is what every upstream process gets: enough to find programs, a
+// home, and a locale. None of them hold secrets.
+var baseEnv = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "TZ", "LANG"}
+
+// environ is the process's whole environment.
+func (c *Command) environ() []string {
+	env := []string{} // not nil, which exec.Cmd takes as "inherit everything"
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(baseEnv, name) || strings.HasPrefix(name, "LC_") || slices.Contains(c.PassEnv, name) {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 // Name implements Upstream.
@@ -54,6 +84,7 @@ func (c *Command) Name() string { return c.ID }
 func (c *Command) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 	cmd := exec.Command(c.Argv[0], c.Argv[1:]...) //nolint:gosec // operator-configured upstream command
 	cmd.Stderr = os.Stderr
+	cmd.Env = c.environ()
 	return mcp.NewClient(clientImpl, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 }
 
@@ -177,6 +208,34 @@ func (b bearer) send(r *http.Request, tok string) (*http.Response, error) {
 
 func rejected(resp *http.Response) bool {
 	return resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
+}
+
+// Cause says why a call failed, in words that are safe to store and to show
+// an agent. The error itself may quote the upstream, or its URL, whose query
+// can hold an API key.
+func Cause(err error) string {
+	var netErr *net.OpError
+	var urlErr *url.Error
+	var rpcErr *jsonrpc.Error
+	switch {
+	case errors.Is(err, ErrUnauthorized):
+		return ErrUnauthorized.Error()
+	case errors.As(err, &netErr):
+		return netErr.Error() // e.g. dial tcp 127.0.0.1:80: connect: connection refused
+	case errors.Is(err, mcp.ErrSessionMissing):
+		return "the upstream ended the session"
+	case errors.Is(err, mcp.ErrConnectionClosed):
+		return "the connection closed"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.As(err, &urlErr):
+		return "the connection failed"
+	case errors.As(err, &rpcErr):
+		return fmt.Sprintf("JSON-RPC error %d", rpcErr.Code)
+	}
+	return "the request failed"
 }
 
 // Text is a tool result's first text content, or "".

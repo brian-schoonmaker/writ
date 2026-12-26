@@ -3,6 +3,7 @@ package approvalweb
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
@@ -51,7 +52,8 @@ func CountEvents(events func(func(audit.Event)) error, since time.Time) (Counts,
 	return c, err
 }
 
-// ViewerPolicy decides who may view the dashboard (OPA implements it).
+// ViewerPolicy decides who may view an upstream's dashboard and approval
+// requests (OPA implements it).
 type ViewerPolicy interface {
 	DecideViewer(ctx context.Context, in policy.ApproverInput) (policy.Decision, error)
 }
@@ -67,6 +69,28 @@ type dashboardData struct {
 	Generated                        time.Time
 }
 
+// mayView asks policy whether the visitor may see upstream's dashboard and
+// approval requests; an error, or a policy that doesn't say, means no.
+func (s *Server) mayView(ctx context.Context, sess session, upstream string) (bool, []string) {
+	vp, ok := s.Policy.(ViewerPolicy)
+	if !ok {
+		return false, []string{"this site's policy has no viewer rule"}
+	}
+	d, err := vp.DecideViewer(ctx, policy.ApproverInput{
+		Approver: policy.Approver{Email: sess.Email, Name: sess.Name, Issuer: s.Issuer},
+		Request:  policy.ApprovalRequest{Upstream: upstream},
+	})
+	if err != nil {
+		s.Log.Error("viewer policy failed; refusing", "upstream", upstream, "error", err)
+		return false, []string{"the viewer policy could not be evaluated"}
+	}
+	return d.Allow, d.Reasons
+}
+
+func (s *Server) notAllowed(w http.ResponseWriter, sess session, why []string) {
+	s.page(w, http.StatusForbidden, "message", pageData{Title: "Not allowed", Session: sess, Message: strings.Join(why, "; "), Link: "/", LinkText: "Approvals"})
+}
+
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.requireSession(w, r)
 	if !ok {
@@ -76,25 +100,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	vp, ok := s.Policy.(ViewerPolicy)
-	var why []string
-	if ok {
-		d, err := vp.DecideViewer(r.Context(), policy.ApproverInput{
-			Approver: policy.Approver{Email: sess.Email, Name: sess.Name, Issuer: s.Issuer},
-			Request:  policy.ApprovalRequest{Upstream: s.Dashboard.Upstream},
-		})
-		switch {
-		case err != nil:
-			s.Log.Error("dashboard policy failed; refusing", "error", err)
-			ok, why = false, []string{"the dashboard policy could not be evaluated"}
-		case !d.Allow:
-			ok, why = false, d.Reasons
-		}
-	} else {
-		why = []string{"this site's policy has no dashboard rule"}
-	}
-	if !ok {
-		s.page(w, http.StatusForbidden, "message", pageData{Title: "Not allowed", Session: sess, Message: joinReasons(why), Link: "/", LinkText: "Approvals"})
+	if ok, why := s.mayView(r.Context(), sess, s.Dashboard.Upstream); !ok {
+		s.notAllowed(w, sess, why)
 		return
 	}
 
@@ -133,15 +140,4 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}{pageData{Title: "Dashboard", Session: sess, Refresh: true}, data}); err != nil {
 		s.Log.Error("render dashboard", "error", err)
 	}
-}
-
-func joinReasons(r []string) string {
-	out := ""
-	for i, s := range r {
-		if i > 0 {
-			out += "; "
-		}
-		out += s
-	}
-	return out
 }

@@ -13,6 +13,7 @@ import (
 
 type upstreamFlags struct {
 	name, preset, url, cmd, tokenEnv string
+	cmdEnv                           []string                  // variables to pass to cmd
 	creds                            upstream.CredentialSource // from credentialSource; nil: none, or the preset's default
 }
 
@@ -51,6 +52,9 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 	if f.url != "" && f.cmd != "" {
 		return nil, errors.New("use either -upstream-url or -upstream-cmd, not both")
 	}
+	if len(f.cmdEnv) > 0 && f.cmd == "" {
+		return nil, errors.New("-upstream-env needs -upstream-cmd: only a process has an environment")
+	}
 
 	var up upstream.Upstream
 	switch f.preset {
@@ -65,7 +69,7 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 			if name == "" {
 				name = render.UpstreamName
 			}
-			return upstream.NewCommand(name, f.cmd)
+			return upstream.NewCommand(name, f.cmd, f.cmdEnv)
 		}
 		r := render.NewUpstream(render.Options{Endpoint: f.url, TokenEnv: f.tokenEnv, Credentials: f.creds})
 		if f.name != "" {
@@ -84,7 +88,7 @@ func newUpstream(f upstreamFlags) (upstream.Upstream, error) {
 			if f.creds != nil {
 				return nil, errors.New("upstream credentials need an HTTP upstream (-upstream-url)")
 			}
-			c, err := upstream.NewCommand(name, f.cmd)
+			c, err := upstream.NewCommand(name, f.cmd, f.cmdEnv)
 			if err != nil {
 				return nil, err
 			}

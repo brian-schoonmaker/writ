@@ -52,13 +52,15 @@ func (r *Resolver) Resolve(ctx context.Context, l policy.Lookup) []policy.Resour
 		}
 	}
 
+	// The error ends up in the audit log and in approval requests, so it
+	// doesn't quote Render. The agent can call get_service to see more.
 	res := policy.Resource{Type: "service", ID: id}
 	out, err := l.Call(ctx, "get_service", map[string]any{"serviceId": id})
 	switch {
 	case err != nil:
-		res.Error = err.Error()
+		res.Error = "get_service failed: " + upstream.Cause(err)
 	case out.IsError:
-		res.Error = upstream.Text(out)
+		res.Error = "get_service returned an error"
 	default:
 		var svc struct {
 			ID            string `json:"id"`

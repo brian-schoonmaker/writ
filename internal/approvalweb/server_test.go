@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -60,7 +61,7 @@ func setup(t *testing.T) *env {
 	t.Cleanup(e.idp.Close)
 	idp.Issuer = e.idp.URL
 
-	srv := &approvalweb.Server{Store: approvalweb.Memory{S: e.store}, Policy: onlyBob, Key: []byte("0123456789abcdef0123456789abcdef"), Log: slog.New(slog.DiscardHandler)}
+	srv := &approvalweb.Server{Store: approvalweb.Memory{S: e.store}, Policy: viewerPolicy{onlyBob}, Key: []byte("0123456789abcdef0123456789abcdef"), Log: slog.New(slog.DiscardHandler)}
 	e.site = httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(e.site.Close)
 	base, _ := url.Parse(e.site.URL)
@@ -132,10 +133,7 @@ func TestPolicyRefusesNonApprover(t *testing.T) {
 	e := setup(t)
 	r := e.pending(t, "alice")
 	c := e2e.NewClient()
-	_, html := e.signIn(t, c, "/r/"+r.ID, "mallory@example.net")
-	if strings.Contains(html, `value="approve"`) || !strings.Contains(html, "mallory@example.net is not an approver") {
-		t.Fatalf("non-approver should see no buttons:\n%s", html)
-	}
+	_, html := e.signIn(t, c, "/", "mallory@example.net")
 	// Forging the form anyway (with mallory's own valid CSRF token).
 	for _, action := range []string{"approve", "deny"} {
 		code, _ := post(t, c, e.site.URL+"/r/"+r.ID, url.Values{"csrf": {e2e.CSRF(t, html)}, "action": {action}}, "")
@@ -146,6 +144,57 @@ func TestPolicyRefusesNonApprover(t *testing.T) {
 	if got, _ := e.store.Get(r.ID); got.Status != approval.Pending {
 		t.Fatalf("request changed: %+v", got)
 	}
+}
+
+// Being able to sign in isn't enough to read what agents are doing.
+func TestOnlyApproversSeeRequests(t *testing.T) {
+	e := setup(t)
+	waiting, done := e.pending(t, "alice"), e.pending(t, "alice")
+	if _, err := e.store.ResolveVia(done.ID, true, "bob@example.com", "", approval.ViaSSO); err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.store.Submit(context.Background(), approval.Request{Upstream: "billing", Tool: "refund"}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for user, sees := range map[string]bool{
+		"bob@example.com":     true,
+		"alice@example.com":   true, // an approver, though not of her own requests
+		"mallory@example.net": false,
+	} {
+		c := e2e.NewClient()
+		_, list := e.signIn(t, c, "/", user)
+		for _, r := range []approval.Request{waiting, done} {
+			if strings.Contains(list, r.ID) != sees {
+				t.Errorf("%s: %s listed = %v, want %v", user, r.ID, !sees, sees)
+			}
+			code, page := e2e.Get(t, c, e.site.URL+"/r/"+r.ID)
+			if (code == http.StatusOK) != sees || strings.Contains(page, "trigger_deploy") != sees {
+				t.Errorf("%s opens %s: %d\n%s", user, r.ID, code, page)
+			}
+		}
+		// Nobody here approves for the other upstream.
+		if code, page := e2e.Get(t, c, e.site.URL+"/r/"+other.ID); code != http.StatusForbidden || strings.Contains(page, "refund") || strings.Contains(list, other.ID) {
+			t.Errorf("%s sees another upstream's request: %d", user, code)
+		}
+	}
+
+	// A policy that doesn't say who may view, or can't be evaluated.
+	for name, pol := range map[string]approval.ApproverPolicy{"no rule": onlyBob, "broken": brokenViewer{onlyBob}} {
+		e.rebuild(t, pol, nil)
+		c := e2e.NewClient()
+		_, list := e.signIn(t, c, "/", "bob@example.com")
+		if code, _ := e2e.Get(t, c, e.site.URL+"/r/"+waiting.ID); code != http.StatusForbidden || strings.Contains(list, waiting.ID) {
+			t.Errorf("%s: bob sees the request: %d", name, code)
+		}
+	}
+}
+
+// brokenViewer fails, and says yes while at it.
+type brokenViewer struct{ policyFunc }
+
+func (brokenViewer) DecideViewer(context.Context, policy.ApproverInput) (policy.Decision, error) {
+	return policy.Decision{Allow: true}, errors.New("boom")
 }
 
 func TestCSRFAndOrigin(t *testing.T) {
@@ -257,11 +306,11 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
-// viewerPolicy adds the dashboard rule to onlyBob: approvers (bob) may view.
+// viewerPolicy adds the viewer rule to onlyBob: render's approvers may view.
 type viewerPolicy struct{ policyFunc }
 
 func (viewerPolicy) DecideViewer(_ context.Context, in policy.ApproverInput) (policy.Decision, error) {
-	if in.Approver.Email == "bob@example.com" && in.Request.Upstream == "render" {
+	if strings.HasSuffix(in.Approver.Email, "@example.com") && in.Request.Upstream == "render" {
 		return policy.Decision{Allow: true}, nil
 	}
 	return policy.Decision{Reasons: []string{in.Approver.Email + " can't view its dashboard"}}, nil

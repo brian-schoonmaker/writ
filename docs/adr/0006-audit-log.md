@@ -29,7 +29,8 @@ unlogged access) and protection of the log itself.
   and argument blobs over 8 KiB are summarized. Invalid JSON is not stored.
 - **Results are never stored**, only the outcome: `ok`, `tool_error`,
   `protocol_error`, `unavailable`, `unauthorized`, or `started` (forwarded
-  but not finished). The first 300 characters of an error message are kept.
+  but not finished). For an error, what kind it was is kept, but not what the
+  upstream said ([ADR 0024](0024-secrets-stay-put.md)).
 - **Storage:** SQLite (pure Go, WAL mode) in a file per gateway; in Docker, a
   named volume that survives restarts.
 - **Access:** a separate admin listener (`-admin-listen`) serves

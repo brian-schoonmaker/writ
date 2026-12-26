@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -456,15 +458,19 @@ func (g *Gateway) call(ctx context.Context, name string, args json.RawMessage) (
 	switch {
 	case err != nil && errors.Is(err, upstream.ErrUnauthorized):
 		g.log.Warn("upstream rejected credentials", "tool", name, "error", err)
-		audit.SetOutcome(ctx, audit.Unauthorized, err.Error())
+		audit.SetOutcome(ctx, audit.Unauthorized, upstream.Cause(err))
 		return toolError(fmt.Sprintf("writ: upstream %q rejected the gateway's credentials; "+
 			"an operator needs to fix the configured API key", g.up.Name())), nil
 	case err != nil && isTransportError(err):
 		g.log.Warn("upstream unavailable", "tool", name, "error", err)
-		audit.SetOutcome(ctx, audit.Unavailable, err.Error())
+		audit.SetOutcome(ctx, audit.Unavailable, upstream.Cause(err))
 		return unavailable(g.up.Name(), err), nil
 	case err != nil:
-		g.log.Info("upstream returned protocol error", "tool", name, "error", err)
+		g.log.Info("upstream call failed", "tool", name, "error", err)
+		if !fromUpstream(err) {
+			audit.SetOutcome(ctx, audit.ProtocolError, upstream.Cause(err))
+			return nil, fmt.Errorf("writ: upstream %q: %s", g.up.Name(), upstream.Cause(err))
+		}
 		return nil, err
 	default:
 		g.log.Debug("forwarded", "tool", name, "is_error", res.IsError, "duration", time.Since(start))
@@ -487,7 +493,7 @@ func (g *Gateway) forward(ctx context.Context, params *mcp.CallToolParams) (*mcp
 // unavailable reports a gateway-side failure as a tool error, so the agent
 // (and the human behind it) can see what happened and try again later.
 func unavailable(upstreamName string, err error) *mcp.CallToolResult {
-	return toolError(fmt.Sprintf("writ: upstream %q is unavailable: %v", upstreamName, err))
+	return toolError(fmt.Sprintf("writ: upstream %q is unavailable: %s", upstreamName, upstream.Cause(err)))
 }
 
 func toolError(msg string) *mcp.CallToolResult {
@@ -501,6 +507,15 @@ func notDelivered(err error) bool {
 	return errors.Is(err, mcp.ErrSessionMissing) ||
 		errors.Is(err, syscall.ECONNREFUSED) ||
 		errors.As(err, &dnsErr)
+}
+
+// fromUpstream reports whether err is a JSON-RPC error the upstream sent, which
+// is the agent's to read. Other errors are the gateway's own, and can contain
+// the upstream's URL.
+func fromUpstream(err error) bool {
+	var rpcErr *jsonrpc.Error
+	var urlErr *url.Error
+	return errors.As(err, &rpcErr) && !errors.As(err, &urlErr)
 }
 
 // isTransportError reports errors that mean the session is unusable, as

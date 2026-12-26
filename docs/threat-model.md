@@ -77,6 +77,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Forging a decision on Kubernetes | A ValidatingAdmissionPolicy lets only the approvals site's ServiceAccount set Approved or Denied. Even cluster admins using `kubectl` can't ([ADR 0015](adr/0015-kubernetes-approvals.md)). |
 | An approval outliving what it was based on | Before forwarding, the gateway checks the token, the target, and the policy again. A revoked token, a policy that now denies, or new reasons to ask stop the call ([ADR 0022](adr/0022-admin-token.md)). |
 | An approver who isn't shown everything | The request lists every value that was redacted and shows invisible characters as escapes. Arguments too long to show in full can't be approved. |
+| Someone who isn't an approver reading what agents are doing | The site lists and opens requests only for approvers of their upstream. A policy that doesn't say, or fails, shows them to nobody ([ADR 0024](adr/0024-secrets-stay-put.md)). |
 | A request waiting forever | Every approval times out (the policy's timeout, capped by the gateway), and a timeout denies. |
 | Notification links leaking | A link only opens the request. Acting on it needs an approver's SSO sign-in. Webhook URLs are kept out of logs and errors. |
 
@@ -88,13 +89,15 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Tampering: editing or deleting events | A hash chain plus Ed25519 signatures. `writ audit verify` names the event that changed or the place where events are missing ([ADR 0019](adr/0019-hardening.md)). |
 | Tampering: rewriting the whole chain | Needs the audit signing key, which belongs on a different volume from the log (`-audit-key`). |
 | Tampering: deleting the newest events | The gateway logs its head (seq and hash) every minute. Kept elsewhere, it lets `writ audit verify -head` catch truncation. |
-| Information disclosure | Arguments are redacted before they're stored (secret-looking keys, environment variable values), long values are truncated, and results are never stored. |
+| Information disclosure | Arguments are redacted before they're stored (secret-looking keys, environment variable values), long values are truncated, and results are never stored. Neither is what an upstream said in an error ([ADR 0024](adr/0024-secrets-stay-put.md)). |
 
 ### Upstream credential
 
 | Threat | Mitigation |
 |---|---|
 | Disclosure to agents | Agents never receive it. The gateway adds it to upstream requests. Status endpoints and the dashboard show only a fingerprint. |
+| Disclosure to an upstream started with `-upstream-cmd` | It gets `PATH`, `HOME`, and the like, plus what `-upstream-env` names, not the gateway's other secrets ([ADR 0024](adr/0024-secrets-stay-put.md)). |
+| Disclosure in the upstream's URL (`?key=…`) | Connection errors in the audit log, and those shown to agents, don't include the URL. The gateway's own log does. |
 | A leaked key staying valid | Short-lived credentials from a token service, or a file that something else rotates. Rotation needs no restart, and a revoked key is replaced and the request retried ([ADR 0017](adr/0017-short-lived-upstream-credentials.md)). |
 | Disclosure in traces or logs | Spans carry tool names, decisions, and outcomes, never arguments or headers. |
 
@@ -160,6 +163,12 @@ What Writ doesn't defend against today, roughly in order of importance:
 8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
    golangci-lint (including gosec), govulncheck, and `npm audit`. They only
    know published vulnerabilities, and nothing runs them between pushes.
-9. **The lab doesn't audit its own users.** Runs live in memory, and who
-   edited which file is left to version control. Saving a scenario writes
-   the workspace directly.
+9. **An upstream started with `-upstream-cmd`** runs as the gateway's user.
+   It can read the gateway's files, including its keys, and on Linux the
+   environment the gateway started with. Run a server you don't trust in its
+   own container and connect with `-upstream-url`.
+10. **The gateway's own log** has connection and protocol errors in full,
+    which can quote the upstream or its URL. Restrict who reads it.
+11. **The lab doesn't audit its own users.** Runs live in memory, and who
+    edited which file is left to version control. Saving a scenario writes
+    the workspace directly.

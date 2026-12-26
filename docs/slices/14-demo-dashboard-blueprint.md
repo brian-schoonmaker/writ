@@ -13,10 +13,10 @@ public demo URL possible on a free Render account.
 |---|---|---|
 | `make demo` | `scripts/demo.sh` | Seven acts: tokens, policy, SSO approval, audit, least-privilege report, short-lived keys, dashboard. Pauses in a terminal; CI runs it straight through. |
 | Dashboard | approvals site `/dashboard` | 24-hour counts, pending approvals, recent calls, the report with suggestions, and the upstream credential (by fingerprint). Approvers only, by policy. |
-| Viewer policy | `policies/writ/dashboard.rego` | Reuses `data.writ.approvers`; no rule means no access. |
+| Viewer policy | `policies/writ/dashboard.rego` | Who sees the dashboard and approval requests. Reuses `data.writ.approvers`; no rule means no access. |
 | Render Blueprint | `render.yaml` | One free Docker web service: the gateway with the simulator inside it, and the policy built into the image. |
 | Bundled policy | `Dockerfile`, `deploy/opa/bundled.yaml` | `/opt/writ/policy` for deployments without a bundle server. |
-| Simulator over stdio | `rendersim -stdio` / `RENDERSIM_STDIO=1` | Lets the gateway start the simulator itself (`-upstream-preset=render -upstream-cmd=rendersim`). |
+| Simulator over stdio | `rendersim -stdio` / `RENDERSIM_STDIO=1` | Lets the gateway start the simulator itself (`-upstream-preset=render -upstream-cmd=rendersim -upstream-env=RENDERSIM_STDIO`). |
 | Decision record | [ADR 0018](../adr/0018-demo-dashboard-blueprint.md) | Why one service, why no real key in the Blueprint. |
 
 ## Automated tests
