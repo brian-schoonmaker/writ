@@ -264,6 +264,7 @@ components:
         kind: {type: string, enum: [render-sim, fake, server, url]}
         name: {type: string, description: "server: which of the lab's servers; url: its name in scopes and policy (default upstream)"}
         url: {type: string, description: "url: the streamable HTTP endpoint"}
+        toolClasses: {type: object, additionalProperties: {type: string, enum: [read, write, destructive]}, description: "What tools do, by name, over what the server says"}
     Setup:
       type: object
       required: [apiVersion, kind, name, upstream]

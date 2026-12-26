@@ -65,6 +65,10 @@ Upstreams:
 `memory` setup uses. No scenario here uses it, so running them all needs no
 network.
 
+Any upstream can also have `toolClasses`, which says what tools do (`read`,
+`write`, or `destructive`) by name, over what the server says. Tools nobody
+describes are denied.
+
 Real servers (`server`, `url`) are read-only unless the setup sets
 `policy.data.upstreams.<name>.mode: readwrite`. On any upstream,
 `approval_classes: [write, destructive]` makes those calls wait for one of its

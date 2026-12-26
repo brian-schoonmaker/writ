@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Setup, type Tool, type Upstream } from "../api/client";
 import { getIn, type Data } from "../lib/policy";
-import { moveScopes, movePolicy, isReal, upstreamName } from "../lib/scopes";
+import { asServerSays, isReal, loosens, movePolicy, moveScopes, setToolClass, upstreamName, withClasses, type ToolClass } from "../lib/scopes";
 import { plural } from "../lib/text";
 import { useMe } from "../me";
 import { Badge, Field, Problems } from "./ui";
@@ -28,7 +28,60 @@ export function ToolSummary({ tools }: { tools: Tool[] }) {
           </div>
         );
       })}
-      {unknown > 0 && <p className="hint">Unknown: the server doesn't say whether these change anything, so Writ always denies them.</p>}
+      {unknown > 0 && <p className="hint">Unknown: the server doesn't say whether these change anything, so Writ always denies them. Say what they do below to use them.</p>}
+    </div>
+  );
+}
+
+/**
+ * What tools do, where the setup says so: every tool the server doesn't
+ * describe, and any it describes wrongly. tools is as the server says, and
+ * undefined until it's been asked.
+ */
+function ToolClasses({ up, tools, readOnly, onChange }: { up: Upstream; tools: Tool[] | undefined; readOnly: boolean; onChange: (u: Upstream) => void }) {
+  const [added, setAdded] = useState<string[]>([]);
+  const ours = up.toolClasses ?? {};
+  const says = new Map((tools ?? []).map((t) => [t.name!, t]));
+  const rows = [...new Set([...(tools ?? []).filter((t) => t.class === "unknown").map((t) => t.name!), ...Object.keys(ours), ...added])].sort();
+  const others = (tools ?? []).filter((t) => !rows.includes(t.name!));
+  if (rows.length === 0 && others.length === 0) return null;
+  return (
+    <div data-testid="tool-classes">
+      <span className="field-label">What tools do</span>
+      <p className="hint">
+        Say it for tools the server doesn't describe, or describes wrongly. Check the server's documentation: Writ takes your word for it
+        {readOnly && ", and tools you call read-only can run even though this setup is read-only"}.
+      </p>
+      {rows.map((name) => {
+        const theirs = says.get(name);
+        const mine = ours[name];
+        return (
+          <div className="tool-class" key={name}>
+            <div>
+              <code>{name}</code>
+              {theirs?.description && <div className="hint">{theirs.description}</div>}
+              {tools && !theirs && <div className="bad-hint">The server has no tool by this name.</div>}
+              {mine && theirs && loosens(mine, theirs.class) && <div className="bad-hint">The server calls this tool {theirs.class}. Your answer allows more.</div>}
+            </div>
+            <select aria-label={`What ${name} does`} value={mine ?? ""} onChange={(e) => onChange(setToolClass(up, name, (e.target.value || undefined) as ToolClass | undefined))}>
+              <option value="">{!theirs ? "as the server says" : theirs.class === "unknown" ? "not known: always denied" : `as the server says: ${theirs.class}`}</option>
+              <option value="read">read: changes nothing</option>
+              <option value="write">write: adds or changes things</option>
+              <option value="destructive">destructive: can lose or disrupt things</option>
+            </select>
+          </div>
+        );
+      })}
+      {others.length > 0 && (
+        <select aria-label="Correct another tool" value="" onChange={(e) => setAdded([...added, e.target.value])}>
+          <option value="">Correct another tool…</option>
+          {others.map((t) => (
+            <option key={t.name} value={t.name}>
+              {t.name} ({t.class})
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }
@@ -80,8 +133,8 @@ export function UpstreamEditor({ setup, onChange }: Props) {
   const writable = isReal(up) && getIn(data, mode) === "readwrite";
   const test = useMutation({ mutationFn: (u: Upstream) => api.connect(u) });
 
-  /** Points the setup at another upstream. Permission to change things was
-   * given for the old one, so it doesn't come along. */
+  /** Points the setup at another upstream. Permission to change things, and
+   * what its tools do, were about the old one, so they don't come along. */
   const point = (next: Upstream, keepWrites = false) => {
     test.reset();
     const to = upstreamName(next);
@@ -133,7 +186,7 @@ export function UpstreamEditor({ setup, onChange }: Props) {
         {up.kind === "url" && (
           <>
             <Field label="URL" hint="its streamable HTTP endpoint">
-              <input type="url" value={up.url ?? ""} placeholder="http://localhost:3000/mcp" onChange={(e) => point({ ...up, url: e.target.value.trim() })} />
+              <input type="url" value={up.url ?? ""} placeholder="http://localhost:3000/mcp" onChange={(e) => point({ ...asServerSays(up), url: e.target.value.trim() })} />
             </Field>
             <Field label="Call it" hint="in scopes and policy">
               <input
@@ -163,13 +216,14 @@ export function UpstreamEditor({ setup, onChange }: Props) {
         </div>
       )}
       <div className="row">
-        <button disabled={!me.can.run || test.isPending || (up.kind === "url" && !up.url)} onClick={() => test.mutate(up)}>
+        <button disabled={!me.can.run || test.isPending || (up.kind === "url" && !up.url)} onClick={() => test.mutate(asServerSays(up))}>
           {test.isPending ? "Connecting…" : isReal(up) ? "Test connection" : "Show its tools"}
         </button>
         {isReal(up) && <span className="hint">Lists its tools and calls none of them.</span>}
       </div>
       <Problems error={test.error} />
-      {test.data && <ToolSummary tools={test.data.tools} />}
+      {test.data && <ToolSummary tools={withClasses(test.data.tools, up)} />}
+      <ToolClasses up={up} tools={test.data?.tools} readOnly={isReal(up) && !writable} onChange={(upstream) => onChange({ ...setup, upstream })} />
     </section>
   );
 }

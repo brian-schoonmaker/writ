@@ -172,9 +172,12 @@ What Writ doesn't defend against today, roughly in order of importance:
 10. **The gateway's own log** has connection and protocol errors in full,
     which can quote the upstream or its URL. Restrict who reads it.
 11. **A real server's own tool annotations** decide what counts as read-only,
-    in the lab and in `writ serve`. A server that lies about a tool is
-    believed; use a read-only credential for one you don't trust. In a shared
-    lab, results from real servers show to everyone who may view runs.
+    in the lab and in `writ serve`, except for tools the operator has given a
+    class (`-upstream-tool-class`, `toolClasses`). A server that lies about a
+    tool is believed, and a class goes by the tool's name, so it says nothing
+    about what a server later makes that tool do; use a read-only credential
+    for one you don't trust. In a shared lab, results from real servers show to
+    everyone who may view runs.
 12. **The lab doesn't audit its own users.** Runs live in memory, and who
     edited which file is left to version control. Saving a scenario writes
     the workspace directly.

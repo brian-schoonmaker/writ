@@ -88,10 +88,11 @@ func Start(ctx context.Context, setup *Setup, servers *Servers, log *slog.Logger
 	if isRender {
 		sb.profile = render.Profile()
 	}
+	sb.profile = policy.Overrides{Base: sb.profile, Tools: setup.Upstream.ToolClasses}
 
 	sb.auditPath = filepath.Join(dir, "audit.db")
 	sb.stack, err = stack.Open(ctx, stack.Config{
-		Upstream: up, Render: isRender,
+		Upstream: up, Render: isRender, ToolClasses: setup.Upstream.ToolClasses,
 		AuditDB: sb.auditPath, IdentityDir: dir,
 		Policy: func(ctx context.Context) (o *policy.OPA, err error) {
 			o, sb.revision, err = startPolicy(ctx, setup)

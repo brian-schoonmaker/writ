@@ -6,7 +6,7 @@ import { api, type Scenario, type Step, type Validation } from "../api/client";
 import { StepEditor } from "../components/StepEditor";
 import { DraftNotes, Field, Loading, Problems } from "../components/ui";
 import { cleanStep, stepKinds, withKind, type StepKind, kindLabels } from "../lib/steps";
-import { allowsWrites, isReal, upstreamLabel } from "../lib/scopes";
+import { allowsWrites, asServerSays, isReal, upstreamLabel, withClasses } from "../lib/scopes";
 import { useTitle } from "../lib/text";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 
@@ -85,13 +85,15 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
 
   const setup = setups.data?.items.find((s) => s.setup.name === setupName)?.setup;
   const tools = useQuery({
-    queryKey: ["tools", setup?.upstream],
-    queryFn: () => (isReal(setup!.upstream) ? api.connect(setup!.upstream) : api.tools(setup!.upstream.kind)),
+    queryKey: ["tools", setup && asServerSays(setup.upstream)],
+    queryFn: () => (isReal(setup!.upstream) ? api.connect(asServerSays(setup!.upstream)) : api.tools(setup!.upstream.kind)),
     // Asking a real server connects to it, which only people who may run can.
     enabled: setup !== undefined && (!isReal(setup.upstream) || me.can.run === true),
     staleTime: Infinity,
     retry: false,
   });
+
+  const offered = useMemo(() => (setup && tools.data ? withClasses(tools.data.tools, setup.upstream) : []), [setup, tools.data]);
 
   const toSave = useMemo(() => (draft ? cleaned({ ...draft, setup: setupName }) : null), [draft, setupName]);
 
@@ -260,7 +262,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
             index={i}
             count={draft.steps.length}
             agents={agents}
-            tools={tools.data?.tools ?? []}
+            tools={offered}
             callSteps={callNames(i)}
             onChange={(st) => setStep(i, st)}
             onArgsError={(message) => setArgErrors((e) => ({ ...e, [ids[i]!]: message }))}

@@ -68,6 +68,17 @@ func TestOverrides(t *testing.T) {
 	}
 }
 
+func TestCheckToolClasses(t *testing.T) {
+	if err := policy.CheckToolClasses(map[string]policy.Class{"a": policy.Read, "b": policy.Write, "c": policy.Destructive}); err != nil {
+		t.Error(err)
+	}
+	for _, bad := range []map[string]policy.Class{{"a": "raed"}, {"a": policy.Unknown}, {"a": ""}, {"": policy.Read}} {
+		if policy.CheckToolClasses(bad) == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}
+
 // copyPolicies copies the repo's policies into a temp dir tests can edit.
 func copyPolicies(t *testing.T) string {
 	t.Helper()

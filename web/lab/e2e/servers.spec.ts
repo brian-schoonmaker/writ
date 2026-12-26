@@ -99,3 +99,41 @@ test("a server that can't be reached says why, and a token is kept without being
   await upstream(page).getByRole("button", { name: "Forget token" }).click();
   await expect(upstream(page).getByRole("button", { name: "Forget token" })).toHaveCount(0);
 });
+
+test("tools a server doesn't label work once the setup says what they do", async ({ page, request }) => {
+  await page.goto("/setups/new");
+  await page.getByLabel("Name", { exact: true }).first().fill("labelled");
+  await pick(page, "url");
+  await upstream(page).getByLabel("URL", { exact: true }).fill(url);
+  await upstream(page).getByRole("button", { name: "Test connection" }).click();
+  const summary = page.getByTestId("tool-summary");
+  await expect(summary).toContainText("unknown (1) reset_store");
+
+  const reset = page.getByLabel("What reset_store does");
+  await expect(reset.locator("option:checked")).toHaveText("not known: always denied");
+  await reset.selectOption("read");
+  await expect(summary).toContainText("reset_store");
+  await expect(summary).not.toContainText("unknown");
+
+  // Overruling a label the server does give is flagged when it allows more.
+  await page.getByLabel("Correct another tool").selectOption("delete_item");
+  await page.getByLabel("What delete_item does").selectOption("write");
+  await expect(page.getByText("The server calls this tool destructive. Your answer allows more.")).toBeVisible();
+  await page.getByLabel("What delete_item does").selectOption("");
+  await expect(page.getByText("Your answer allows more")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/setups\/labelled$/);
+  expect((await (await request.get("/api/v1/setups/labelled")).json()).item.upstream.toolClasses).toEqual({ reset_store: "read" });
+
+  const steps = [{ name: "reset", call: { agent: "deploy-bot", tool: "reset_store" }, expect: { outcome: "ok" } }];
+  const run = await request.post("/api/v1/runs", { data: { scenarioSpec: { apiVersion: "writ.dev/v1alpha1", kind: "Scenario", name: "reset", setup: "labelled", steps } } });
+  await page.goto(`/runs/${(await run.json()).id}`);
+  await expect(page.getByText("✓ passed").first()).toBeVisible({ timeout: 30_000 });
+
+  // It was said about this server: another one starts without it.
+  await page.goto("/setups/labelled");
+  await expect(reset).toHaveValue("read");
+  await upstream(page).getByLabel("URL", { exact: true }).fill("http://127.0.0.1:9/mcp");
+  await expect(reset).toHaveCount(0);
+});
