@@ -27,6 +27,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/lab"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 //go:embed openapi.yaml
@@ -46,6 +47,9 @@ type Server struct {
 	// Auth, if set, requires sign-in and checks every request against the
 	// lab policy; nil serves everyone who can reach it (loopback only).
 	Auth *Auth
+
+	// Sites are linked to from the console.
+	Sites []webui.Link
 
 	runs    runStore
 	catMu   sync.Mutex
@@ -148,7 +152,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		for _, a := range policy.LabActions {
 			can[a] = true
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"mode": "local", "can": can})
+		writeJSON(w, http.StatusOK, map[string]any{"mode": "local", "can": can, "sites": nonNil(s.Sites)})
 		return
 	}
 	u, ok := s.Auth.user(r)
@@ -159,7 +163,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	for _, a := range policy.LabActions {
 		can[a], _ = s.Auth.may(r.Context(), u, a)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"mode": "oidc", "user": u, "can": can})
+	writeJSON(w, http.StatusOK, map[string]any{"mode": "oidc", "user": u, "can": can, "sites": nonNil(s.Sites)})
 }
 
 // --- responses ---

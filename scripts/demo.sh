@@ -135,6 +135,6 @@ say "Approvers see it all on the dashboard (signed in with SSO): $SITE/dashboard
 # bob may already be signed in from act 3; sign in only if sent to SSO.
 code=$(curl -s -c "$TMP/bob@example.com.jar" -b "$TMP/bob@example.com.jar" -o "$TMP/bob@example.com.html" -w '%{http_code}' "$SITE/dashboard")
 [ "$code" = 200 ] || signin bob@example.com /dashboard
-grep -o 'Calls, last 24h</div><div class="big">[0-9]*' "$TMP/bob@example.com.html" | sed 's/<[^>]*>/ /g; s/  */ /g' | out
+grep -o 'Calls, last 24h</div><div class="figure">[0-9]*' "$TMP/bob@example.com.html" | sed 's/<[^>]*>/ /g; s/  */ /g' | out
 
 printf '\n%s%sThat was Writ.%s Stop the servers with: make stop\n' "$B" "$G" "$R"

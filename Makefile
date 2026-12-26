@@ -22,7 +22,7 @@ READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://loca
               http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
-.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind lint vuln fmt tidy start stop restart reset-data audit status logs demo policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
+.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint vuln fmt tidy start stop restart reset-data audit status logs demo policy-test policy-build fake fake-http probe render-catalog render-real kind-up kind-down kind-forward gateway inspect clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -43,6 +43,16 @@ test-compose: ## Test the Docker servers and the demo, in a Compose project of t
 
 test-kind: ## Test Writ on Kubernetes, on a kind cluster of its own
 	go test -tags kind -count=1 -timeout 30m -v ./test/kind
+
+# One after another: the Docker and Kubernetes suites share ports.
+ci: lint vuln test test-web test-compose test-kind ## Run every check GitHub Actions runs, here (Docker, kind, Node 22.12+)
+	@echo "All checks passed."
+
+ci-off: ## Stop GitHub Actions from running (then make ci is the only check)
+	gh workflow disable ci
+
+ci-on: ## Let GitHub Actions run again
+	gh workflow enable ci
 
 lint: ## Run golangci-lint (pinned version, no global install needed)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run

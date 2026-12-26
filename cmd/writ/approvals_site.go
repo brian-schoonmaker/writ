@@ -26,10 +26,12 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 type approvalsFlags struct {
 	listen, url, issuer, clientID, secretEnv, backchannel string
+	sites                                                 webui.Sites
 }
 
 // newApprovalsSite configures the approvals site.
@@ -69,6 +71,7 @@ func newApprovalsSite(f approvalsFlags, store approvalweb.Store, opa *policy.OPA
 		Store:  store,
 		Policy: opa,
 		Key:    key,
+		Sites:  f.sites,
 		Log:    log,
 	}, nil
 }
@@ -85,6 +88,8 @@ func approvalsSite(args []string) error {
 	backchannel := fs.String("oidc-backchannel", "", "reach the issuer at this base URL for server-to-server calls")
 	policyConfig := fs.String("policy-config", "", "OPA configuration naming the policy bundle (decides who may approve)")
 	webhookEnv := fs.String("webhook-env", "", "post requests and decisions to the Slack-compatible webhook URL in this environment variable")
+	var sites webui.Sites
+	fs.Var(&sites, "site-link", webui.SitesUsage)
 	_ = fs.Parse(args)
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
@@ -110,7 +115,7 @@ func approvalsSite(args []string) error {
 		return err
 	}
 	store := &k8sapprove.Store{API: kube}
-	site, err := newApprovalsSite(approvalsFlags{listen: *listen, url: *siteURL, issuer: *issuer, clientID: *clientID, secretEnv: *secretEnv, backchannel: *backchannel}, store, opa, log)
+	site, err := newApprovalsSite(approvalsFlags{listen: *listen, url: *siteURL, issuer: *issuer, clientID: *clientID, secretEnv: *secretEnv, backchannel: *backchannel, sites: sites}, store, opa, log)
 	if err != nil {
 		return err
 	}

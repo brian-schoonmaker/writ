@@ -70,7 +70,7 @@ spec:
         - name: inbox
           image: writ:dev
           imagePullPolicy: IfNotPresent
-          command: [writ-dev, inbox, -listen=:8797]
+          command: [writ-dev, inbox, -listen=:8797, "-site-link=Approvals=http://localhost:8795"]
           ports: [{name: http, containerPort: 8797}]
           securityContext:
             allowPrivilegeEscalation: false

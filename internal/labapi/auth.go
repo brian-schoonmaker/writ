@@ -2,7 +2,7 @@ package labapi
 
 import (
 	"context"
-	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/websession"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 // Authorizer decides what a signed-in person may do in the lab
@@ -82,8 +83,12 @@ func signInFailed(w http.ResponseWriter, status int, title, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>%s</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem}</style><h1>%s</h1><p>%s <a href="/auth/login">Try again</a>.</p>`, title, title, msg)
+	_ = failedPage.Execute(w, map[string]any{"Page": webui.Page{Title: title, Site: "lab", Narrow: true}, "Message": msg})
 }
+
+var failedPage = template.Must(webui.New("failed").Parse(`{{template "page-top" .Page}}
+<h1>{{.Page.Title}}</h1><p>{{.Message}}</p><p><a class="button primary" href="/auth/login">Try again</a></p>
+{{template "page-bottom" .Page}}`))
 
 type userKey struct{}
 

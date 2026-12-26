@@ -107,6 +107,9 @@ services:
       - -approvals-url=http://localhost:8795
       - -oidc-issuer=http://localhost:8796
       - -oidc-backchannel=http://idp:8796
+      - -approvals-site-link=Lab=http://localhost:8804
+      - -approvals-site-link=Inbox=http://localhost:8797
+      - -approvals-site-link=Traces=http://localhost:16686
       - -approvals-webhook-env=WRIT_APPROVALS_WEBHOOK
       # Traces of every tool call (policy, approval, upstream) go to Jaeger.
       - -otel-endpoint=http://jaeger:4318
@@ -149,6 +152,9 @@ services:
       - -oidc-backchannel=http://idp:8796
       - -oidc-client-id=writ
       - -dir=/opt/writ/scenarios
+      - -site-link=Approvals=http://localhost:8795
+      - -site-link=Inbox=http://localhost:8797
+      - -site-link=Traces=http://localhost:16686
     environment:
       WRIT_LAB_OIDC_CLIENT_SECRET: *dev-oidc-secret
     ports:
@@ -188,7 +194,7 @@ services:
   # DEVELOPMENT ONLY: a webhook receiver that shows what Slack would get.
   inbox:
     image: writ:dev
-    command: ["writ-dev", "inbox", "-listen=:8797"]
+    command: ["writ-dev", "inbox", "-listen=:8797", "-site-link=Approvals=http://localhost:8795", "-site-link=Lab=http://localhost:8804", "-site-link=Traces=http://localhost:16686"]
     ports:
       - "127.0.0.1:8797:8797"
     depends_on:

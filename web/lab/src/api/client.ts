@@ -60,6 +60,8 @@ export interface Me {
   mode: "local" | "oidc";
   user?: { email: string; name?: string };
   can: { view?: boolean; edit?: boolean; run?: boolean; decide?: boolean };
+  /** Other Writ sites to link to. */
+  sites?: { name: string; url: string }[];
   login?: string;
 }
 

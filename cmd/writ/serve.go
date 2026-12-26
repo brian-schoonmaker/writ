@@ -31,6 +31,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/stack"
 	"github.com/brian-schoonmaker/writ/internal/telemetry"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 // serve runs a gateway in front of one upstream.
@@ -63,6 +64,8 @@ func serve(args []string) error {
 	approvalTimeout := fs.Duration("approval-timeout", 2*time.Minute, "how long a call waits for approval when the policy doesn't say")
 	approvalMax := fs.Duration("approval-max-timeout", time.Hour, "longest any call may wait for approval")
 	approvalsListen := fs.String("approvals-listen", "", "serve the approvals site (SSO sign-in, shareable request links) on this address, e.g. :8795; needs -oidc-issuer and -policy-config")
+	var sites webui.Sites
+	fs.Var(&sites, "approvals-site-link", "on the approvals site, "+webui.SitesUsage)
 	approvalsURL := fs.String("approvals-url", "", "the approvals site's public URL, used in links and as the OIDC redirect base (default http://localhost<port of -approvals-listen>)")
 	oidcIssuer := fs.String("oidc-issuer", "", "OpenID Connect issuer approvers sign in with (Google, Okta, Entra ID, Dex, writ-dev idp)")
 	oidcClientID := fs.String("oidc-client-id", "writ", "OAuth client ID registered with the OIDC issuer")
@@ -208,7 +211,7 @@ func serve(args []string) error {
 		if *approvalsListen != "" {
 			site, err := newApprovalsSite(approvalsFlags{
 				listen: *approvalsListen, url: *approvalsURL, issuer: *oidcIssuer, clientID: *oidcClientID,
-				secretEnv: *oidcSecretEnv, backchannel: *oidcBackchannel,
+				secretEnv: *oidcSecretEnv, backchannel: *oidcBackchannel, sites: sites,
 			}, approvalweb.Memory{S: waiting}, st.Policy, log)
 			if err != nil {
 				return err

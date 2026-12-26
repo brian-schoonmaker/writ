@@ -120,6 +120,11 @@ export interface paths {
                                 run?: boolean;
                                 decide?: boolean;
                             };
+                            /** @description Other Writ sites to link to (-site-link), once signed in */
+                            sites?: {
+                                name: string;
+                                url: string;
+                            }[];
                             /** @description Where to sign in */
                             login?: string;
                         };

@@ -33,6 +33,21 @@ five minutes.
 
 ![Comparing scoped-tokens across the defaults and read-only mode](images/lab-compare.png)
 
+## The other sites
+
+The lab, the approvals site (with the team dashboard), and the dev inbox share
+one look and link to each other, and all of them work on a phone, where people
+often are when an approval arrives. `docker compose` sets the links up. Anywhere
+else, name the sites to link to, once for each:
+
+```sh
+bin/writ lab -site-link Approvals=https://approvals.example.com -site-link Traces=https://traces.example.com
+```
+
+`writ approvals-site` and `writ-dev inbox` take `-site-link` too; for the
+approvals site inside `writ serve` it's `-approvals-site-link`. The shared look
+is `internal/webui`.
+
 ## Trying one call
 
 **Try it** answers "what happens if this agent calls that tool?" without

@@ -45,6 +45,7 @@ paths:
                   mode: {type: string, enum: [local, oidc], description: "local: loopback, no sign-in; oidc: sign-in required"}
                   user: {type: object, properties: {email: {type: string}, name: {type: string}}}
                   can: {type: object, properties: {view: {type: boolean}, edit: {type: boolean}, run: {type: boolean}, decide: {type: boolean}}}
+                  sites: {type: array, description: "Other Writ sites to link to (-site-link), once signed in", items: {type: object, required: [name, url], properties: {name: {type: string}, url: {type: string}}}}
                   login: {type: string, description: Where to sign in, when signed out}
   /api/v1/upstreams:
     get:

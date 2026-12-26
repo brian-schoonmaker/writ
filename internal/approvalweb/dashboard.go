@@ -137,7 +137,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if err := pages.ExecuteTemplate(w, "dashboard", struct {
 		P pageData
 		D dashboardData
-	}{pageData{Title: "Dashboard", Session: sess, Refresh: true}, data}); err != nil {
+	}{s.frame(pageData{Title: "Dashboard", Session: sess, Refresh: true}, "/dashboard"), data}); err != nil {
 		s.Log.Error("render dashboard", "error", err)
 	}
 }

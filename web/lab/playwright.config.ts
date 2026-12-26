@@ -5,10 +5,14 @@ import { defineConfig, devices } from "@playwright/test";
 //   local: `writ lab` as on a developer's machine (loopback, no sign-in), on
 //          a throwaway copy of scenarios/;
 //   oidc:  `writ lab` as a team would run it, with sign-in through the dev
-//          IdP (writ-dev idp) and the lab policy deciding who may do what.
+//          IdP (writ-dev idp) and the lab policy deciding who may do what,
+//          next to the approvals site and the dev inbox.
 const local = 8802;
 const oidc = 8805;
 const idp = 8806;
+const approvals = 8808; // also in e2e/sites.spec.ts, as are the next two
+const inbox = 8809;
+const gateway = 8810;
 const mcp = 8807; // also in e2e/servers.spec.ts
 
 export default defineConfig({
@@ -19,11 +23,11 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: { trace: "retain-on-failure" },
   projects: [
-    { name: "local", testIgnore: /oidc\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${local}` } },
-    { name: "oidc", testMatch: /oidc\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${oidc}` } },
+    { name: "local", testIgnore: /(oidc|sites)\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${local}` } },
+    { name: "oidc", testMatch: /(oidc|sites)\.spec\.ts/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${oidc}` } },
   ],
   webServer: [
     { command: `node e2e/serve.mjs ${local} ${mcp}`, url: `http://localhost:${local}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
-    { command: `node e2e/serve-oidc.mjs ${oidc} ${idp}`, url: `http://localhost:${oidc}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
+    { command: `node e2e/serve-oidc.mjs ${oidc} ${idp} ${approvals} ${inbox} ${gateway}`, url: `http://localhost:${oidc}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
   ],
 });

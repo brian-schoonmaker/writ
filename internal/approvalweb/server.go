@@ -24,6 +24,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/websession"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 // Store holds approval requests: in the gateway's memory (Memory) or as
@@ -64,8 +65,10 @@ type Server struct {
 	SessionTTL time.Duration // default 8h
 	// Dashboard, if set, is served at /dashboard to the upstream's approvers.
 	Dashboard *Dashboard
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Sites are linked to from every page.
+	Sites []webui.Link
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Link returns the shareable URL of a request.
@@ -293,6 +296,7 @@ func escapeInvisible(s string) string {
 }
 
 type pageData struct {
+	Page     webui.Page // filled in by frame
 	Title    string
 	Session  session
 	Refresh  bool
@@ -308,7 +312,27 @@ type pageData struct {
 	Denials         []string
 }
 
+// frame fills in what goes around a page at path.
+func (s *Server) frame(d pageData, path string) pageData {
+	d.Page = webui.Page{Title: d.Title, Site: "approvals", Sites: s.Sites, User: d.Session.Email, CSRF: d.Session.CSRF, Narrow: path != "/dashboard"}
+	if d.Refresh {
+		d.Page.Refresh = 5
+	}
+	if d.Session.Email != "" {
+		d.Page.Pages = append(d.Page.Pages, webui.Link{Name: "Requests", URL: "/", Current: path == "/"})
+		if s.Dashboard != nil {
+			d.Page.Pages = append(d.Page.Pages, webui.Link{Name: "Dashboard", URL: "/dashboard", Current: path == "/dashboard"})
+		}
+	}
+	return d
+}
+
 func (s *Server) page(w http.ResponseWriter, status int, name string, d pageData) {
+	path := ""
+	if name == "list" {
+		path = "/"
+	}
+	d = s.frame(d, path)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := pages.ExecuteTemplate(w, name, d); err != nil {

@@ -23,6 +23,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/brian-schoonmaker/writ/internal/httpx"
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 // Provider is the dev IdP.
@@ -120,7 +121,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	_ = loginPage.Execute(w, map[string]any{"ID": id, "Users": p.Users})
+	_ = loginPage.Execute(w, map[string]any{
+		"ID": id, "Users": p.Users, "Page": webui.Page{Title: "Sign in", Site: "dev sign-in", Narrow: true},
+	})
 }
 
 func (p *Provider) signInAs(w http.ResponseWriter, r *http.Request) {
@@ -190,15 +193,8 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Writ dev sign-in</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:520px;margin:48px auto;padding:0 16px}
-.warn{background:#fff4ce;border:1px solid #e3c35a;padding:10px 12px;border-radius:8px}
-a.user{display:block;margin:8px 0;padding:10px 12px;border:1px solid #ccc;border-radius:8px;text-decoration:none;color:inherit}
-@media (prefers-color-scheme: dark){body{background:#111;color:#eee}.warn{background:#3a3000;border-color:#7a6400}a.user{border-color:#444}}</style></head>
-<body><h1>Writ dev sign-in</h1>
-<p class="warn">Development identity provider. Not for production: anyone who can reach it can sign in as any listed user.</p>
-<p>Sign in as:</p>
-{{range .Users}}<a class="user" href="/authorize/as?req={{$.ID}}&amp;user={{.}}">{{.}}</a>{{end}}
-</body></html>`))
+var loginPage = template.Must(webui.New("login").Parse(`{{template "page-top" .Page}}
+<h1>Sign in as</h1>
+<p class="notice warn">For development only: anyone who can reach this page can sign in as any of these people.</p>
+<div class="list">{{range .Users}}<a class="card" href="/authorize/as?req={{$.ID}}&amp;user={{.}}">{{.}}</a>{{end}}</div>
+{{template "page-bottom" .Page}}`))

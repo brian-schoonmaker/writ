@@ -9,12 +9,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brian-schoonmaker/writ/internal/webui"
 )
 
 // Inbox is a development webhook receiver standing in for Slack: it keeps
 // the last 100 JSON messages posted to /hook and shows them at / and
 // /messages.
 type Inbox struct {
+	// Sites are linked to from the page.
+	Sites []webui.Link
+
 	mu   sync.Mutex
 	msgs []Message
 }
@@ -66,7 +71,10 @@ func (in *Inbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for i := len(msgs) - 1; i >= 0; i-- { // newest first
 			view = append(view, shown{msgs[i].Received, parts(msgs[i].Text)})
 		}
-		_ = inboxPage.Execute(w, view)
+		_ = inboxPage.Execute(w, map[string]any{
+			"Page":     webui.Page{Title: "Inbox", Site: "dev inbox", Refresh: 3, Sites: in.Sites, Narrow: true},
+			"Messages": view,
+		})
 	default:
 		http.NotFound(w, r)
 	}
@@ -102,12 +110,7 @@ func parts(text string) []part {
 	return out
 }
 
-var inboxPage = template.Must(template.New("inbox").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="3">
-<title>Writ dev inbox</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px}
-.m{border:1px solid #ccc;border-radius:8px;padding:10px 12px;margin:10px 0;white-space:pre-wrap}
-@media (prefers-color-scheme: dark){body{background:#111;color:#eee}.m{border-color:#444}a{color:#8aa4ff}}</style></head>
-<body><h1>Writ dev inbox</h1><p>Webhook messages (a stand-in for Slack). Newest first; refreshes every 3s.</p>
-{{range .}}<div class="m">{{.Received.Format "15:04:05"}} — {{range .Parts}}{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</div>{{else}}<p>No messages yet.</p>{{end}}
-</body></html>`))
+var inboxPage = template.Must(webui.New("inbox").Parse(`{{template "page-top" .Page}}
+<h1>Inbox</h1><p class="muted">Webhook messages: a development stand-in for Slack. Newest first; refreshes every 3 seconds.</p>
+<div class="list">{{range .Messages}}<div class="card message"><span class="muted">{{.Received.Format "15:04:05"}}</span> {{range .Parts}}{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</div>{{else}}<p class="empty">No messages yet. They arrive when a call needs approval.</p>{{end}}</div>
+{{template "page-bottom" .Page}}`))
