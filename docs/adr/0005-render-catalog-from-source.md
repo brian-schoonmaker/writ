@@ -5,7 +5,7 @@ Date: 2026-11-28 · Status: accepted
 ## Context
 
 Writ's Render support has to be demonstrable without a Render account, in CI,
-and by anyone who clones the repo. Policies written in later slices name
+and by anyone who clones the repo. Policies written later name
 Render tools and their arguments (`trigger_deploy`, `serviceId`), so a fake
 with invented tools would make those policies meaningless against the real
 server.

@@ -1,6 +1,6 @@
 # 2. Upstream adapters as a composable seam
 
-Date: 2026-11-28 · Status: accepted · `Upstream` landed in slice 1 (`internal/upstream`); `Profile` and `CredentialSource` land in slices 2–4
+Date: 2026-11-28 · Status: accepted
 
 ## Context
 
@@ -45,8 +45,8 @@ type CredentialSource interface {
 
 ## Consequences
 
-- Swapping Render for another MCP server is a config change, proven in slice 1
-  (generic adapter first) and slice 8 (a second real upstream).
+- Swapping Render for another MCP server is a config change, proven with a
+  second real upstream ([ADR 0011](0011-third-party-upstreams.md)).
 - Render profile data must be kept in sync with the upstream tool list. A test
-  in slice 2 will fail when the live tool list contains tools the profile does
+  will fail when the live tool list contains tools the profile does
   not classify.

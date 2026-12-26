@@ -10,7 +10,6 @@ you can see every call's path through Writ.
 ## Start it
 
 ```sh
-cd ~/repos/writ
 nvm use          # Node 22, to build the console
 make lab         # http://localhost:8799
 ```

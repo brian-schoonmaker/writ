@@ -35,7 +35,7 @@ unlogged access) and protection of the log itself.
   named volume that survives restarts.
 - **Access:** a separate admin listener (`-admin-listen`) serves
   `GET /audit/events`, published on the host's loopback only. It gains
-  authentication with agent identity (slice 7). `writ audit tail` reads it,
+  authentication with agent identity ([ADR 0010](0010-agent-identity.md)). `writ audit tail` reads it,
   or reads a local file with `-db`.
 
 ## Consequences
@@ -45,7 +45,8 @@ unlogged access) and protection of the log itself.
   intended trade-off for a security control; operators see it immediately.
 - Redaction is key-based. A secret passed under an innocuous key name (for
   example in a SQL string) is stored. Per-upstream redaction rules can come
-  with the Render profile (slice 4).
-- The log is not yet tamper-evident; hash chaining arrives in slice 15.
+  with the Render profile.
+- The log is not yet tamper-evident; hash chaining came with
+  [ADR 0019](0019-hardening.md).
 - One SQLite writer per gateway. Multi-replica gateways need a shared store
-  (Postgres when deploying to Render, slice 14).
+  (such as Postgres).

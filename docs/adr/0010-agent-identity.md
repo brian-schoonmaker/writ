@@ -33,7 +33,7 @@ agent can't forge and that stops working quickly if leaked.
 - **Anonymous calls are a policy decision:** requests without a token reach
   policy with no `agent`; `allow_anonymous` in `data.json` decides
   (off by default since [ADR 0023](0023-safe-defaults.md)). The dev setup
-  allows them (earlier slices' demos keep working). A missing or malformed setting denies.
+  allows them (earlier demos keep working). A missing or malformed setting denies.
 - **Issuance and revocation live on the admin plane** (`writ token issue |
   list | revoke`), localhost-only, with the same CSRF header requirement as
   approvals. Every issued token is recorded (never the token itself);
@@ -45,7 +45,7 @@ agent can't forge and that stops working quickly if leaked.
 
 - Agents carry credentials that expire in minutes and grant only what was
   asked for; a leaked token is bounded in time and scope and can be revoked.
-- Tokens from one gateway don't work on another. Slice 10 adds exchanging an
+- Tokens from one gateway don't work on another. [ADR 0013](0013-workload-identity.md) adds exchanging an
   external identity (Kubernetes service account) for a gateway token.
 - Issuing a token requires access to the admin listener. The approver and
   issuer names on the admin plane are still self-asserted.

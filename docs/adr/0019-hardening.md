@@ -9,7 +9,7 @@ SQLite table, so anyone who could write the file could change or delete a
 row and nobody would know. Separately, an operator debugging a slow or
 denied call had logs and the audit log but no single view of where the time
 went (policy, a resolver lookup, a wait for approval, the upstream). And the
-security reasoning behind slices 0 to 14 was spread across fourteen ADRs.
+security reasoning so far was spread across fourteen ADRs.
 
 ## Decision
 
@@ -80,7 +80,7 @@ security reasoning behind slices 0 to 14 was spread across fourteen ADRs.
 - Sealing adds one read and one update per call, in the transaction that
   records the outcome, and serializes finishes. That's fine for one gateway's
   write rate. Verification reads the whole log.
-- On Kubernetes the audit file is still in an `emptyDir` (slice 9), so it
+- On Kubernetes the audit file is still in an `emptyDir`, so it
   doesn't outlive the pod. A PersistentVolume or audit export is needed for
   production, and the threat model says so.
 - Adding OpenTelemetry pulled in newer go-openapi modules (indirect, through

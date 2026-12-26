@@ -7,11 +7,11 @@ Date: 2026-11-29 · Status: accepted
 
 ## Context
 
-Since slice 6, a call that policy sends for approval is resolved through the
+Since [ADR 0009](0009-human-approval.md), a call that policy sends for approval is resolved through the
 admin API (`writ approve`, or the admin page). The admin API listens on
 loopback and trusts whatever approver name it is given, so only someone with
 a shell on the gateway host can approve, and the audit log records a
-self-declared name. A first attempt at slice 10 resolved approvals with
+self-declared name. A first attempt on Kubernetes resolved approvals with
 `kubectl` on an `AccessRequest` object, which has the same problem: the
 people who should approve a production deploy (an on-call lead, a service
 owner) often have neither host nor cluster access.

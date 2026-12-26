@@ -8,7 +8,7 @@ Date: 2026-11-29 · Status: accepted
 ## Context
 
 Writ's pieces (identity, policy, approvals, audit, the report, rotating
-credentials) were each validated in their own slice. Someone evaluating it
+credentials) were each validated on their own. Someone evaluating it
 needs to see them together in a few minutes, a team needs one place to look,
 and a public URL helps people try it without installing anything.
 
@@ -19,7 +19,7 @@ and a public URL helps people try it without installing anything.
   from a notification link, the audit log, the least-privilege report, a
   short-lived key dying, and the dashboard. In a terminal it pauses between
   acts and lets you approve in your browser; otherwise it runs straight
-  through, and slice 14's validation runs it that way and checks every act.
+  through, and a test runs it that way and checks every act.
 - **A dashboard** at `/dashboard` on the approvals site, for one gateway:
   call, denial, and human-approval counts for the last 24 hours; pending
   approvals; the 20 most recent calls; the least-privilege report with its

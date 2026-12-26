@@ -2,6 +2,9 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated 2026-12-26:** outside contributions aren't being taken yet, so the
+> draft CLA was removed. There needs to be one before that changes.
+
 ## Context
 
 Writ is both a portfolio project and a candidate commercial product. Security
@@ -25,7 +28,7 @@ Open core.
   SSO/SCIM for the dashboard, continuous org-wide least-privilege analysis
   (including Render audit-log import), compliance reporting (SOC 2 / ISO 27001
   evidence), and long-term audit retention.
-- Contributors sign the [CLA](../../CLA.md) so the maintainer can keep
+- Contributors sign a CLA so the maintainer can keep
   offering commercial licenses.
 
 ## Rules for the boundary
@@ -41,7 +44,8 @@ Open core.
 
 ## Consequences
 
-- All roadmap slices 0–15 ship in this repository, with slice 12 limited to a
-  local report and slice 14 to a single-tenant dashboard.
+- Everything planned so far ships in this repository, with the
+  least-privilege report limited to one gateway and the dashboard to one
+  tenant.
 - Competitors may host the open-source gateway. The commercial edition has to
   win on the organization-level features above.

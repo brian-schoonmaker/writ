@@ -7,8 +7,8 @@ Date: 2026-11-28 · Status: accepted · Supersedes the CEL plan in the original 
 Writ needs a policy engine that decides, per tool call, whether to forward
 it. Requirements:
 
-- Expressive enough for per-upstream modes now, resource rules (slice 5), and
-  approvals (slice 6).
+- Expressive enough for per-upstream modes now, resource rules and
+  approvals later.
 - Policies testable on their own, in CI.
 - **Identical behavior in development, CI, and production.** No dev-only
   policy path that production doesn't exercise.

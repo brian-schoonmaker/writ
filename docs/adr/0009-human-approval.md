@@ -47,7 +47,7 @@ itself.
 
 - Agents block while waiting; MCP clients with short tool timeouts may give
   up first (recorded as `canceled`).
-- The approver's name is self-asserted until slice 7 adds identity to the
+- The approver's name is self-asserted until [ADR 0014](0014-approver-experience.md) adds identity to the
   admin plane. The admin API is published on localhost only.
 - One gateway's approvals are resolved at that gateway's admin API. A shared
   approval queue across replicas is future work.

@@ -4,7 +4,7 @@ Date: 2026-11-28 · Status: accepted
 
 ## Context
 
-Slice 8 proves the adapter seam with a server Writ didn't write: the official
+This proves the adapter seam with a server Writ didn't write: the official
 reference filesystem server (`@modelcontextprotocol/server-filesystem`), a
 Node.js stdio server. Running someone else's server inside the gateway's
 trust boundary is a supply-chain decision as much as an integration one.

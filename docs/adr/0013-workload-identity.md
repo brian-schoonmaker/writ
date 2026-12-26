@@ -4,7 +4,7 @@ Date: 2026-11-29 · Status: accepted
 
 ## Context
 
-Slice 7's tokens are issued by an operator through the admin API. An agent
+The tokens of [ADR 0010](0010-agent-identity.md) are issued by an operator through the admin API. An agent
 running as a Kubernetes workload would need that token stored somewhere (a
 Secret), rotated, and protected: the long-lived-credential problem Writ
 exists to remove. Kubernetes already gives every pod a short-lived, signed,
