@@ -135,6 +135,11 @@ func TestPolicyDecidesWhatEachPersonMayDo(t *testing.T) {
 	}
 
 	bob := signIn(t, ts, login, "bob@example.com")
+	for path, method := range map[string]string{"/api/v1/file?path=x": "PUT", "/api/v1/setups/x/rename": "POST", "/api/v1/scenarios/x/rename": "POST"} {
+		if code, _ := call(t, carol, method, ts.URL+path, "{}"); code != http.StatusForbidden {
+			t.Errorf("a viewer may %s %s: %d", method, path, code)
+		}
+	}
 	if code, _ := call(t, carol, "POST", ts.URL+"/api/v1/runs/run_x/cancel", "{}"); code != http.StatusForbidden {
 		t.Errorf("a viewer cancels a run: %d", code)
 	}

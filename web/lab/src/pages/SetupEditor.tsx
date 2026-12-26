@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api, type Agent, type Setup, type Validation } from "../api/client";
 import { DraftNotes, Field, Loading, Problems, WordsInput } from "../components/ui";
+import { RenameButton } from "../components/RenameButton";
+import { ViewToggle, YamlField } from "../components/YamlEditor";
 import { PolicyEditor } from "../components/PolicyEditor";
 import type { Data } from "../lib/policy";
 import { UpstreamEditor } from "../components/UpstreamEditor";
 import { upstreamName } from "../lib/scopes";
-import { useTitle } from "../lib/text";
+import { copyName, useTitle } from "../lib/text";
+import { useYamlDraft } from "../lib/useYamlDraft";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 import { formatJson, parseJsonObject, useTextDraft } from "../lib/useTextDraft";
 
@@ -53,7 +56,10 @@ function Editor({ name }: { name?: string }) {
   const qc = useQueryClient();
   const me = useMe();
   const loaded = useQuery({ queryKey: ["setup", name], queryFn: () => api.setup(name!), enabled: !isNew });
-  const [draft, setDraft] = useState<Setup | null>(isNew ? blank() : null);
+  // Duplicate hands over a draft to start from.
+  const handed = useLocation().state as { setup?: Setup } | null;
+  const given = isNew ? handed?.setup : undefined;
+  const [draft, setDraft] = useState<Setup | null>(isNew ? (given ?? blank()) : null);
   // The defaults depend on the upstream: a real server's mode is read-only.
   const upstream = draft?.upstream ?? { kind: "render-sim" as const };
   const upstreamKey = upstreamName(upstream);
@@ -63,7 +69,7 @@ function Editor({ name }: { name?: string }) {
     staleTime: Infinity,
     placeholderData: (previous) => previous,
   });
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(given !== undefined);
   const [validation, setValidation] = useState<Validation | null>(null);
   const [effective, setEffective] = useState<Data | null>(null);
 
@@ -80,13 +86,16 @@ function Editor({ name }: { name?: string }) {
 
   const toSave = useMemo(() => (draft ? cleaned(draft) : null), [draft]);
 
+  const yaml = useYamlDraft<Setup>({ kind: "Setup", draft: toSave, saved: loaded.data?.yaml, dirty, onEdit: () => setDirty(true), onParsed: setDraft });
+  const inYaml = yaml.text !== null;
+
   useEffect(() => {
     // A saved setup is checked as it opens (it may have warnings); a new one
     // once there's something to check.
-    if (!toSave || (isNew && !dirty)) return;
+    if (inYaml || !toSave || (isNew && !dirty)) return;
     const t = setTimeout(() => api.validate(toSave).then(setValidation, () => setValidation(null)), 400);
     return () => clearTimeout(t);
-  }, [toSave, dirty]);
+  }, [toSave, dirty, inYaml]);
   useEffect(() => {
     const t = setTimeout(() => api.policyPreview(data, upstream).then((r) => setEffective(r.data), () => setEffective(null)), 300);
     return () => clearTimeout(t);
@@ -97,11 +106,11 @@ function Editor({ name }: { name?: string }) {
   useTitle(isNew ? "New setup" : name!);
 
   const save = useMutation({
-    mutationFn: () => api.saveSetup(toSave!, isNew),
+    mutationFn: () => (yaml.text !== null ? api.saveSetupYaml(isNew ? toSave!.name : name, yaml.text, isNew) : api.saveSetup(toSave!, isNew)),
     onSuccess: async (v) => {
+      qc.setQueryData(["setup", v.item.name], v);
       setDirty(false);
       await qc.invalidateQueries({ queryKey: ["setups"] });
-      qc.setQueryData(["setup", v.item.name], v);
       if (isNew) {
         letLeave();
         navigate(`/setups/${v.item.name}`, { replace: true });
@@ -125,8 +134,9 @@ function Editor({ name }: { name?: string }) {
   const setAgent = (i: number, a: Agent) => update({ ...draft, agents: agents.map((x, j) => (j === i ? a : x)) });
   const problems = [
     ...(isNew && all.data?.items.some((s) => s.setup.name === toSave?.name) ? [`A setup named "${toSave?.name}" already exists. Choose another name, or edit that one.`] : []),
+    ...(!isNew && draft.name !== name ? [`The name here is "${draft.name}". Use Rename to change it, so scenarios that use this setup follow.`] : []),
     ...(json.error ? [`Policy changes as JSON: ${json.error}`] : []),
-    ...(validation && !validation.ok ? validation.problems ?? [] : []),
+    ...(inYaml ? yaml.problems : validation && !validation.ok ? validation.problems ?? [] : []),
   ];
 
   return (
@@ -136,7 +146,7 @@ function Editor({ name }: { name?: string }) {
           <p className="muted">
             <Link to="/setups">Setups</Link> / {isNew ? "new" : name}
           </p>
-          <h1>{isNew ? "New setup" : draft.name}</h1>
+          <h1>{isNew ? "New setup" : name}</h1>
           {!isNew && loaded.data && <p className="muted mono">{loaded.data.file}</p>}
         </div>
         <div className="actions">
@@ -146,7 +156,30 @@ function Editor({ name }: { name?: string }) {
               Try it
             </Link>
           )}
-          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || !dirty || !toSave?.name || problems.length > 0}>
+          <ViewToggle yaml={yaml} formError={json.error !== ""} />
+          {!isNew && me.can.edit && (
+            <>
+              <button
+                disabled={dirty}
+                title={dirty ? "Save your changes first" : undefined}
+                onClick={() => navigate("/setups/new", { state: { setup: { ...toSave!, name: copyName(name) } } })}
+              >
+                Duplicate
+              </button>
+              <RenameButton
+                name={name}
+                disabled={dirty}
+                onRename={async (to) => {
+                  const v = await api.renameSetup(name, to);
+                  qc.setQueryData(["setup", v.item.name], v);
+                  // Scenarios that use it changed with it.
+                  await Promise.all([["setups"], ["scenarios"], ["scenario"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+                  navigate(`/setups/${v.item.name}`, { replace: true });
+                }}
+              />
+            </>
+          )}
+          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || !dirty || !yaml.checked || !toSave?.name || problems.length > 0}>
             Save
           </button>
           {!isNew && me.can.edit && (
@@ -156,12 +189,13 @@ function Editor({ name }: { name?: string }) {
           )}
         </div>
       </div>
-      <Problems error={save.error ?? remove.error} />
-      <DraftNotes problems={problems} warnings={validation?.warnings ?? []} />
+      <Problems error={save.error ?? remove.error ?? yaml.openError} />
+      <DraftNotes problems={problems} warnings={inYaml ? yaml.warnings : (validation?.warnings ?? [])} />
+      {yaml.text !== null ? <YamlField value={yaml.text} onChange={yaml.edit} readOnly={!me.can.edit} /> : <>
 
       <section className="card">
         <div className="grid">
-          <Field label="Name" hint={isNew ? "lowercase letters, digits, and dashes" : "can't be changed: scenarios refer to it"}>
+          <Field label="Name" hint={isNew ? "lowercase letters, digits, and dashes" : "use Rename to change it"}>
             <input value={draft.name} disabled={!isNew} placeholder="my-setup" onChange={(e) => update({ ...draft, name: e.target.value })} />
           </Field>
         </div>
@@ -183,6 +217,9 @@ function Editor({ name }: { name?: string }) {
             </Field>
             <Field label="On behalf of">
               <input value={a.onBehalfOf ?? ""} placeholder="(nobody)" onChange={(e) => setAgent(i, { ...a, onBehalfOf: e.target.value })} />
+            </Field>
+            <Field label="Task" hint="what it's working on, kept in its token">
+              <input value={a.task ?? ""} placeholder="(none)" onChange={(e) => setAgent(i, { ...a, task: e.target.value })} />
             </Field>
             <Field label="Scopes" hint="space-separated">
               <WordsInput value={a.scopes} placeholder={`${upstreamKey}:read`} onChange={(scopes) => setAgent(i, { ...a, scopes })} />
@@ -235,6 +272,7 @@ function Editor({ name }: { name?: string }) {
           <input value={draft.approvals?.maxTimeout ?? ""} placeholder="1h" onChange={(e) => update({ ...draft, approvals: { ...draft.approvals, maxTimeout: e.target.value } })} />
         </Field>
       </section>
+      </>}
     </>
   );
 }

@@ -93,14 +93,19 @@ func (s *Server) routes() []route {
 		{"GET /api/v1/policy/defaults", view, s.policyDefaults},
 		{"POST /api/v1/policy/preview", view, s.policyPreview},
 		{"POST /api/v1/validate", view, s.validate},
+		{"POST /api/v1/yaml", view, s.preview},
+		{"GET /api/v1/file", view, s.getFile},
+		{"PUT /api/v1/file", edit, s.putFile},
 		{"GET /api/v1/setups", view, s.listSetups},
 		{"GET /api/v1/setups/{name}", view, s.getSetup},
 		{"PUT /api/v1/setups/{name}", edit, s.putSetup},
 		{"DELETE /api/v1/setups/{name}", edit, s.deleteSetup},
+		{"POST /api/v1/setups/{name}/rename", edit, s.renameSetup},
 		{"GET /api/v1/scenarios", view, s.listScenarios},
 		{"GET /api/v1/scenarios/{name}", view, s.getScenario},
 		{"PUT /api/v1/scenarios/{name}", edit, s.putScenario},
 		{"DELETE /api/v1/scenarios/{name}", edit, s.deleteScenario},
+		{"POST /api/v1/scenarios/{name}/rename", edit, s.renameScenario},
 		{"POST /api/v1/runs", run, s.startRun},
 		{"GET /api/v1/runs", view, s.listRuns},
 		{"GET /api/v1/runs/{id}", view, s.getRun},
@@ -208,8 +213,10 @@ func writeLabError(w http.ResponseWriter, err error) {
 const maxBody = 1 << 20
 
 // readJSON decodes a request body strictly.
-func readJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxBody))
+func readJSON(r *http.Request, v any) error { return strictJSON(r.Body, v) }
+
+func strictJSON(body io.Reader, v any) error {
+	dec := json.NewDecoder(io.LimitReader(body, maxBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("request body: %w", err)
@@ -366,11 +373,8 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var wrapped struct {
-		YAML *string `json:"yaml"`
-	}
-	if json.Unmarshal(body, &wrapped) == nil && wrapped.YAML != nil {
-		body = []byte(*wrapped.YAML)
+	if text := yamlIn(body); text != nil {
+		body = text
 	}
 	kind, err := lab.Kind(body)
 	if err != nil {

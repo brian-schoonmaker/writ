@@ -468,6 +468,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/yaml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The YAML that saving a setup or scenario would write
+         * @description It needn't be valid. If one with its name is saved, this is that file with the changes made, comments kept.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["Setup"] | components["schemas"]["Scenario"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            yaml: string;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/file": {
+        parameters: {
+            query: {
+                /** @description As lists give it, e.g. setups/render-dev.yaml */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A setup or scenario file as it is on disk, even if it doesn't load */
+        get: {
+            parameters: {
+                query: {
+                    /** @description As lists give it, e.g. setups/render-dev.yaml */
+                    path: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TextFile"];
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        /** Replace the text of a setup or scenario file, to fix one that doesn't load */
+        put: {
+            parameters: {
+                query: {
+                    /** @description As lists give it, e.g. setups/render-dev.yaml */
+                    path: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["YamlText"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TextFile"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                422: components["responses"]["Invalid"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setups": {
         parameters: {
             query?: never;
@@ -537,7 +657,10 @@ export interface paths {
                 404: components["responses"]["Error"];
             };
         };
-        /** Create or replace a setup (written to setups/<name>.yaml, or its existing file) */
+        /**
+         * Create or replace a setup (written to setups/<name>.yaml, or its existing file)
+         * @description Send its JSON form, which changes an existing file only where it differs, or `{"yaml": "..."}` to save the text as it is.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -552,7 +675,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["Setup"];
+                    "application/json": components["schemas"]["Setup"] | components["schemas"]["YamlText"];
                 };
             };
             responses: {
@@ -603,6 +726,59 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setups/{name}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a setup another name
+         * @description Its file moves if it was named after the setup, and the scenarios that use it follow.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Renamed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SetupView"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                422: components["responses"]["Invalid"];
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -679,7 +855,7 @@ export interface paths {
         };
         /**
          * Create or replace a scenario
-         * @description `setup` may be a setup's name or file; it's stored as the file path.
+         * @description `setup` may be a setup's name or file; it's stored as the file path. Send the JSON form, which changes an existing file only where it differs, or `{"yaml": "..."}` to save the text as it is.
          */
         put: {
             parameters: {
@@ -695,7 +871,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["Scenario"];
+                    "application/json": components["schemas"]["Scenario"] | components["schemas"]["YamlText"];
                 };
             };
             responses: {
@@ -745,6 +921,59 @@ export interface paths {
                 404: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenarios/{name}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a scenario another name
+         * @description Its file moves if it was named after the scenario.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Renamed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScenarioView"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                422: components["responses"]["Invalid"];
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1058,6 +1287,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TextFile: {
+            file: string;
+            /** @enum {string} */
+            kind: "Setup" | "Scenario";
+            /** @description If the file loads */
+            name?: string;
+            yaml: string;
+        };
+        YamlText: {
+            yaml: string;
+        };
         Error: {
             error: string;
             problems?: string[];

@@ -21,6 +21,7 @@ export type AuditEvent = S["AuditEvent"];
 export type Invalid = S["Invalid"];
 export type HumanPrompt = S["HumanPrompt"];
 export type Decision = S["Decision"];
+export type TextFile = S["TextFile"];
 export type DecisionReply = S["DecisionReply"];
 
 export interface SetupItem {
@@ -40,6 +41,8 @@ export interface FileView<T> {
 export interface Validation {
   ok: boolean;
   kind?: string;
+  /** What was checked, if it's valid. */
+  parsed?: Setup | Scenario;
   problems?: string[];
   /** Allowed, but probably a mistake. */
   warnings?: string[];
@@ -119,6 +122,8 @@ export const api = {
   setups: () => request<{ items: SetupItem[]; invalid: Invalid[] }>("GET", "/setups"),
   setup: (name: string) => request<FileView<Setup>>("GET", `/setups/${enc(name)}`),
   saveSetup: (s: Setup, create: boolean) => request<FileView<Setup>>("PUT", `/setups/${enc(s.name)}`, s, create ? createOnly : {}),
+  saveSetupYaml: (name: string, yaml: string, create: boolean) => request<FileView<Setup>>("PUT", `/setups/${enc(name)}`, { yaml }, create ? createOnly : {}),
+  renameSetup: (name: string, to: string) => request<FileView<Setup>>("POST", `/setups/${enc(name)}/rename`, { name: to }),
   deleteSetup: (name: string) => request<void>("DELETE", `/setups/${enc(name)}`),
 
   scenarios: () => request<{ items: ScenarioItem[]; invalid: Invalid[] }>("GET", "/scenarios"),
@@ -126,8 +131,17 @@ export const api = {
     request<FileView<Scenario> & { setupName: string }>("GET", `/scenarios/${enc(name)}`),
   saveScenario: (s: Scenario, create: boolean) =>
     request<FileView<Scenario> & { setupName: string }>("PUT", `/scenarios/${enc(s.name)}`, s, create ? createOnly : {}),
+  saveScenarioYaml: (name: string, yaml: string, create: boolean) =>
+    request<FileView<Scenario> & { setupName: string }>("PUT", `/scenarios/${enc(name)}`, { yaml }, create ? createOnly : {}),
+  renameScenario: (name: string, to: string) => request<FileView<Scenario>>("POST", `/scenarios/${enc(name)}/rename`, { name: to }),
   deleteScenario: (name: string) => request<void>("DELETE", `/scenarios/${enc(name)}`),
 
+  /** A setup or scenario file's text, whether or not it loads. */
+  file: (path: string) => request<TextFile>("GET", `/file?path=${enc(path)}`),
+  saveFile: (path: string, yaml: string) => request<TextFile>("PUT", `/file?path=${enc(path)}`, { yaml }),
+  validateYaml: (yaml: string) => request<Validation>("POST", "/validate", { yaml }),
+  /** The YAML that saving this would write. */
+  previewYaml: (item: Setup | Scenario) => request<{ yaml: string }>("POST", "/yaml", item),
   validate: (item: Setup | Scenario) => request<Validation>("POST", "/validate", item),
   tools: (kind: string) => request<{ kind: string; tools: Tool[] }>("GET", `/upstreams/${enc(kind)}/tools`),
   upstreams: () => request<Upstreams>("GET", "/upstreams"),

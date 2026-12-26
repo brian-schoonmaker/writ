@@ -3,13 +3,16 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api, type Scenario, type Step, type Validation } from "../api/client";
+import { RenameButton } from "../components/RenameButton";
 import { StepEditor } from "../components/StepEditor";
+import { ViewToggle, YamlField } from "../components/YamlEditor";
 import { DraftNotes, Field, Loading, Problems } from "../components/ui";
 import { cleanStep, stepKinds, withKind, type StepKind, kindLabels } from "../lib/steps";
 import { allowsWrites, upstreamLabel } from "../lib/scopes";
 import { useTools } from "../lib/useTools";
 import type { ScenarioDraftState } from "../lib/tryit";
-import { useTitle } from "../lib/text";
+import { copyName, useTitle } from "../lib/text";
+import { useYamlDraft } from "../lib/useYamlDraft";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 
 const blank = (): Scenario => ({
@@ -50,13 +53,12 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
   const ran = useQuery({ queryKey: ["run", fromRun], queryFn: () => api.run(fromRun), enabled: fromRun !== "" });
 
   // Another page (Try it) may hand over a draft to start from.
-  const handed = useLocation().state as ScenarioDraftState | null;
+  const handed = useLocation().state as (Partial<ScenarioDraftState> & { yaml?: string }) | null;
   const given = isNew ? handed?.draft : undefined;
   const [draft, setDraft] = useState<Scenario | null>(isNew ? (given ?? blank()) : null);
   const [setupName, setSetupName] = useState(given?.setup ?? "");
   const [dirty, setDirty] = useState(given !== undefined);
   const [validation, setValidation] = useState<Validation | null>(null);
-  const [showYaml, setShowYaml] = useState(false);
 
   // Each step's identity, kept beside the draft: steps move and go, and text
   // being typed in one has to stay with it.
@@ -77,9 +79,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
     const spec = ran.data?.scenarioSpec;
     if (!spec || !setups.data || restored.current) return;
     restored.current = true;
-    setDraft(spec);
-    setIds(newIds(spec.steps.length));
-    setSetupName(setups.data.items.find((s) => s.setup.name === spec.setup || s.file === spec.setup)?.setup.name ?? spec.setup);
+    show(spec);
     setDirty(true);
   }, [ran.data, setups.data]);
   useEffect(() => {
@@ -93,26 +93,34 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
 
   const toSave = useMemo(() => (draft ? cleaned({ ...draft, setup: setupName }) : null), [draft, setupName]);
 
+  const show = (s: Scenario) => {
+    setDraft(s);
+    setIds(newIds(s.steps.length));
+    setSetupName(setups.data?.items.find((x) => x.setup.name === s.setup || x.file === s.setup)?.setup.name ?? s.setup);
+  };
+  const yaml = useYamlDraft<Scenario>({ kind: "Scenario", draft: toSave, saved: loaded.data?.yaml, dirty, initial: handed?.yaml, onEdit: () => setDirty(true), onParsed: show });
+  const inYaml = yaml.text !== null;
+
   // Live validation, debounced.
   useEffect(() => {
     // A saved scenario is checked as it opens (its setup may have changed); a
     // new one once there's something to check.
-    if (!toSave || !setupName || (isNew && !dirty)) return;
+    if (inYaml || !toSave || !setupName || (isNew && !dirty)) return;
     const t = setTimeout(() => {
       api.validate(toSave).then(setValidation, () => setValidation(null));
     }, 400);
     return () => clearTimeout(t);
-  }, [toSave, dirty]);
+  }, [toSave, dirty, inYaml]);
 
   const letLeave = useLeaveGuard(dirty);
   useTitle(isNew ? "New scenario" : name!);
 
   const save = useMutation({
-    mutationFn: () => api.saveScenario(toSave!, isNew),
+    mutationFn: () => (yaml.text !== null ? api.saveScenarioYaml(isNew ? toSave!.name : name, yaml.text, isNew) : api.saveScenario(toSave!, isNew)),
     onSuccess: async (v) => {
+      qc.setQueryData(["scenario", v.item.name], v);
       setDirty(false);
       await qc.invalidateQueries({ queryKey: ["scenarios"] });
-      qc.setQueryData(["scenario", v.item.name], v);
       if (isNew || fromRun) {
         letLeave();
         navigate(`/scenarios/${v.item.name}`, { replace: true });
@@ -124,8 +132,9 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
     mutationFn: () => (dirty || isNew ? api.startRun({ scenarioSpec: toSave!, setup: setupName }) : api.startRun({ scenario: name! })),
     onSuccess: (r) => {
       // The run keeps the unsaved steps. Point this page's history entry at
-      // them, so Back returns to the draft and not to the saved file.
-      if (dirty || isNew) window.history.replaceState(window.history.state, "", `${window.location.pathname}?run=${r.id}`);
+      // them (and the text they came from), so Back returns to the draft and
+      // not to the saved file.
+      if (dirty || isNew) window.history.replaceState({ ...window.history.state, usr: yaml.text === null ? null : { yaml: yaml.text } }, "", `${window.location.pathname}?run=${r.id}`);
       letLeave();
       navigate(`/runs/${r.id}`);
     },
@@ -162,8 +171,9 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
   const callNames = (i: number) => draft.steps.slice(0, i).filter((s) => s.call && s.name).map((s) => s.name!);
   const problems = [
     ...(isNew && all.data?.items.some((s) => s.scenario.name === toSave.name) ? [`A scenario named "${toSave.name}" already exists. Choose another name, or edit that one.`] : []),
+    ...(!isNew && draft.name !== name ? [`The name here is "${draft.name}". Use Rename to change it.`] : []),
     ...ids.flatMap((id, i) => (argErrors[id] ? [`Step ${i + 1}: the arguments aren't valid JSON: ${argErrors[id]}`] : [])),
-    ...(validation && !validation.ok ? validation.problems ?? [] : []),
+    ...(inYaml ? yaml.problems : validation && !validation.ok ? validation.problems ?? [] : []),
   ];
 
   return (
@@ -173,23 +183,41 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
           <p className="muted">
             <Link to="/scenarios">Scenarios</Link> / {isNew ? "new" : name}
           </p>
-          <h1>{isNew ? "New scenario" : draft.name}</h1>
+          <h1>{isNew ? "New scenario" : name}</h1>
           {!isNew && loaded.data && <p className="muted mono">{loaded.data.file}</p>}
         </div>
         <div className="actions">
           {dirty && <span className="muted">Unsaved changes</span>}
+          <ViewToggle yaml={yaml} formError={Object.values(argErrors).some(Boolean)} />
           {!isNew && (
             <Link className="button" to={`/compare?scenario=${encodeURIComponent(name!)}`}>
               Compare setups
             </Link>
           )}
-          <button onClick={() => setShowYaml((v) => !v)} disabled={isNew}>
-            {showYaml ? "Hide YAML" : "YAML"}
-          </button>
-          <button onClick={() => run.mutate()} disabled={!me.can.run || run.isPending || !setupName || !toSave.name || problems.length > 0}>
+          {!isNew && me.can.edit && (
+            <>
+              <button
+                disabled={dirty}
+                title={dirty ? "Save your changes first" : undefined}
+                onClick={() => navigate("/scenarios/new", { state: { draft: { ...toSave, name: copyName(name) } } satisfies ScenarioDraftState })}
+              >
+                Duplicate
+              </button>
+              <RenameButton
+                name={name}
+                disabled={dirty}
+                onRename={async (to) => {
+                  const v = await api.renameScenario(name, to);
+                  await qc.invalidateQueries({ queryKey: ["scenarios"] });
+                  navigate(`/scenarios/${v.item.name}`, { replace: true });
+                }}
+              />
+            </>
+          )}
+          <button onClick={() => run.mutate()} disabled={!me.can.run || run.isPending || !yaml.checked || !setupName || !toSave.name || problems.length > 0}>
             ▶ Run{dirty || isNew ? " (unsaved)" : ""}
           </button>
-          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || !dirty || !toSave.name || problems.length > 0}>
+          <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || !dirty || !yaml.checked || !toSave.name || problems.length > 0}>
             Save
           </button>
           {!isNew && me.can.edit && (
@@ -200,23 +228,19 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
         </div>
       </div>
 
-      <Problems error={save.error ?? run.error ?? remove.error} />
+      <Problems error={save.error ?? run.error ?? remove.error ?? yaml.openError} />
       {ran.error && <Problems error={ran.error} title="The unsaved steps from that run are gone" />}
       {ran.data?.scenarioSpec && dirty && (
         <p className="notice">
           These are the unsaved steps from <Link to={`/runs/${fromRun}`}>{fromRun}</Link>. {isNew ? "Save to keep them." : `Saving replaces ${name}.`}
         </p>
       )}
-      <DraftNotes problems={problems} warnings={validation?.warnings ?? []} />
-      {showYaml && loaded.data && (
-        <pre className="yaml" aria-label="Saved YAML">
-          {loaded.data.yaml}
-        </pre>
-      )}
+      <DraftNotes problems={problems} warnings={inYaml ? yaml.warnings : (validation?.warnings ?? [])} />
+      {yaml.text !== null ? <YamlField value={yaml.text} onChange={yaml.edit} readOnly={!me.can.edit} /> : <>
 
       <section className="card">
         <div className="grid">
-          <Field label="Name" hint={isNew ? "lowercase letters, digits, and dashes" : "can't be changed once saved"}>
+          <Field label="Name" hint={isNew ? "lowercase letters, digits, and dashes" : "use Rename to change it"}>
             <input value={draft.name} disabled={!isNew} onChange={(e) => update({ ...draft, name: e.target.value })} placeholder="my-scenario" />
           </Field>
           <Field label="Setup">
@@ -282,6 +306,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
           </button>
         ))}
       </div>
+      </>}
     </>
   );
 }

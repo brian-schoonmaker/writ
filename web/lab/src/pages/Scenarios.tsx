@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api } from "../api/client";
+import { InvalidFiles } from "../components/InvalidFiles";
 import { plural, useTitle } from "../lib/text";
 import { Loading, Problems } from "../components/ui";
 
@@ -70,11 +71,7 @@ export function ScenariosPage() {
       <TourBanner />
       {list.isLoading && <Loading />}
       <Problems error={list.error ?? run.error} />
-      {list.data?.invalid.map((f) => (
-        <div className="problems" key={f.file}>
-          <strong>{f.file}</strong> doesn't load: {f.error}
-        </div>
-      ))}
+      <InvalidFiles files={list.data?.invalid ?? []} />
       <div className="list">
         {list.data?.items.map(({ file, setupName, scenario }) => (
           <div className="card list-item" key={file} data-testid="scenario-item">

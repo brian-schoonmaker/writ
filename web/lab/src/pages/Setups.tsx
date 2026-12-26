@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api } from "../api/client";
 import { allowsWrites, isReal, upstreamLabel } from "../lib/scopes";
+import { InvalidFiles } from "../components/InvalidFiles";
 import { plural, useTitle } from "../lib/text";
 import { Badge, Loading, Problems } from "../components/ui";
 
@@ -25,11 +26,7 @@ export function SetupsPage() {
       </div>
       {list.isLoading && <Loading />}
       <Problems error={list.error} />
-      {list.data?.invalid.map((f) => (
-        <div className="problems" key={f.file}>
-          <strong>{f.file}</strong> doesn't load: {f.error}
-        </div>
-      ))}
+      <InvalidFiles files={list.data?.invalid ?? []} />
       <div className="list">
         {list.data?.items.map(({ file, setup }) => (
           <div className="card list-item" key={file} data-testid="setup-item">
