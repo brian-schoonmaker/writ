@@ -40,6 +40,8 @@ func TestLeastPrivilege(t *testing.T) {
 		what []string
 	}{
 		{controller, false, []string{"get", "secrets", "-n", demo}},
+		{controller, true, []string{"create", "persistentvolumeclaims", "-n", demo}},
+		{controller, false, []string{"delete", "persistentvolumeclaims", "-n", demo}},
 		{gateway, false, []string{"get", "secrets", "-n", demo}},
 		{gateway, false, []string{"create", "pods", "-n", demo}},
 		{gateway, true, []string{"create", "accessrequests.writ.dev", "-n", demo}},
@@ -107,4 +109,50 @@ func TestDeletingAnUpstreamRemovesItsGateway(t *testing.T) {
 		out, err := try("-n", demo, "get", "deploy,svc,cm", "writ-gw-scratch", "--ignore-not-found", "-o", "name")
 		return err == nil && out == ""
 	})
+}
+
+// With storage, a gateway's records survive its pod and the gateway itself.
+func TestStorageKeepsTheAuditLog(t *testing.T) {
+	b, err := os.ReadFile(e2e.Root + "/deploy/k8s/demo/mcpupstream-render.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	durable := strings.Replace(string(b), "name: render\n", "name: durable\n", 1) + "  storage: {size: 64Mi}\n"
+	refused(t, "a gateway with storage has one replica", "apply", "-f", tempFile(t, "two.yaml", []byte(durable+"  replicas: 2\n")))
+	manifest := tempFile(t, "durable.yaml", []byte(durable))
+	const gateway = "deploy/writ-gw-durable"
+	start := func() {
+		t.Helper()
+		kubectl(t, "apply", "-f", manifest)
+		e2e.Eventually(t, time.Minute, "its gateway", func() bool { _, err := try("-n", demo, "get", gateway); return err == nil })
+		kubectl(t, "-n", demo, "rollout", "status", gateway, "--timeout=100s")
+	}
+	events := func() int {
+		t.Helper()
+		return strings.Count(kubectl(t, "-n", demo, "exec", gateway, "--", "writ", "audit", "tail", "-db", "/data/audit.db", "-json"), `"tool":"list_services"`)
+	}
+	start()
+	t.Cleanup(func() {
+		kubectl(t, "delete", "-f", manifest, "--ignore-not-found")
+		kubectl(t, "-n", demo, "delete", "pvc", "writ-gw-durable", "--ignore-not-found", "--wait=false")
+	})
+	e2e.Connect(t, forward(t, demo, gateway, "", "8080")+"/mcp", "").MustCall(t, "list_services", "")
+	if n := events(); n != 1 {
+		t.Fatalf("%d events after one call", n)
+	}
+
+	kubectl(t, "-n", demo, "rollout", "restart", gateway)
+	kubectl(t, "-n", demo, "rollout", "status", gateway, "--timeout=100s")
+	if n := events(); n != 1 {
+		t.Errorf("%d events after the pod was replaced, want 1", n)
+	}
+	kubectl(t, "delete", "-f", manifest)
+	e2e.Eventually(t, time.Minute, "its gateway to go", func() bool {
+		out, err := try("-n", demo, "get", gateway, "--ignore-not-found", "-o", "name")
+		return err == nil && out == ""
+	})
+	start()
+	if n := events(); n != 1 {
+		t.Errorf("%d events after the gateway was deleted and made again, want 1", n)
+	}
 }

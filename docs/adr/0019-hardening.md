@@ -81,7 +81,7 @@ security reasoning so far was spread across fourteen ADRs.
   records the outcome, and serializes finishes. That's fine for one gateway's
   write rate. Verification reads the whole log.
 - On Kubernetes the audit file is still in an `emptyDir`, so it
-  doesn't outlive the pod. A PersistentVolume or audit export is needed for
+  doesn't outlive the pod (later: unless the `MCPUpstream` has `storage`). A PersistentVolume or audit export is needed for
   production, and the threat model says so.
 - Adding OpenTelemetry pulled in newer go-openapi modules (indirect, through
   the Kubernetes libraries). Tests and kind validation cover them.

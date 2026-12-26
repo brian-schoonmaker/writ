@@ -84,6 +84,15 @@ type SecretKeyRef struct {
 	Key  string `json:"key"`
 }
 
+// GatewayStorage describes the volume a gateway keeps its files on. The claim
+// outlives the MCPUpstream, so deleting a gateway doesn't delete its records.
+type GatewayStorage struct {
+	// Size of the claim, e.g. 10Gi. It can grow if the storage class allows.
+	Size string `json:"size"`
+	// StorageClassName, or the cluster's default class if empty.
+	StorageClassName string `json:"storageClassName,omitempty"`
+}
+
 // MCPUpstreamSpec describes an MCP server to put behind a Writ gateway.
 type MCPUpstreamSpec struct {
 	// URL is the upstream's streamable HTTP endpoint. Optional with the
@@ -99,6 +108,10 @@ type MCPUpstreamSpec struct {
 	ToolClasses map[string]string `json:"toolClasses,omitempty"`
 	// Replicas of the gateway Deployment (default 1).
 	Replicas *int32 `json:"replicas,omitempty"`
+	// Storage keeps the gateway's audit log, keys, and issued tokens on a
+	// PersistentVolumeClaim. Without it they go when the pod does. It allows
+	// one replica: the files have one writer.
+	Storage *GatewayStorage `json:"storage,omitempty"`
 	// ServiceAccountGrants lets workloads exchange ServiceAccount tokens for
 	// Writ tokens at the gateway's /token endpoint.
 	ServiceAccountGrants []ServiceAccountGrant `json:"serviceAccountGrants,omitempty"`

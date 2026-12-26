@@ -24,6 +24,10 @@ rules:
   - apiGroups: [""]
     resources: [services, configmaps, serviceaccounts]
     verbs: [get, list, watch, create, update, patch, delete]
+  # Gateway storage. No delete: audit logs outlive the gateway.
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create, update]
   - apiGroups: [""]
     resources: [events]
     verbs: [create, patch]
