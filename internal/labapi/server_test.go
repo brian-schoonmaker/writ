@@ -627,3 +627,50 @@ func TestCancelRun(t *testing.T) {
 		t.Errorf("list: %s", body)
 	}
 }
+
+func TestYAMLEndpoints(t *testing.T) {
+	ts, dir := newServer(t)
+	quote := func(s string) string { b, _ := json.Marshal(map[string]string{"yaml": s}); return string(b) }
+	text := "# Mine.\napiVersion: writ.dev/v1alpha1\nkind: Setup\nname: typed\nupstream: {kind: fake}\n"
+	url := ts.URL + "/api/v1/setups/typed"
+	if code, body := do(t, "PUT", url, quote(text)); code != http.StatusCreated || decode[struct{ YAML string }](t, body).YAML != text {
+		t.Fatalf("save text: %d %s", code, body)
+	}
+	if code, body := do(t, "PUT", url, quote("kind: Setup\nname: [")); code != http.StatusUnprocessableEntity {
+		t.Errorf("text that doesn't parse: %d %s", code, body)
+	}
+	if code, _ := do(t, "PUT", url, quote(strings.Replace(text, "typed", "other", 1))); code != http.StatusBadRequest {
+		t.Errorf("another name: %d", code)
+	}
+
+	// What a form would write, before it's valid.
+	draft := `{"apiVersion":"writ.dev/v1alpha1","kind":"Setup","name":"typed","description":"d","upstream":{"kind":""}}`
+	code, body := do(t, "POST", ts.URL+"/api/v1/yaml", draft)
+	if got := decode[struct{ YAML string }](t, body).YAML; code != http.StatusOK || !strings.HasPrefix(got, "# Mine.\n") || !strings.Contains(got, "description: d\n") {
+		t.Errorf("preview: %d %s", code, body)
+	}
+
+	if code, body := do(t, "POST", url+"/rename", `{"name":"Bad Name"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("bad name: %d %s", code, body)
+	}
+	if code, body := do(t, "POST", url+"/rename", `{"name":"renamed"}`); code != http.StatusOK || !strings.Contains(body, "setups/renamed.yaml") {
+		t.Errorf("rename: %d %s", code, body)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "setups", "bad.yaml"), []byte("kind: Setup\nname: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := ts.URL + "/api/v1/file?path=setups/bad.yaml"
+	if code, body := do(t, "GET", file, ""); code != http.StatusOK || !strings.Contains(body, `name: [`) {
+		t.Errorf("read a broken file: %d %s", code, body)
+	}
+	if code, _ := do(t, "PUT", file, quote("kind: Setup")); code != http.StatusUnprocessableEntity {
+		t.Errorf("still broken: %d", code)
+	}
+	if code, body := do(t, "PUT", file, quote(strings.Replace(text, "typed", "fixed", 1))); code != http.StatusOK || !strings.Contains(body, `"name": "fixed"`) {
+		t.Errorf("fix: %d %s", code, body)
+	}
+	if code, _ := do(t, "GET", ts.URL+"/api/v1/file?path=../go.mod", ""); code != http.StatusNotFound {
+		t.Errorf("outside the workspace: %d", code)
+	}
+}

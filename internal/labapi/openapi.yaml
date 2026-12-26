@@ -107,6 +107,30 @@ paths:
         "200":
           description: Validation result (invalid input is still 200, with ok false)
           content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, kind: {type: string}, problems: {type: array, items: {type: string}}, warnings: {type: array, items: {type: string}, description: Allowed but probably a mistake}, parsed: {type: object, additionalProperties: true}}}}}
+  /api/v1/yaml:
+    post:
+      summary: The YAML that saving a setup or scenario would write
+      description: It needn't be valid. If one with its name is saved, this is that file with the changes made, comments kept.
+      requestBody: {required: true, content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Setup"}, {$ref: "#/components/schemas/Scenario"}]}}}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object, required: [yaml], properties: {yaml: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+  /api/v1/file:
+    parameters: [{name: path, in: query, required: true, description: "As lists give it, e.g. setups/render-dev.yaml", schema: {type: string}}]
+    get:
+      summary: A setup or scenario file as it is on disk, even if it doesn't load
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/TextFile"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    put:
+      summary: Replace the text of a setup or scenario file, to fix one that doesn't load
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/YamlText"}}}}
+      responses:
+        "200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/TextFile"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Invalid"}
   /api/v1/setups:
     get:
       summary: Every setup, and files that don't load
@@ -121,8 +145,9 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
     put:
       summary: Create or replace a setup (written to setups/<name>.yaml, or its existing file)
+      description: 'Send its JSON form, which changes an existing file only where it differs, or `{"yaml": "..."}` to save the text as it is.'
       parameters: [{$ref: "#/components/parameters/CreateOnly"}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Setup"}}}}
+      requestBody: {required: true, content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Setup"}, {$ref: "#/components/schemas/YamlText"}]}}}}
       responses:
         "200": {description: Replaced, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
         "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
@@ -135,6 +160,18 @@ paths:
         "204": {description: Deleted}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
+  /api/v1/setups/{name}/rename:
+    parameters: [{$ref: "#/components/parameters/Name"}]
+    post:
+      summary: Give a setup another name
+      description: Its file moves if it was named after the setup, and the scenarios that use it follow.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses:
+        "200": {description: Renamed, content: {application/json: {schema: {$ref: "#/components/schemas/SetupView"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Invalid"}
   /api/v1/scenarios:
     get:
       summary: Every scenario, and files that don't load
@@ -150,8 +187,8 @@ paths:
     put:
       summary: Create or replace a scenario
       parameters: [{$ref: "#/components/parameters/CreateOnly"}]
-      description: "`setup` may be a setup's name or file; it's stored as the file path."
-      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Scenario"}}}}
+      description: "`setup` may be a setup's name or file; it's stored as the file path. Send the JSON form, which changes an existing file only where it differs, or `{\"yaml\": \"...\"}` to save the text as it is."
+      requestBody: {required: true, content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Scenario"}, {$ref: "#/components/schemas/YamlText"}]}}}}
       responses:
         "200": {description: Replaced, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
         "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
@@ -163,6 +200,18 @@ paths:
       responses:
         "204": {description: Deleted}
         "404": {$ref: "#/components/responses/Error"}
+  /api/v1/scenarios/{name}/rename:
+    parameters: [{$ref: "#/components/parameters/Name"}]
+    post:
+      summary: Give a scenario another name
+      description: Its file moves if it was named after the scenario.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses:
+        "200": {description: Renamed, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioView"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Invalid"}
   /api/v1/runs:
     post:
       summary: Start a run
@@ -258,6 +307,8 @@ components:
       description: The setup or scenario is invalid; each problem is listed
       content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
   schemas:
+    TextFile: {type: object, required: [file, kind, yaml], properties: {file: {type: string}, kind: {type: string, enum: [Setup, Scenario]}, name: {type: string, description: If the file loads}, yaml: {type: string}}}
+    YamlText: {type: object, required: [yaml], properties: {yaml: {type: string}}}
     Error:
       type: object
       required: [error]

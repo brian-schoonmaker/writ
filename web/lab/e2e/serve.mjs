@@ -9,6 +9,8 @@ const [port = "8802", mcpPort = "8807"] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "../../..");
 const ws = mkdtempSync(join(tmpdir(), "writ-lab-e2e-"));
 cpSync(join(root, "scenarios"), ws, { recursive: true });
+// A file someone left broken, for yaml.spec.ts to fix.
+writeFileSync(join(ws, "setups/broken.yaml"), "kind: Setup\nname: [\n");
 process.stdout.write(`workspace ${ws}\n`);
 const fakemcp = join(root, "bin/fakemcp");
 const servers = join(mkdtempSync(join(tmpdir(), "writ-lab-e2e-servers-")), "servers.yaml");

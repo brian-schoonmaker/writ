@@ -228,3 +228,12 @@ table.compare td.cell.wait { background: var(--wait-bg); border-left-color: var(
 .param-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
 .param-head button { margin-left: auto; }
 .warn-hint { font-size: 13px; color: var(--wait); margin: 0; }
+
+/* Form and YAML */
+.toggle { display: inline-flex; }
+.toggle button:first-child { border-radius: 6px 0 0 6px; }
+.toggle button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.toggle button[aria-pressed="true"] { background: var(--code-bg); font-weight: 600; }
+.yaml-text { white-space: pre; overflow-x: auto; }
+.rename { flex-wrap: wrap; }
+.rename input { width: 220px; }

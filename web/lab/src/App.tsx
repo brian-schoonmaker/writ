@@ -9,6 +9,7 @@ import { RunsPage } from "./pages/Runs";
 import { RunPage } from "./pages/Run";
 import { ComparePage } from "./pages/Compare";
 import { TourPage } from "./pages/Tour";
+import { FixFilePage } from "./pages/FixFile";
 import { TryItPage } from "./pages/TryIt";
 
 function Account() {
@@ -71,6 +72,7 @@ export function App() {
           <Route path="/setups" element={<SetupsPage />} />
           <Route path="/setups/new" element={<SetupEditor />} />
           <Route path="/setups/:name" element={<SetupEditor />} />
+          <Route path="/file" element={<FixFilePage />} />
           <Route path="/compare" element={<ComparePage />} />
           <Route path="/try" element={<TryItPage />} />
           <Route path="/tour" element={<TourPage />} />

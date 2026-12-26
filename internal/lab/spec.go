@@ -295,8 +295,18 @@ type Expect struct {
 // Duration is a time.Duration written as "90s" or "2m" in files.
 type Duration struct{ time.Duration }
 
-// MarshalJSON implements json.Marshaler.
-func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
+// MarshalJSON implements json.Marshaler: "2m", as people write it, where
+// Go says "2m0s".
+func (d Duration) MarshalJSON() ([]byte, error) {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return json.Marshal(s)
+}
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (d *Duration) UnmarshalJSON(b []byte) error {

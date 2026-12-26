@@ -132,6 +132,16 @@ don't trust, also use a read-only credential.
 
 ## Editing
 
+- **Form or YAML.** Switch between them at the top of a setup or scenario. YAML
+  is the file itself, saved exactly as you type it; it's also a way to paste one
+  in. Both views edit the same draft.
+- **Saving keeps your file's style.** A change made in the form leaves comments,
+  key order, and quoting alone everywhere else. Blank lines are the exception:
+  they go when the file changes.
+- **Duplicate and Rename.** Renaming a setup also updates the scenarios that use
+  it. The file moves too if it was named after the setup or scenario.
+- **Fix broken files here.** A file that doesn't load is listed with the reason,
+  and **Open** edits its text.
 - **Mistakes show as you type.** Scopes, token lifetimes, policy values,
   arguments that aren't valid JSON, and agents the setup doesn't have all
   block Save and Run, with the reason. Scopes for another upstream are a
