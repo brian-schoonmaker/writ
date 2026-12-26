@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/e2e"
 )
@@ -127,5 +128,41 @@ steps:
 	e2e.Contains(t, body, `"name": "notes"`, `"type": "command"`, `"urls": true`)
 	if strings.Contains(body, stdioFake) {
 		t.Errorf("the command's arguments are shown: %s", body)
+	}
+}
+
+// Ctrl-C stops a scenario that's waiting for an approval nobody will give,
+// and doesn't start the ones after it.
+func TestStoppingAScenarioRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "scenarios"), os.DirFS("../../scenarios")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "scenarios", "00-waits.yaml"), `apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: waits
+setup: setups/render-prod-approval.yaml
+steps:
+  - call: {agent: deploy-bot, tool: list_services}
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {outcome: ok}
+`)
+	c := writCmd(dir, nil, "scenario", "run", "scenarios")
+	out := &syncBuffer{}
+	c.Stdout, c.Stderr = out, out
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(3*time.Second, func() { _ = c.Process.Signal(os.Interrupt) })
+	kill := time.AfterFunc(20*time.Second, func() { _ = c.Process.Kill() })
+	defer kill.Stop()
+	_ = c.Wait()
+	if code := c.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("exit %d, want 1 (-1: it had to be killed)", code)
+	}
+	e2e.Contains(t, out.String(), "FAIL waits", "stopped before it finished", "stopped after 1 of ")
+	if strings.Contains(out.String(), "scoped-tokens") {
+		t.Errorf("it went on to the next scenario:\n%s", out)
 	}
 }
