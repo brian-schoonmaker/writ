@@ -372,3 +372,38 @@ func TestCheckAgents(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Stopping a run (Ctrl-C, or the lab's time limit) ends it at once, even
+// while a step waits to see how an approval turns out.
+func TestStoppingARunThatWaitsForApproval(t *testing.T) {
+	setup := mustSetup(t, devSetup+"policy:\n  data:\n    upstreams:\n      render: {protected_action: approve}\n")
+	for name, tc := range map[string]struct {
+		stop func(context.Context) (context.Context, context.CancelFunc)
+		want string
+	}{
+		"stopped": {func(c context.Context) (context.Context, context.CancelFunc) { return context.WithCancel(c) }, "stopped"},
+		"too long": {func(c context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(c, 3*time.Second)
+		}, "took too long"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := tc.stop(t.Context())
+			defer cancel()
+			if name == "stopped" {
+				time.AfterFunc(2*time.Second, cancel)
+			}
+			res := lab.Run(ctx, setup, mustScenario(t, scenario(`
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+    expect: {outcome: denied}
+  - verifyAudit: {}
+`)), nil, nil)
+			if res.Passed || !strings.Contains(res.Error, tc.want) || res.DurationMS > 8_000 {
+				t.Errorf("passed=%v error=%q in %dms", res.Passed, res.Error, res.DurationMS)
+			}
+			if len(res.Steps) != 1 || res.Steps[0].Status != lab.StatusError {
+				t.Errorf("steps: %+v", res.Steps)
+			}
+		})
+	}
+}

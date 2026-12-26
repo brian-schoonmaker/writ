@@ -56,11 +56,14 @@ func scenarioCmd(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Once stopping, a second Ctrl-C ends the program as usual.
+	context.AfterFunc(ctx, stop)
 
-	failed := 0
+	ran, failed := 0, 0
 	enc := json.NewEncoder(os.Stdout)
 	for _, f := range files {
 		l, err := lab.LoadScenarioFile(f)
+		ran++
 		var res *lab.Result
 		if err != nil {
 			res = &lab.Result{Scenario: f, Error: err.Error(), Steps: []lab.StepResult{}}
@@ -80,7 +83,10 @@ func scenarioCmd(args []string) error {
 		}
 	}
 	if !*asJSON {
-		fmt.Printf("\n%d of %d scenarios passed.\n", len(files)-failed, len(files))
+		fmt.Printf("\n%d of %d scenarios passed.\n", ran-failed, len(files))
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("stopped after %d of %d scenario(s)", ran, len(files))
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d scenario(s) failed", failed)

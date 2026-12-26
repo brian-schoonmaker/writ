@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -153,12 +154,20 @@ func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Res
 			onStep(sr)
 		}
 		if ctx.Err() != nil {
-			res.Error = ctx.Err().Error()
+			res.Error = stopped(ctx)
 			res.Passed = false
 			break
 		}
 	}
 	return res
+}
+
+// stopped says why a run ended before its scenario did.
+func stopped(ctx context.Context) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "stopped: the run took too long"
+	}
+	return "stopped before it finished"
 }
 
 func failed(checks []Check) bool {
@@ -236,6 +245,7 @@ func (r *runner) step(ctx context.Context, st *Step, sr *StepResult) {
 	case st.Wait != nil:
 		select {
 		case <-ctx.Done():
+			sr.Error = stopped(ctx)
 		case <-time.After(st.Wait.Duration):
 		}
 	case st.Human != nil:
@@ -293,16 +303,20 @@ func (r *runner) call(ctx context.Context, st *Step, sr *StepResult) {
 					// scenario): keep waiting, and check it when it finishes.
 					delete(r.calls, name)
 					r.order = r.order[:len(r.order)-1]
-					cr := <-done
+					select {
+					case cr := <-done:
+						sr.Call = cr
+						sr.Checks = callChecks(st.Expect, cr, false)
+					case <-ctx.Done():
+						sr.Error = stopped(ctx)
+					}
 					cancel()
-					sr.Call = cr
-					sr.Checks = callChecks(st.Expect, cr, false)
 				}
 				return
 			}
 		case <-ctx.Done():
 			cancel()
-			sr.Error = ctx.Err().Error()
+			sr.Error = stopped(ctx)
 			return
 		}
 	}
@@ -478,7 +492,7 @@ func (r *runner) resolve(ctx context.Context, name string, p *pendingCall, appro
 		sr.Error = "the call didn't finish within 30s of the decision"
 	case <-ctx.Done():
 		p.cancel()
-		sr.Error = ctx.Err().Error()
+		sr.Error = stopped(ctx)
 	}
 }
 
@@ -524,7 +538,7 @@ func (r *runner) human(ctx context.Context, st *Step, sr *StepResult) {
 			sr.Error = fmt.Sprintf("nobody decided within %s", timeout)
 			return
 		case <-ctx.Done():
-			sr.Error = ctx.Err().Error()
+			sr.Error = stopped(ctx)
 			return
 		}
 	}
