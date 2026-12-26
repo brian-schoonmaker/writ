@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { HumanDecision } from "../components/HumanDecision";
 import { StepResultCard } from "../components/StepResultCard";
-import { Badge, Problems } from "../components/ui";
+import { Problems, RunBadge, RunError } from "../components/ui";
 import { tour, type TourStop } from "../lib/tour";
 import { useTitle } from "../lib/text";
 import { useRun } from "../lib/useRun";
@@ -18,11 +18,11 @@ function LiveRun({ id }: { id: string }) {
       {steps.map((s) => (
         <StepResultCard key={s.index} step={s} />
       ))}
-      {result?.error && <Problems error={result.error} title="The run couldn't start" />}
+      <RunError error={result?.error} stopped={result?.stopped} />
       {human && !result && <HumanDecision key={human.step} runId={id} prompt={human} />}
       {result ? (
         <p>
-          <Badge tone={result.passed ? "pass" : "block"}>{result.passed ? "✓ passed" : "✗ failed"}</Badge>{" "}
+          <RunBadge passed={result.passed} stopped={result.stopped} />{" "}
           <Link to={`/runs/${id}`}>Open this run</Link>
         </p>
       ) : (

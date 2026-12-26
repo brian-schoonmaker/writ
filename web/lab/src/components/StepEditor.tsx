@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import type { Expect, Step, Tool } from "../api/client";
 import {
   decisions,
@@ -13,8 +12,9 @@ import {
   withKind,
   type StepKind,
 } from "../lib/steps";
-import { formatJson, parseJsonObject, useTextDraft } from "../lib/useTextDraft";
-import { Badge, Field } from "./ui";
+import { exampleArgs } from "../lib/args";
+import { AgentField, AgentOptions, ArgsField, ToolField, ToolSummary } from "./CallFields";
+import { Field } from "./ui";
 
 interface Props {
   step: Step;
@@ -29,54 +29,6 @@ interface Props {
   onArgsError: (message: string) => void;
   onRemove: () => void;
   onMove: (delta: -1 | 1) => void;
-}
-
-/** Example arguments for a tool: its required parameters, empty. */
-export function exampleArgs(tool: Tool | undefined): Record<string, unknown> {
-  const schema = tool?.inputSchema as { required?: string[]; properties?: Record<string, { type?: string }> } | undefined;
-  const out: Record<string, unknown> = {};
-  for (const r of schema?.required ?? []) {
-    const t = schema?.properties?.[r]?.type;
-    out[r] = t === "number" || t === "integer" ? 0 : t === "boolean" ? false : "";
-  }
-  return out;
-}
-
-/** A JSON object field. Text that doesn't parse is reported, not sent. */
-function JsonObjectField({
-  value,
-  onChange,
-  onError,
-  label,
-}: {
-  value: Record<string, unknown>;
-  onChange: (v: Record<string, unknown>) => void;
-  onError: (message: string) => void;
-  label: string;
-}) {
-  const { text, error, edit } = useTextDraft(value, formatJson, parseJsonObject, onChange);
-  useEffect(() => {
-    if (!error) return;
-    onError(error);
-    return () => onError(""); // fixed, or the field is gone
-  }, [error]);
-  return (
-    <Field label={label} {...(error ? { hint: `Not valid JSON: ${error}` } : {})}>
-      <textarea className="mono" rows={Math.min(8, text.split("\n").length + 1)} value={text} aria-invalid={error !== ""} onChange={(e) => edit(e.target.value)} />
-    </Field>
-  );
-}
-
-/** The setup's agents as options, and the chosen one if the setup lacks it. */
-function AgentOptions({ agents, chosen }: { agents: string[]; chosen: string }) {
-  return (
-    <>
-      {chosen && !agents.includes(chosen) && <option value={chosen}>{chosen} (not in this setup)</option>}
-      {agents.map((a) => (
-        <option key={a}>{a}</option>
-      ))}
-    </>
-  );
 }
 
 function ExpectFields({ kind, expect, onChange }: { kind: StepKind; expect: Expect; onChange: (e: Expect) => void }) {
@@ -192,41 +144,12 @@ export function StepEditor({ step, index, count, agents, tools, callSteps, onCha
 
         {step.call && (
           <>
-            <Field label="As agent">
-              <select value={step.call.agent ?? ""} onChange={(e) => onChange({ ...step, call: { ...step.call!, agent: e.target.value } })}>
-                <option value="">anonymous (no token)</option>
-                <AgentOptions agents={agents} chosen={step.call.agent ?? ""} />
-              </select>
-            </Field>
-            <Field label="Tool">
-              <select
-                value={step.call.tool}
-                onChange={(e) => {
-                  const t = tools.find((x) => x.name === e.target.value);
-                  onChange({ ...step, call: { ...step.call!, tool: e.target.value, args: exampleArgs(t) } });
-                }}
-              >
-                <option value="">choose a tool…</option>
-                {step.call.tool && !tools.some((t) => t.name === step.call!.tool) && (
-                  <option value={step.call.tool}>
-                    {step.call.tool}
-                    {tools.length > 0 && " (not on this upstream)"}
-                  </option>
-                )}
-                {(["read", "write", "destructive", "unknown"] as const).map((cls) => {
-                  const group = tools.filter((t) => t.class === cls);
-                  return group.length === 0 ? null : (
-                    <optgroup key={cls} label={cls}>
-                      {group.map((t) => (
-                        <option key={t.name} value={t.name}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
-            </Field>
+            <AgentField agents={agents} value={step.call.agent ?? ""} onChange={(agent) => onChange({ ...step, call: { ...step.call!, agent } })} />
+            <ToolField
+              tools={tools}
+              value={step.call.tool}
+              onChange={(name) => onChange({ ...step, call: { ...step.call!, tool: name, args: exampleArgs(tools.find((t) => t.name === name)) } })}
+            />
           </>
         )}
 
@@ -330,6 +253,18 @@ export function StepEditor({ step, index, count, agents, tools, callSteps, onCha
             <Field label="Question for the person" hint="shown when the run pauses">
               <input value={step.human.prompt ?? ""} placeholder="Approve this deploy?" onChange={(e) => onChange({ ...step, human: { ...step.human!, prompt: e.target.value } })} />
             </Field>
+            <Field label="If nothing is waiting">
+              <select
+                value={step.human.ifWaiting ? "skip" : ""}
+                onChange={(e) => {
+                  const { ifWaiting: _old, ...h } = step.human!;
+                  onChange({ ...step, human: e.target.value ? { ...h, ifWaiting: true } : h });
+                }}
+              >
+                <option value="">the step fails</option>
+                <option value="skip">skip this step</option>
+              </select>
+            </Field>
             <Field label="Give up after" hint="default 10m">
               <input value={step.human.timeout ?? ""} placeholder="10m" onChange={(e) => onChange({ ...step, human: { ...step.human!, timeout: e.target.value } })} />
             </Field>
@@ -345,12 +280,8 @@ export function StepEditor({ step, index, count, agents, tools, callSteps, onCha
 
       {step.call && (
         <>
-          {tool && (
-            <p className="muted">
-              <Badge tone={tool.class}>{tool.class}</Badge> {tool.description?.split("\n")[0]}
-            </p>
-          )}
-          <JsonObjectField label="Arguments (JSON)" value={step.call.args ?? {}} onChange={(args) => onChange({ ...step, call: { ...step.call!, args } })} onError={onArgsError} />
+          {tool && <ToolSummary tool={tool} />}
+          <ArgsField key={step.call.tool} tool={tool} value={step.call.args ?? {}} onChange={(args) => onChange({ ...step, call: { ...step.call!, args } })} onError={onArgsError} />
         </>
       )}
 

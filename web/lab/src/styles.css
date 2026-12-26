@@ -216,3 +216,15 @@ table.compare td.cell.wait { background: var(--wait-bg); border-left-color: var(
 .tour-nav { justify-content: space-between; margin-top: 16px; }
 .tour-path { margin: 16px 0; }
 .tour-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* Try it */
+.try-form { display: grid; gap: 12px; }
+.try-form p, .try-form .notice { margin: 0; }
+.try-tried { scroll-margin-top: 64px; } /* clear of the top bar */
+.try-result { margin: 24px 0 8px; align-items: center; }
+.try-result h2 { margin: 0; }
+.params { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.param { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.param-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.param-head button { margin-left: auto; }
+.warn-hint { font-size: 13px; color: var(--wait); margin: 0; }

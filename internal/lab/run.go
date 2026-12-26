@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,8 +35,11 @@ type Result struct {
 	Started        time.Time    `json:"started"`
 	DurationMS     int64        `json:"durationMs"`
 	Steps          []StepResult `json:"steps"`
-	// Error is set when the run couldn't start (e.g. a bad setup).
+	// Error is set when the run couldn't start (e.g. a bad setup), or was
+	// stopped.
 	Error string `json:"error,omitempty"`
+	// Stopped: someone canceled the run, or it took too long.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // StepResult is what one step did and which expectations held.
@@ -119,6 +123,13 @@ func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Res
 		return res
 	}
 	sb, err := Start(ctx, setup, opts.Servers, log)
+	if ctx.Err() != nil {
+		if err == nil {
+			sb.Close()
+		}
+		res.Error, res.Stopped = stopped(ctx), true
+		return res
+	}
 	if err != nil {
 		res.Error = "start setup " + setup.Name + ": " + err.Error()
 		return res
@@ -154,7 +165,7 @@ func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Res
 			onStep(sr)
 		}
 		if ctx.Err() != nil {
-			res.Error = stopped(ctx)
+			res.Error, res.Stopped = stopped(ctx), true
 			res.Passed = false
 			break
 		}
@@ -475,13 +486,7 @@ func (r *runner) resolve(ctx context.Context, name string, p *pendingCall, appro
 		sr.Error = err.Error()
 		return
 	}
-	delete(r.calls, name)
-	for i, n := range r.order {
-		if n == name {
-			r.order = append(r.order[:i], r.order[i+1:]...)
-			break
-		}
-	}
+	r.forget(name)
 	select {
 	case cr := <-p.done:
 		p.cancel()
@@ -496,16 +501,25 @@ func (r *runner) resolve(ctx context.Context, name string, p *pendingCall, appro
 	}
 }
 
+// forget drops a call that no longer waits.
+func (r *runner) forget(name string) {
+	delete(r.calls, name)
+	r.order = slices.DeleteFunc(r.order, func(n string) bool { return n == name })
+}
+
 // human waits for a person in the console to decide the waiting call. A
 // person the approver policy refuses is told why, and the step keeps
 // waiting for someone who may decide.
 func (r *runner) human(ctx context.Context, st *Step, sr *StepResult) {
 	h := st.Human
+	name, p, errText := r.waiting(h.Step)
+	if p == nil && h.IfWaiting {
+		return
+	}
 	if r.inbox == nil {
 		sr.Error = "a person must decide this step: run the scenario in the lab console (writ lab)"
 		return
 	}
-	name, p, errText := r.waiting(h.Step)
 	if p == nil {
 		sr.Error = errText
 		return
@@ -533,6 +547,16 @@ func (r *runner) human(ctx context.Context, st *Step, sr *StepResult) {
 			d.reply <- DecisionReply{Accepted: true}
 			r.inbox.close()
 			r.resolve(ctx, name, p, d.Approve, d.By, d.Comment, st.Expect, sr)
+			return
+		case cr := <-p.done:
+			// The approval ran out (or the call failed) before anyone decided.
+			p.cancel()
+			r.forget(name)
+			sr.Call = cr
+			sr.Checks = append(sr.Checks, callChecks(st.Expect, cr, false)...)
+			if !st.Expect.wantsOutcome() {
+				sr.Error = "nobody decided before the approval timed out"
+			}
 			return
 		case <-deadline.C:
 			sr.Error = fmt.Sprintf("nobody decided within %s", timeout)

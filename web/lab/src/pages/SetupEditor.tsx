@@ -141,6 +141,11 @@ function Editor({ name }: { name?: string }) {
         </div>
         <div className="actions">
           {dirty && <span className="muted">Unsaved changes</span>}
+          {!isNew && me.can.run && (
+            <Link className="button" to={`/try?setup=${encodeURIComponent(name!)}`}>
+              Try it
+            </Link>
+          )}
           <button className="primary" onClick={() => save.mutate()} disabled={!me.can.edit || save.isPending || !dirty || !toSave?.name || problems.length > 0}>
             Save
           </button>

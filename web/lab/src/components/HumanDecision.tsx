@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type DecisionReply, type HumanPrompt } from "../api/client";
 import { useMe } from "../me";
+import { earliest, formatLeft, useCountdown } from "../lib/useCountdown";
 import { Field, Problems } from "./ui";
 
 const people = ["bob@example.com", "alice@example.com", "mallory@example.net"];
@@ -17,6 +18,7 @@ export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanP
   const [error, setError] = useState<unknown>(null);
   const [replies, setReplies] = useState<{ by: string; reply: DecisionReply }[]>([]);
   const a = prompt.approval ?? {};
+  const left = useCountdown(earliest(prompt.expires, a.expires));
   const resources = (a.resources ?? []) as { name?: string; id?: string; environmentId?: string }[];
 
   const decide = async (approve: boolean) => {
@@ -41,6 +43,11 @@ export function HumanDecision({ runId, prompt }: { runId: string; prompt: HumanP
         {resources.length > 0 && <> on {resources.map((r) => `${r.name ?? r.id}${r.environmentId ? ` in ${r.environmentId}` : ""}`).join(", ")}</>}.
       </p>
       {a.reasons && a.reasons.length > 0 && <p className="muted">Why it needs a person: {a.reasons.join("; ")}</p>}
+      {left !== undefined && (
+        <p className="muted">
+          Time left to decide: <strong role="timer">{formatLeft(left)}</strong>
+        </p>
+      )}
       <details>
         <summary className="muted">Arguments</summary>
         <pre className="response">{JSON.stringify(a.args ?? {}, null, 2)}</pre>

@@ -9,6 +9,7 @@ import { RunsPage } from "./pages/Runs";
 import { RunPage } from "./pages/Run";
 import { ComparePage } from "./pages/Compare";
 import { TourPage } from "./pages/Tour";
+import { TryItPage } from "./pages/TryIt";
 
 function Account() {
   const me = useMe();
@@ -52,6 +53,7 @@ export function App() {
         </NavLink>
         <nav aria-label="Main">
           <NavLink to="/tour">Tour</NavLink>
+          <NavLink to="/try">Try it</NavLink>
           <NavLink to="/scenarios">Scenarios</NavLink>
           <NavLink to="/setups">Setups</NavLink>
           <NavLink to="/compare">Compare</NavLink>
@@ -70,6 +72,7 @@ export function App() {
           <Route path="/setups/new" element={<SetupEditor />} />
           <Route path="/setups/:name" element={<SetupEditor />} />
           <Route path="/compare" element={<ComparePage />} />
+          <Route path="/try" element={<TryItPage />} />
           <Route path="/tour" element={<TourPage />} />
           <Route path="/tour/:n" element={<TourPage />} />
           <Route path="/runs" element={<RunsPage />} />

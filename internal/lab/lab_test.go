@@ -407,3 +407,35 @@ func TestStoppingARunThatWaitsForApproval(t *testing.T) {
 		})
 	}
 }
+
+// ifWaiting: the same scenario works whether or not policy holds the call.
+func TestHumanStepIfWaiting(t *testing.T) {
+	steps := func(service string) *lab.Scenario {
+		return mustScenario(t, scenario(`
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: `+service+`}}
+  - human: {ifWaiting: true}
+`))
+	}
+	res := lab.Run(t.Context(), mustSetup(t, approvalSetup), steps("srv-sim-staging-api"), nil, nil)
+	if !res.Passed || len(res.Steps) != 2 || res.Steps[0].Call.Outcome != "ok" || res.Steps[1].Call != nil {
+		t.Errorf("nothing waits: %s", res.MarshalIndent())
+	}
+	res = lab.Run(t.Context(), mustSetup(t, approvalSetup), steps("srv-sim-prod-api"), nil, nil)
+	if res.Passed || !strings.Contains(res.Steps[1].Error, "lab console") {
+		t.Errorf("a waiting call still needs a person: %s", res.MarshalIndent())
+	}
+}
+
+// A person can't decide an approval that has run out, so the step ends with
+// it and shows how the call ended.
+func TestHumanStepEndsWithItsApproval(t *testing.T) {
+	setup := mustSetup(t, devSetup+"policy:\n  data:\n    upstreams:\n      render: {protected_action: approve, approval_timeout_seconds: 1}\n")
+	for expect, want := range map[string]string{"": lab.StatusError, "\n    expect: {outcome: denied}": lab.StatusPassed} {
+		res := lab.RunWith(t.Context(), setup, mustScenario(t, scenario(`
+  - call: {agent: deploy-bot, tool: trigger_deploy, args: {serviceId: srv-sim-prod-api}}
+  - human: {}`+expect+"\n")), lab.Options{Human: lab.NewHumanInbox()})
+		if s := res.Steps[1]; s.Status != want || s.Call == nil || s.Call.Outcome != "denied" || res.DurationMS > 10_000 {
+			t.Errorf("expect %q: %s", expect, res.MarshalIndent())
+		}
+	}
+}

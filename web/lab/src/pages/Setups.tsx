@@ -46,6 +46,11 @@ export function SetupsPage() {
                 <span className="mono">{file}</span>
               </div>
             </div>
+            {me.can.run && (
+              <Link className="button" to={`/try?setup=${encodeURIComponent(setup.name)}`} aria-label={`Try ${setup.name}`}>
+                Try it
+              </Link>
+            )}
           </div>
         ))}
       </div>

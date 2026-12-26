@@ -14,6 +14,18 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={statusTone[status] ?? ""}>{label}</Badge>;
 }
 
+/** How a run ended. */
+export function RunBadge({ passed, stopped }: { passed?: boolean | undefined; stopped?: boolean | undefined }) {
+  if (stopped) return <Badge>■ stopped</Badge>;
+  return <Badge tone={passed ? "pass" : "block"}>{passed ? "✓ passed" : "✗ failed"}</Badge>;
+}
+
+/** Why a run ended early: it never started, or it was stopped. */
+export function RunError({ error, stopped }: { error?: string | undefined; stopped?: boolean | undefined }) {
+  if (!error) return null;
+  return stopped ? <p className="notice">This run was {error}.</p> : <Problems error={error} title="The run couldn't start" />;
+}
+
 /** Shows an error, with each problem of an invalid file. */
 export function Problems({ error, title }: { error: unknown; title?: string }) {
   if (!error) return null;

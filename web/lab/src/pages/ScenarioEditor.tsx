@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../me";
 import { api, type Scenario, type Step, type Validation } from "../api/client";
 import { StepEditor } from "../components/StepEditor";
 import { DraftNotes, Field, Loading, Problems } from "../components/ui";
 import { cleanStep, stepKinds, withKind, type StepKind, kindLabels } from "../lib/steps";
-import { allowsWrites, asServerSays, isReal, upstreamLabel, withClasses } from "../lib/scopes";
+import { allowsWrites, upstreamLabel } from "../lib/scopes";
+import { useTools } from "../lib/useTools";
+import type { ScenarioDraftState } from "../lib/tryit";
 import { useTitle } from "../lib/text";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 
@@ -47,9 +49,12 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
   const all = useQuery({ queryKey: ["scenarios"], queryFn: api.scenarios, enabled: isNew });
   const ran = useQuery({ queryKey: ["run", fromRun], queryFn: () => api.run(fromRun), enabled: fromRun !== "" });
 
-  const [draft, setDraft] = useState<Scenario | null>(isNew ? blank() : null);
-  const [setupName, setSetupName] = useState("");
-  const [dirty, setDirty] = useState(false);
+  // Another page (Try it) may hand over a draft to start from.
+  const handed = useLocation().state as ScenarioDraftState | null;
+  const given = isNew ? handed?.draft : undefined;
+  const [draft, setDraft] = useState<Scenario | null>(isNew ? (given ?? blank()) : null);
+  const [setupName, setSetupName] = useState(given?.setup ?? "");
+  const [dirty, setDirty] = useState(given !== undefined);
   const [validation, setValidation] = useState<Validation | null>(null);
   const [showYaml, setShowYaml] = useState(false);
 
@@ -57,7 +62,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
   // being typed in one has to stay with it.
   const nextId = useRef(1);
   const newIds = (n: number) => Array.from({ length: n }, () => nextId.current++);
-  const [ids, setIds] = useState<number[]>(() => newIds(1));
+  const [ids, setIds] = useState<number[]>(() => newIds(given?.steps.length ?? 1));
   const [argErrors, setArgErrors] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -84,16 +89,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
   }, [isNew, setupName, setups.data]);
 
   const setup = setups.data?.items.find((s) => s.setup.name === setupName)?.setup;
-  const tools = useQuery({
-    queryKey: ["tools", setup && asServerSays(setup.upstream)],
-    queryFn: () => (isReal(setup!.upstream) ? api.connect(asServerSays(setup!.upstream)) : api.tools(setup!.upstream.kind)),
-    // Asking a real server connects to it, which only people who may run can.
-    enabled: setup !== undefined && (!isReal(setup.upstream) || me.can.run === true),
-    staleTime: Infinity,
-    retry: false,
-  });
-
-  const offered = useMemo(() => (setup && tools.data ? withClasses(tools.data.tools, setup.upstream) : []), [setup, tools.data]);
+  const { tools: offered, error: toolsError } = useTools(setup);
 
   const toSave = useMemo(() => (draft ? cleaned({ ...draft, setup: setupName }) : null), [draft, setupName]);
 
@@ -251,7 +247,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
       </section>
 
       {setup && allowsWrites(setup) && <p className="notice warn">Runs can change things on {upstreamLabel(setup.upstream)}, a real server.</p>}
-      {tools.error && <Problems error={tools.error} title="Couldn't list the server's tools" />}
+      {toolsError !== null && <Problems error={toolsError} title="Couldn't list the server's tools" />}
 
       <h2>Steps</h2>
       <div className="list">

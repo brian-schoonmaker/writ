@@ -913,6 +913,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a run that's in progress
+         * @description The run ends where it is, with `stopped` in its result. Anything it already did on a
+         *     real server stays done.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stopping */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/decisions": {
         parameters: {
             query?: never;
@@ -1108,6 +1152,8 @@ export interface components {
                 prompt?: string;
                 /** @example 10m */
                 timeout?: string;
+                /** @description Do nothing if no call is waiting, instead of failing */
+                ifWaiting?: boolean;
             };
             expect?: {
                 /** @enum {string} */
@@ -1168,6 +1214,7 @@ export interface components {
             /** Format: date-time */
             started?: string;
             passed?: boolean;
+            stopped?: boolean;
             durationMs?: number;
             stepCount?: number;
             /** @description The run was of unsaved edits (scenarioSpec) */
@@ -1198,6 +1245,8 @@ export interface components {
             durationMs?: number;
             steps?: components["schemas"]["StepResult"][];
             error?: string;
+            /** @description It was canceled or took too long */
+            stopped?: boolean;
         };
         StepResult: {
             index?: number;
@@ -1323,6 +1372,11 @@ export interface components {
                 reasons?: string[];
                 agent?: string;
                 onBehalfOf?: string;
+                /**
+                 * Format: date-time
+                 * @description When the call is denied if nobody decides
+                 */
+                expires?: string;
             };
         };
         Decision: {

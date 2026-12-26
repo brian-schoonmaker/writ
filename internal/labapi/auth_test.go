@@ -135,6 +135,9 @@ func TestPolicyDecidesWhatEachPersonMayDo(t *testing.T) {
 	}
 
 	bob := signIn(t, ts, login, "bob@example.com")
+	if code, _ := call(t, carol, "POST", ts.URL+"/api/v1/runs/run_x/cancel", "{}"); code != http.StatusForbidden {
+		t.Errorf("a viewer cancels a run: %d", code)
+	}
 	if code, body := call(t, bob, "POST", ts.URL+"/api/v1/runs", `{"scenario":"scoped-tokens"}`); code != http.StatusAccepted {
 		t.Errorf("an operator may run: %d %s", code, body)
 	}

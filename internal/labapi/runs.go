@@ -43,6 +43,7 @@ type run struct {
 	// again (nil when a saved scenario ran).
 	Spec  *lab.Scenario `json:"scenarioSpec,omitempty"`
 	inbox *lab.HumanInbox
+	stop  context.CancelFunc
 	subs  []chan event
 }
 
@@ -59,6 +60,7 @@ type summary struct {
 	Setup      string    `json:"setup"`
 	Started    time.Time `json:"started"`
 	Passed     *bool     `json:"passed,omitempty"`
+	Stopped    bool      `json:"stopped,omitempty"`
 	DurationMS int64     `json:"durationMs,omitempty"`
 	StepCount  int       `json:"stepCount"`
 	// Unsaved: the run was of unsaved edits, not the saved scenario.
@@ -71,7 +73,7 @@ func (r *run) summary() summary {
 	s := summary{ID: r.ID, Status: r.Status, Scenario: r.Scenario, Setup: r.Setup, Started: r.Started, StepCount: len(r.Steps), Unsaved: r.Spec != nil}
 	if r.Result != nil {
 		p := r.Result.Passed
-		s.Passed, s.DurationMS = &p, r.Result.DurationMS
+		s.Passed, s.Stopped, s.DurationMS = &p, r.Result.Stopped, r.Result.DurationMS
 	}
 	return s
 }
@@ -163,12 +165,12 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rn := &run{ID: "run_" + randomID(), Status: RunRunning, Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []lab.StepResult{}, Spec: req.ScenarioSpec, inbox: lab.NewHumanInbox()}
+	ctx, stop := context.WithTimeout(context.Background(), runTimeout)
+	rn := &run{ID: "run_" + randomID(), Status: RunRunning, Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []lab.StepResult{}, Spec: req.ScenarioSpec, inbox: lab.NewHumanInbox(), stop: stop}
 	s.runs.add(rn)
 	go func() {
 		defer func() { <-s.runs.sem }()
-		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
-		defer cancel()
+		defer stop()
 		res := lab.RunWith(ctx, setup, sc, lab.Options{
 			Log:     s.Log,
 			Servers: s.Servers,
@@ -245,6 +247,24 @@ func (s *Server) resolveRun(req runRequest) (*lab.Scenario, *lab.Setup, int, err
 		setup = st
 	}
 	return sc, setup, 0, nil
+}
+
+// cancelRun stops a run where it is. What it already did stays done.
+func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
+	rn, ok := s.runs.get(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such run (the lab keeps the last 100)")
+		return
+	}
+	rn.mu.Lock()
+	finished := rn.Result != nil
+	rn.mu.Unlock()
+	if finished {
+		writeError(w, http.StatusConflict, "this run has already finished")
+		return
+	}
+	rn.stop()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, _ *http.Request) {
