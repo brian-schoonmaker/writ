@@ -144,7 +144,7 @@ What Writ doesn't defend against today, roughly in order of importance:
 
 1. **A compromised gateway** has the upstream credential, the token signing
    key, and the audit signing key. Short-lived upstream credentials limit
-   how long a stolen key is useful. The commercial roadmap's remote signing
+   how long a stolen key is useful. Remote signing
    (KMS or HSM) and off-host audit shipping would reduce the rest.
 2. **Results from a malicious upstream** go back to the agent unchanged,
    including any prompt injection in them. Writ controls what agents do

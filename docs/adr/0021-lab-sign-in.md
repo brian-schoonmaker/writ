@@ -41,8 +41,8 @@ means people other than its owner reach it over a network.
   session's email or empty. Approving as someone else gets 403, and the
   approver policy sees the real person.
 - **Hosts and origins.** Requests must name a loopback host or the lab's
-  public host. Writes must be JSON from the same origin (unchanged from
-  slice 17).
+  public host. Writes must be JSON from the same origin (as
+  before).
 
 ## Consequences
 

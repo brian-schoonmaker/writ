@@ -12,8 +12,8 @@ make build
 Each run starts its own sandboxed gateway (no Docker, nothing shared), so
 the scenarios are also regression tests: `go test ./internal/lab/` runs every
 file here. `make lab` serves them over an HTTP API, and the
-lab's web console edits and runs the same files. Saving through the API
-rewrites a file in a standard layout (comments aren't kept).
+lab's web console edits and runs the same files. Saving there
+keeps a file's comments and layout, except blank lines.
 
 | Scenario | Setup | Shows |
 |---|---|---|
@@ -26,6 +26,8 @@ rewrites a file in a standard layout (comments aren't kept).
 | `07-read-only-mode` | render-read-only | Read-only mode beats destructive scopes |
 | `08-tokens-required` | render-tokens-required | No token, no access |
 | `09-unclassified-tools` | fake-dev | Tools Writ can't classify are denied |
+| `10-untargeted-changes` | render-dev | Destructive tools that name no service are denied |
+| `11-revoked-while-waiting` | render-prod-approval | Approving a call whose token was revoked doesn't bring it back |
 
 ## Setup
 

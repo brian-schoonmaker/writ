@@ -4,7 +4,7 @@ Date: 2026-11-29 · Status: accepted
 
 ## Context
 
-Slice 11 put approvals behind SSO, but pending requests lived in one
+[ADR 0014](0014-approver-experience.md) put approvals behind SSO, but pending requests lived in one
 gateway's memory and the site ran inside that gateway. On Kubernetes that
 breaks down: a gateway can have several replicas, pods come and go, and
 every gateway would need its own site, OIDC client, and webhook secret.
@@ -17,7 +17,7 @@ every gateway would need its own site, OIDC client, and webhook secret.
   comment, resolvedAt).
 - **One approvals site for the cluster** (`writ approvals-site`, its own
   Deployment in `writ-system`) lists AccessRequests across namespaces and
-  writes decisions. It's the same site as slice 11 (SSO, links, approver
+  writes decisions. It's the same site (SSO, links, approver
   policy from the controller's bundle) behind a `Store` interface. It also
   sends the notifications (polling the list), so the webhook secret lives in
   one place rather than in every gateway.

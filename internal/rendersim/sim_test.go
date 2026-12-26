@@ -145,8 +145,8 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-// The end-to-end property of this slice: an agent with no Render key uses
-// Render's tools through the gateway, which injects the key.
+// An agent with no Render key uses Render's tools through the gateway, which
+// injects the key.
 func TestGatewayInjectsRenderKey(t *testing.T) {
 	ts := startSim(t)
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))

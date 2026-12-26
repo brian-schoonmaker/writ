@@ -4,7 +4,7 @@ Date: 2026-11-28 · Status: accepted
 
 ## Context
 
-Slice 5 needs rules like "agents may deploy to staging but not production."
+Policy needs rules like "agents may deploy to staging but not production."
 A `trigger_deploy` call carries only `serviceId`. Which environment the
 service is in lives in Render. Something has to look it up, and that lookup
 must not become a way around policy.

@@ -21,5 +21,5 @@ server and client halves of the proxy.
   updated 2026-11-28). With `GOTOOLCHAIN=auto`, older local toolchains
   download the pinned one automatically. The Docker build image is pinned to
   the same version.
-- Kubernetes controllers (slices 9–10) can use `controller-runtime` in the same
+- Kubernetes controllers can use `controller-runtime` in the same
   module and share policy and identity packages.

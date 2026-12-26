@@ -48,7 +48,7 @@ on a developer's machine and may later ship with production deployments.
 - **Approvals in scenarios go through the approver policy**, as on the
   approvals site, so the two-person rule and approver lists are testable.
   They're recorded as `via: lab`, distinct from SSO and admin decisions.
-- **The web console** (slices 17 to 19) will be React and TypeScript, built
+- **The web console** will be React and TypeScript, built
   with Vite into static files embedded in the Go binary. Users run one
   binary; only front-end development needs Node. It talks only to a
   versioned HTTP API (`/api/v1`, described by an OpenAPI document, with
@@ -75,7 +75,7 @@ on a developer's machine and may later ship with production deployments.
   approve or deny step finishes it, so scenarios never stall until a
   timeout by accident.
 
-## Update (slice 18)
+## Update
 
 The console is built (`make lab-ui`, or the Dockerfile's Node stage) rather
 than committed; a binary built without it serves the API and a page

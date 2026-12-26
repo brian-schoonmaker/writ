@@ -4,7 +4,7 @@ Date: 2026-11-29 · Status: accepted
 
 ## Context
 
-Agents never see upstream credentials (slice 2), but the gateway still
+Agents never see upstream credentials, but the gateway still
 held one long-lived key for the whole upstream, read once from an
 environment variable. Rotating it meant a restart, and a leaked key stayed
 valid until someone noticed. The roadmap's open question was whether

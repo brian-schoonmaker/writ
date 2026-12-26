@@ -1,0 +1,294 @@
+# Running a gateway
+
+How to run `writ serve` for real use: what it needs, every flag, and what to
+watch and back up. To look around first, use the [lab](lab.md). For what Writ
+protects against and what it doesn't, read the
+[threat model](threat-model.md).
+
+One gateway stands in front of one MCP server. Run one for each server your
+agents use.
+
+There are no published images or releases yet. Build from source:
+
+```sh
+make build                    # ./bin/writ
+docker build -t writ:dev .    # an image with writ and writ-controller
+```
+
+The commands below are run from the repository, with `bin` on your `PATH`.
+
+## A minimal gateway
+
+This puts Writ in front of an MCP server of your own, with policy, agent
+tokens, and an audit log:
+
+```sh
+mkdir -p data
+writ policy build -out data/policy.tar.gz
+
+cat > data/opa.yaml <<EOF
+bundles:
+  writ:
+    resource: file://$PWD/data/policy.tar.gz
+EOF
+
+export MCP_TOKEN=...          # the server's own credential, if it needs one
+writ serve \
+  -upstream-name tickets -upstream-url https://mcp.example.com/mcp -upstream-token-env MCP_TOKEN \
+  -policy-config data/opa.yaml \
+  -identity-dir data -audit-db data/audit.db \
+  -listen 127.0.0.1:8790 -admin-listen 127.0.0.1:9790
+```
+
+Then give an agent a token and point it at the gateway:
+
+```sh
+export WRIT_ADMIN_URL=http://localhost:9790 WRIT_ADMIN_TOKEN_FILE=data/admin-token
+writ token issue -agent triage-bot -for alice@example.com -scope tickets:read
+```
+
+The agent connects to `http://localhost:8790/mcp` and sends the token as
+`Authorization: Bearer …`. The name in the scope is the gateway's
+`-upstream-name`.
+
+**Before other machines can reach it**, put a reverse proxy with TLS in front
+of `-listen` (and `-approvals-listen`). Writ serves plain HTTP, and tokens are
+only as private as the connection. MCP sessions live in one process, so a proxy
+in front of several gateways has to keep each client on the same one.
+
+## Ports
+
+| Flag | Who connects | Paths |
+|---|---|---|
+| `-listen` | Agents | `/mcp`, `/healthz`, and `/token` with `-k8s-token-exchange`. Without this flag Writ speaks MCP over stdio. |
+| `-admin-listen` | Operators, on this machine | [The admin API](#the-admin-api). Keep it on loopback or a private network. |
+| `-approvals-listen` | Approvers, in a browser | The approvals site and its dashboard. |
+
+`/healthz` on the agents' port answers once the gateway has read the server's
+tools. `-ready-timeout` is how long it waits for that at startup (1 minute).
+
+## The upstream
+
+| Flag | Meaning |
+|---|---|
+| `-upstream-url` | The MCP server's streamable HTTP endpoint. |
+| `-upstream-cmd` | Or a command to run, speaking MCP over stdio. It runs as the gateway's user, so run a server you don't trust in its own container instead. |
+| `-upstream-env` | Variables to pass to that command, by name. It gets only `PATH`, `HOME`, and the like otherwise. |
+| `-upstream-name` | The name used in scopes, policy, and the audit log. |
+| `-upstream-preset render` | For [Render's MCP server](https://render.com/docs/mcp-server): its URL, its tools' classes, and looking up which environment a service is in. The key comes from `$RENDER_API_KEY`. |
+| `-upstream-tool-class` | What a tool does, as `NAME=read`, `write`, or `destructive`; repeat for more. It overrides the server's own label. Tools nobody describes are denied. |
+
+### Its credential
+
+Agents never see it. Pick one source:
+
+| Flag | Use it when |
+|---|---|
+| `-upstream-token-env` | The credential doesn't change while the gateway runs. |
+| `-upstream-token-file` | Something else rotates it: a Kubernetes Secret volume, Vault Agent. The file is read again when it changes. |
+| `-upstream-oauth-token-url` | A token service issues short-lived ones (OAuth client credentials). Also set `-upstream-oauth-client-id`, `-upstream-oauth-client-secret-env`, and `-upstream-oauth-scope` if it needs one. |
+
+With the last two, the gateway picks up a new credential without a restart, and
+if the server refuses the old one it fetches a new one and retries once. To
+rotate a key by hand: create the new one, replace the file, wait for
+`upstream credential rotated` in the log, then revoke the old one.
+
+## Policy
+
+`-policy-config` names an OPA configuration file, which says where the policy
+bundle comes from. `${VAR}` in it is replaced from the environment. Without it
+the gateway won't start, unless you pass `-no-policy`, which forwards every call
+from anyone.
+
+The rules are in `policies/writ/*.rego` and the settings in
+`policies/writ/data.json`:
+
+| Setting | Meaning |
+|---|---|
+| `allow_anonymous` | Whether calls without a Writ token are allowed. Keep it `false`. |
+| `default_mode` | `readwrite` or `readonly`, for upstreams without a `mode`. |
+| `upstreams.<name>.mode` | The same, for one upstream. |
+| `upstreams.<name>.protected_environments` | Environments where destructive calls are stopped. |
+| `upstreams.<name>.protected_action` | What happens to those calls: `deny`, or `approve` to ask a person. |
+| `upstreams.<name>.environments` | Names for environment IDs, such as Render's `evm-…`. |
+| `upstreams.<name>.approval_classes` | Kinds of tool that always wait for a person, such as `["destructive"]`. Works for any server. |
+| `upstreams.<name>.approval_timeout_seconds` | How long a call waits before it's denied. |
+| `approvers.<name>` | Who may approve: emails or `@domain`. `*` covers every upstream. Nobody, if it's missing. |
+| `lab_access` | Who may use a shared [lab](lab.md#running-it-for-a-team). |
+
+Change the settings, or put only what differs in a file and pass it with
+`-settings`. Test, then build:
+
+```sh
+writ policy test
+writ policy build -settings production.json -out bundle.tar.gz
+writ policy eval -upstream tickets -tool close_ticket -class destructive   # what would happen?
+```
+
+Publish the bundle to any HTTPS server that supports ETags, such as S3 or GCS;
+running gateways pick up a new one by themselves.
+[`production.example.yaml`](../deploy/opa/production.example.yaml) shows that
+setup, with decision logs. If a gateway can't evaluate the policy, it denies the
+call.
+
+## Agent tokens
+
+`-identity-dir` turns tokens on and holds the signing key and the list of issued
+tokens. Without it, tokens are refused.
+
+```sh
+writ token issue -agent deploy-bot -for alice@example.com -task "ship v2" -scope render:write -ttl 30m
+writ token list
+writ token revoke <id>
+writ report                 # what each agent may do and what it did, with narrower scopes to use
+```
+
+A scope is `<upstream>:read`, `:write`, or `:destructive`, each including the
+ones before it. Tokens last 15 minutes unless `-ttl` says otherwise, 24 hours at
+most. A token works on the gateway that issued it.
+
+## Approvals
+
+When policy says a person must decide, the call waits. There are two ways to
+decide:
+
+- **The approvals site**, for a team. Approvers sign in with your identity
+  provider (OpenID Connect).
+- **`writ approve <id> -as EMAIL`** or `writ deny`, for a gateway without the
+  site. The admin token is what's trusted; the name is only claimed.
+
+With neither `-admin-listen` nor a site, those calls are denied.
+
+```sh
+export WRIT_OIDC_CLIENT_SECRET=... WRIT_APPROVALS_WEBHOOK=https://hooks.slack.com/...
+writ serve ... \
+  -approvals-listen 127.0.0.1:8795 -approvals-url https://approvals.example.com \
+  -oidc-issuer https://accounts.google.com -oidc-client-id <id> \
+  -approvals-webhook-env WRIT_APPROVALS_WEBHOOK
+```
+
+Register `<approvals-url>/callback` as the redirect URI with your provider, and
+list the approvers in the policy. The person an agent acts for can't approve its
+calls.
+
+| Flag | Meaning |
+|---|---|
+| `-approvals-url` | The site's public address, used in links. |
+| `-oidc-issuer`, `-oidc-client-id`, `-oidc-client-secret-env` | Your identity provider and this site's registration with it. The secret comes from `$WRIT_OIDC_CLIENT_SECRET` by default. |
+| `-oidc-backchannel` | The provider's address for the gateway, when browsers use another one. |
+| `-approvals-webhook-env` | The variable holding a Slack-compatible webhook URL, told about each request and decision. |
+| `-approvals-site-link` | Links to your other sites, as `name=URL`. |
+| `-approval-timeout` | How long a call waits when policy doesn't say (2 minutes). |
+| `-approval-max-timeout` | The longest any call may wait (1 hour). |
+
+An agent's MCP client has its own timeout; make it longer than the approval's.
+Waiting requests are in memory, so a restart cancels them.
+
+## The audit log
+
+`-audit-db` records every call in a SQLite file. A call that can't be recorded
+isn't forwarded, so a full disk stops the gateway's work. Writ never deletes
+events: watch the file's size.
+
+```sh
+writ audit tail -url $WRIT_ADMIN_URL -f
+writ audit verify -url $WRIT_ADMIN_URL       # is the chain intact?
+```
+
+Each finished call is chained to the one before it and signed. To make that
+worth something against a person who can edit the file:
+
+- Keep the signing key on another volume, with `-audit-key`.
+- Send the gateway's log somewhere else. It includes the chain's latest position
+  (`audit head`), every minute by default (`-audit-head-interval`). Given one,
+  `writ audit verify -url … -head <seq>:<hash>` also notices missing recent events.
+
+To check a copy without trusting the gateway, save the public key ahead of time:
+
+```sh
+writ audit verify -db copy.db -public-key audit.pub
+```
+
+## Traces
+
+`-otel-endpoint` (or `$OTEL_EXPORTER_OTLP_ENDPOINT`) sends one trace for each
+call to an OpenTelemetry collector over OTLP/HTTP. `-otel-service` names the
+service (`writ-<upstream>` by default). Traces have no arguments or results, and
+each audit event has its trace ID.
+
+`-v` also logs every forwarded call.
+
+## The admin API
+
+The `writ` commands use it, and so can you. Every request needs the admin token,
+which the gateway writes to `admin-token` in `-identity-dir` at first start.
+`-admin-token-file` puts it elsewhere, and `$WRIT_ADMIN_TOKEN` sets it. Whoever
+has it can issue any token on this gateway.
+
+```sh
+curl -s -H "Authorization: Bearer $(cat data/admin-token)" "http://localhost:9790/audit/events?limit=3"
+```
+
+| Path | What |
+|---|---|
+| `GET`, `POST /tokens`, `POST /tokens/{id}/revoke` | Agent tokens |
+| `GET /approvals`, `POST /approvals/{id}/approve`, `…/deny` | Waiting calls. With an approvals site, decisions are only made there. |
+| `GET /audit/events`, `/audit/head`, `/audit/verify`, `/audit/public-key` | The audit log |
+| `GET /report/privileges` | The least-privilege report |
+| `GET /credentials` | The upstream credential's source, fingerprint, and expiry, never the credential |
+| `GET /healthz`, `/.well-known/jwks.json` | Open to anyone who can connect |
+
+The commands take the address from `-url` or `$WRIT_ADMIN_URL` (`writ audit`
+only from `-url`), and the token from `$WRIT_ADMIN_TOKEN`, `-admin-token-file`, or `$WRIT_ADMIN_TOKEN_FILE`.
+
+## What to back up
+
+| File | If you lose it |
+|---|---|
+| `audit.db` | The record of what agents did. Copy it with `sqlite3 audit.db ".backup copy.db"`, since recent events may be in `audit.db-wal`. |
+| `audit-signing.key` | A new key is made, and older signatures no longer match it. |
+| `signing.key`, `tokens.db` | Agents need new tokens. |
+| `admin-token` | A new one is made at the next start. |
+
+Two gateways can't share these files.
+
+## Kubernetes
+
+The controller runs a gateway for each `MCPUpstream` and gives them all the
+policy in the `WritPolicy` named `default`. To try it on a local cluster, with a
+simulated Render:
+
+```sh
+make kind-up         # a kind cluster with the controller and the demo
+make kind-forward    # gateway :8794, admin :9794, approvals :8795, sign-in :8796, inbox :8797
+make kind-down
+```
+
+For your own cluster, push the image to your registry, set it in
+`deploy/k8s/controller/deployment.yaml` (the image, and `-gateway-image`) and
+`deploy/k8s/approvals/deployment.yaml`, then:
+
+```sh
+kubectl apply -k deploy/k8s
+kubectl apply -k deploy/k8s/approvals     # after the ConfigMap and Secret below
+```
+
+- **An upstream**: see
+  [`mcpupstream-render.yaml`](../deploy/k8s/demo/mcpupstream-render.yaml). Its
+  credential is a Secret, mounted as a file, so updating the Secret rotates it.
+- **Policy**: see [`writpolicy.yaml`](../deploy/k8s/demo/writpolicy.yaml). It has
+  the settings above in camelCase. The demo allows anonymous calls; yours
+  shouldn't.
+- **Agents in the cluster need no secret.** A pod trades its projected
+  ServiceAccount token (audience `writ:<upstream>`) for a Writ token at the
+  gateway's `/token` (RFC 8693, `-k8s-token-exchange`). `serviceAccountGrants` on
+  the `MCPUpstream` says who gets which scopes.
+- **Approvals** are `AccessRequest` objects (`-k8s-approvals`), decided on one
+  site for the cluster, `writ approvals-site`. Its address, identity provider,
+  and webhook are in a ConfigMap and a Secret:
+  [`approvals-config.yaml`](../deploy/k8s/demo/approvals-config.yaml). The API
+  server lets nothing else approve a request.
+
+**Each gateway pod keeps its audit log, keys, and tokens in an `emptyDir`,** so
+they are lost when the pod is replaced, and each replica has its own. Collect the
+gateways' logs, and don't rely on this for records you have to keep.
