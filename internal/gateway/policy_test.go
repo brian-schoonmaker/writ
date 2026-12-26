@@ -23,31 +23,10 @@ import (
 // up, with e deciding every call.
 func policyGateway(t *testing.T, up upstream.Upstream, e policy.Engine, l audit.Log) *mcp.ClientSession {
 	t.Helper()
-	ctx := context.Background()
 	gw := gateway.New(up, quiet)
 	gw.EnableAudit(l)
 	gw.EnablePolicy(e)
-	t.Cleanup(func() { _ = gw.Close() })
-	if err := gw.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
 	return agentOf(t, gw)
-}
-
-// agentOf connects an agent to gw.
-func agentOf(t *testing.T, gw *gateway.Gateway) *mcp.ClientSession {
-	t.Helper()
-	ctx := context.Background()
-	st, ct := mcp.NewInMemoryTransports()
-	if _, err := gw.Server().Connect(ctx, st, nil); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "1.2"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cs.Close() })
-	return cs
 }
 
 // repoPolicy starts embedded OPA on the repo's policies, with data.json
@@ -186,10 +165,6 @@ func TestToolClassesReplaceTheUpstreams(t *testing.T) {
 	gw.SetResolver(seen)
 	gw.EnableAudit(db)
 	gw.EnablePolicy(repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readonly","upstreams":{}}`))
-	t.Cleanup(func() { _ = gw.Close() })
-	if err := gw.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	cs := agentOf(t, gw)
 
 	for tool, want := range map[string]struct {

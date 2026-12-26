@@ -4,7 +4,7 @@
 //
 // Setups and scenarios are files in a lab.Workspace; the API reads, writes,
 // validates, and runs them. Runs execute in sandboxed gateways
-// (lab.RunWith) and stream their steps as server-sent events.
+// (lab.Run) and stream their steps as server-sent events.
 //
 // The API can create agents' tokens and approve calls inside its
 // sandboxes, and it writes files, so it's an admin surface. Until it has

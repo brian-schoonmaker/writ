@@ -57,19 +57,7 @@ func TestCallIsOneTrace(t *testing.T) {
 	gw.Server().AddReceivingMiddleware(telemetry.Middleware("fake"))
 	gw.EnablePolicy(approvalEngine{timeout: 10 * time.Second})
 	gw.EnableApprovals(store, time.Minute, time.Hour)
-	t.Cleanup(func() { _ = gw.Close() })
-	if err := gw.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	st, ct := mcp.NewInMemoryTransports()
-	if _, err := gw.Server().Connect(ctx, st, nil); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "agent"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cs.Close() })
+	cs := agentOf(t, gw)
 
 	mu.Lock()
 	upstreamParents = nil // ignore initialize and tools/list

@@ -83,7 +83,7 @@ func TestRealServersAreReadOnlyByDefault(t *testing.T) {
 		"allowed":          {"policy: {data: {upstreams: {notes: {mode: readwrite}}}}", "read=ok write=ok"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			res := lab.RunWith(t.Context(), urlSetup(t, url, tc.policy), mustScenario(t, scenario(notesSteps)), lab.Options{Servers: urls})
+			res := lab.Run(t.Context(), urlSetup(t, url, tc.policy), mustScenario(t, scenario(notesSteps)), lab.Options{Servers: urls})
 			if got := outcomes(res); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
@@ -95,7 +95,7 @@ func TestRealServersAreReadOnlyByDefault(t *testing.T) {
 func TestApprovalOnARealServer(t *testing.T) {
 	url, _ := mcpServer(t, "")
 	setup := urlSetup(t, url, `policy: {data: {upstreams: {notes: {mode: readwrite, approval_classes: [write, destructive]}}, approvers: {notes: [bob@example.com]}}}`)
-	res := lab.RunWith(t.Context(), setup, mustScenario(t, scenario(`
+	res := lab.Run(t.Context(), setup, mustScenario(t, scenario(`
   - {name: write, call: {agent: bot, tool: create_item, args: {name: x}}, expect: {waits: true, decision: approve}}
   - {approve: {by: alice@example.com}, expect: {refused: true}}
   - {approve: {by: bob@example.com}, expect: {outcome: ok, approver: bob@example.com}}
@@ -108,7 +108,7 @@ func TestApprovalOnARealServer(t *testing.T) {
 func TestURLsNeedAllowing(t *testing.T) {
 	url, seen := mcpServer(t, "")
 	for _, s := range []*lab.Servers{nil, {}} {
-		res := lab.RunWith(t.Context(), urlSetup(t, url, ""), mustScenario(t, scenario(notesSteps)), lab.Options{Servers: s})
+		res := lab.Run(t.Context(), urlSetup(t, url, ""), mustScenario(t, scenario(notesSteps)), lab.Options{Servers: s})
 		if !strings.Contains(res.Error, "doesn't connect to servers by URL") {
 			t.Errorf("%+v", res)
 		}
@@ -296,7 +296,7 @@ name: real
 upstream: {kind: url, name: notes, url: "`+url+`", toolClasses: {`+tc.classes+`}}
 agents: [{name: bot, scopes: ["notes:destructive"]}]
 `+tc.policy)
-			res := lab.RunWith(t.Context(), s, mustScenario(t, scenario(`
+			res := lab.Run(t.Context(), s, mustScenario(t, scenario(`
   - {name: reset, call: {agent: bot, tool: reset_store}}
   - {name: read, call: {agent: bot, tool: list_items}}
 `)), lab.Options{Servers: &lab.Servers{AllowURLs: true}})

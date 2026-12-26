@@ -10,7 +10,7 @@ import { Badge, Field, Problems } from "./ui";
 const classes = ["read", "write", "destructive", "unknown"] as const;
 
 /** The tools a server offers, by what Writ takes them to do. */
-export function ToolSummary({ tools }: { tools: Tool[] }) {
+function ToolSummary({ tools }: { tools: Tool[] }) {
   const unknown = tools.filter((t) => t.class === "unknown").length;
   return (
     <div data-testid="tool-summary">

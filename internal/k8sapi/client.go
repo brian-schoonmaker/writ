@@ -70,12 +70,6 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("kubernetes API: %d %s", e.Code, e.Message) }
 
-// IsNotFound reports a 404.
-func IsNotFound(err error) bool {
-	var se *StatusError
-	return errors.As(err, &se) && se.Code == http.StatusNotFound
-}
-
 // Do sends a request with a JSON body (if in is non-nil) and decodes a JSON
 // response into out (if non-nil). contentType defaults to application/json.
 func (c *Client) Do(ctx context.Context, method, path, contentType string, in, out any) error {

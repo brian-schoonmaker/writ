@@ -68,7 +68,7 @@ func scenarioCmd(args []string) error {
 		if err != nil {
 			res = &lab.Result{Scenario: f, Error: err.Error(), Steps: []lab.StepResult{}}
 		} else {
-			res = lab.RunWith(ctx, l.Setup, l.Scenario, lab.Options{Servers: servers})
+			res = lab.Run(ctx, l.Setup, l.Scenario, lab.Options{Servers: servers})
 		}
 		if !res.Passed {
 			failed++

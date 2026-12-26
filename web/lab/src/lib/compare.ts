@@ -3,7 +3,7 @@
 import type { Result, StepResult } from "../api/client";
 import { plural } from "./text";
 
-export interface Cell {
+interface Cell {
   /** pass | block | wait | skip | error: how it's colored. */
   tone: string;
   summary: string;
@@ -14,7 +14,7 @@ export interface Cell {
   skipped?: boolean;
 }
 
-export interface Row {
+interface Row {
   index: number;
   name: string;
   cells: Cell[];

@@ -6,7 +6,7 @@ import { StatusBadge } from "./ui";
 const stageIcon: Record<Stage["status"], string> = { pass: "✓", block: "✗", wait: "…", skip: "–" };
 
 /** The path a call took through Writ, one tile per stage. */
-export function Pipeline({ stages }: { stages: Stage[] }) {
+function Pipeline({ stages }: { stages: Stage[] }) {
   return (
     <ol className="pipeline" aria-label="The call's path through Writ">
       {stages.map((s) => (

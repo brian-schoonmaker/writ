@@ -18,7 +18,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
-	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/fakeupstream"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
@@ -251,12 +250,6 @@ func (sb *Sandbox) Close() {
 
 // PolicyRevision is the revision of the sandbox's policy bundle.
 func (sb *Sandbox) PolicyRevision() string { return sb.revision }
-
-// Audit is the sandbox's audit log.
-func (sb *Sandbox) Audit() *audit.SQLite { return sb.stack.Audit }
-
-// Approvals is the sandbox's approval queue.
-func (sb *Sandbox) Approvals() *approval.Store { return sb.approvals }
 
 // errUnknownAgent is returned for a call as an agent the setup doesn't declare.
 var errUnknownAgent = errors.New("not an agent in the setup")

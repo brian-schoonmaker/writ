@@ -171,7 +171,13 @@ func (s *BundleServer) serveBundle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no valid policy bundle yet; see /status", http.StatusServiceUnavailable)
 		return
 	}
-	etag := `"` + rev + `"`
+	ServeBundle(w, r, tarball, rev)
+}
+
+// ServeBundle answers a bundle request the way production bundle services
+// do: with an ETag, and 304 when the client already has this revision.
+func ServeBundle(w http.ResponseWriter, r *http.Request, tarball []byte, revision string) {
+	etag := `"` + revision + `"`
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)

@@ -26,10 +26,11 @@ func newKey(t *testing.T) ed25519.PrivateKey {
 func chainOf(t *testing.T, n int, key ed25519.PrivateKey) (*SQLite, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "audit.db")
-	db, err := Open(path, WithSigningKey(key))
+	db, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db.SetSigningKey(key)
 	t.Cleanup(func() { _ = db.Close() })
 	ctx := context.Background()
 	for i := range n {
@@ -152,10 +153,11 @@ func TestSealOpenAndReopen(t *testing.T) {
 	}
 	_ = db.Close()
 
-	db, err := Open(path, WithSigningKey(key))
+	db, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db.SetSigningKey(key)
 	defer func() { _ = db.Close() }()
 	if db.Head().Seq != 2 {
 		t.Fatalf("head after reopen: %v", db.Head())

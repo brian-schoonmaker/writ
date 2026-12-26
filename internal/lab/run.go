@@ -108,13 +108,7 @@ type Options struct {
 }
 
 // Run starts a sandbox for setup, runs the scenario in it, and closes it.
-// onStep, if set, is called as each step finishes (for live views).
-func Run(ctx context.Context, setup *Setup, sc *Scenario, log *slog.Logger, onStep func(StepResult)) *Result {
-	return RunWith(ctx, setup, sc, Options{Log: log, OnStep: onStep})
-}
-
-// RunWith is Run with options.
-func RunWith(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Result {
+func Run(ctx context.Context, setup *Setup, sc *Scenario, opts Options) *Result {
 	log, onStep := opts.Log, opts.OnStep
 	res := &Result{Scenario: sc.Name, Setup: setup.Name, Started: time.Now(), Steps: []StepResult{}}
 	defer func() { res.DurationMS = time.Since(res.Started).Milliseconds() }()

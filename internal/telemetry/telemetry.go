@@ -110,11 +110,3 @@ func Middleware(upstream string) mcp.Middleware {
 		}
 	}
 }
-
-// TraceID is the current trace's ID, or "" when the call isn't traced.
-func TraceID(ctx context.Context) string {
-	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		return sc.TraceID().String()
-	}
-	return ""
-}
