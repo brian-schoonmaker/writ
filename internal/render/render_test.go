@@ -124,7 +124,8 @@ func TestProfileCorrectionsAndKeyTools(t *testing.T) {
 		"list_workspaces":              policy.Read, // corrected
 		"select_workspace":             policy.Read, // corrected
 		"list_services":                policy.Read,
-		"update_web_service":           policy.Read, // Render: returns a dashboard link only
+		"start_task_run":               policy.Destructive, // corrected
+		"start_flow_run":               policy.Destructive, // corrected
 		"create_web_service":           policy.Write,
 		"trigger_deploy":               policy.Destructive,
 		"update_environment_variables": policy.Destructive,

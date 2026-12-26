@@ -36,7 +36,7 @@ profile from MCP tool annotations and treats anything unannotated as
 |---|---|---|---|
 | 0 ✅ | Skeleton: module, CI, lint, fake upstream, `mcpprobe` | offline | `make test` green; `make probe` lists 5 tools with expected hints |
 | 1 ✅ | Pass-through proxy (generic adapter) | offline | Gateway on :8790 mirrors the upstream's tools exactly; calls, errors, and an upstream restart pass through |
-| 2 ✅ | Render adapter + Render simulator | offline / free account | Agent with no key uses all 53 Render tools via the gateway (simulator offline; `make render-real` for mcp.render.com) |
+| 2 ✅ | Render adapter + Render simulator | offline / free account | Agent with no key uses all 59 Render tools via the gateway (simulator offline; `make render-real` for mcp.render.com) |
 | 3 ✅ | Audit log (`writ audit tail`) | offline | Every call recorded (incl. unknown tools) with client, session, redacted args, outcome; fail-closed; readable via curl and `writ audit tail` |
 | 4 ✅ | Tool classes + policy (embedded OPA, bundles) | offline | Unclassified tools denied; switching Render to read-only in `policies/` denies `trigger_deploy` within ~2s, no restart |
 | 5 ✅ | Resource-aware Rego policies (protected environments) | offline | Staging deploy allowed, production deploy denied with service + environment named; unknown targets denied; Rego tests |

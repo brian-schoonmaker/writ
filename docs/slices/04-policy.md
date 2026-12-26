@@ -13,7 +13,7 @@ let operators put an upstream in read-only mode without restarting anything.
 
 | Piece | Where | Why it matters |
 |---|---|---|
-| Tool classes and profiles | `internal/policy/class.go`, `render.Profile()` | Generic profile reads MCP annotations (no annotations → unknown). The Render profile corrects `list_workspaces` and `select_workspace` to read. All 53 Render tools classify: 36 read, 9 write, 8 destructive. |
+| Tool classes and profiles | `internal/policy/class.go`, `render.Profile()` | Generic profile reads MCP annotations (no annotations → unknown). The Render profile corrects `list_workspaces` and `select_workspace` to read, and `start_task_run` and `start_flow_run` to destructive. All 59 Render tools classify: 36 read, 9 write, 14 destructive. |
 | Embedded OPA engine | `internal/policy/engine.go` | OPA Go SDK with standard OPA config. Waits for a bundle before serving; errors deny. |
 | Default policy | `policies/writ/authz.rego`, `policies/writ/data.json` | Denies unknown classes; per-upstream `readwrite` / `readonly` modes. 10 Rego tests. |
 | Bundles | `internal/policy/bundle.go` | Compiles before packaging; content-hash revisions; dev bundle server with ETags and last-good fallback. |

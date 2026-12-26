@@ -12,7 +12,7 @@ KIND_CLUSTER := writ
 KUBECONFIG_WRIT := $(CURDIR)/.writ/kubeconfig
 KUBECTL := kubectl --kubeconfig $(KUBECONFIG_WRIT)
 # Render MCP server commit the tool catalog is generated from.
-RENDER_MCP_COMMIT := eca26c531265
+RENDER_MCP_COMMIT := 7466dedd7a9a
 # Servers make start waits for. The gateway answers /healthz only once it has
 # synced the upstream's tools.
 READY_URLS := http://localhost:8181/status http://localhost:8090/mcp http://localhost:8790/healthz \

@@ -136,15 +136,21 @@ func (e CatalogEntry) Tool() *mcp.Tool {
 //     read-only.
 //   - select_workspace only chooses which workspace later calls in the same
 //     MCP session target; it changes nothing in the account.
+//   - start_task_run and start_flow_run run the workflow's code, in production
+//     if that's where it lives, like run_cron_job. Render marks that one
+//     destructive but not these.
 //
-// Without these, a read-only policy would block an agent from even finding
-// its workspace.
+// Without the first two, a read-only policy would block an agent from even
+// finding its workspace. Without the last two, a run in a protected environment
+// would need no approval.
 func Profile() policy.Profile {
 	return policy.Overrides{
 		Base: policy.AnnotationProfile{},
 		Tools: map[string]policy.Class{
 			"list_workspaces":  policy.Read,
 			"select_workspace": policy.Read,
+			"start_task_run":   policy.Destructive,
+			"start_flow_run":   policy.Destructive,
 		},
 	}
 }
