@@ -61,6 +61,10 @@ Upstreams:
 | `server` | A real MCP server from the `-servers` file ([lab docs](../docs/lab.md#testing-your-own-mcp-servers)) | `name`: which one |
 | `url` | Any streamable HTTP MCP server | `url`, and optionally `name` for scopes and policy (default `upstream`) |
 
+[`servers.yaml`](servers.yaml) lists a real server to try, `memory`, which the
+`memory` setup uses. No scenario here uses it, so running them all needs no
+network.
+
 Real servers (`server`, `url`) are read-only unless the setup sets
 `policy.data.upstreams.<name>.mode: readwrite`. On any upstream,
 `approval_classes: [write, destructive]` makes those calls wait for one of its

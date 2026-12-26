@@ -37,6 +37,22 @@ five minutes.
 A setup can stand in front of a real MCP server instead of a simulator, so you
 can see how Writ would treat it before you deploy anything.
 
+**One to start with.** `make lab` lists **memory**, the official MCP memory
+server ([scenarios/servers.yaml](../scenarios/servers.yaml)). It runs on your
+machine, needs no login, and labels its tools as read, write, or destructive.
+The `memory` setup puts Writ in front of it: `reader` can only read, `writer`
+can add notes, and `admin`'s deletes wait for bob. The first connection
+downloads it from npm. Each run starts with no notes.
+
+Make a scenario on that setup with these calls:
+
+| Agent | Tool | Arguments | Result |
+|---|---|---|---|
+| `writer` | `create_entities` | `{"entities": [{"name": "Writ", "entityType": "project", "observations": ["a test"]}]}` | ok |
+| `reader` | `read_graph` | `{}` | ok |
+| `writer` | `delete_entities` | `{"entityNames": ["Writ"]}` | denied |
+| `admin` | `delete_entities` | `{"entityNames": ["Writ"]}` | waits for bob |
+
 **By URL.** In a setup, choose **A server by URL…** and enter its streamable
 HTTP endpoint. If it needs a token, enter that too: the lab keeps it in memory
 until it stops, sends it only to that URL, and never writes it to a file.
@@ -59,7 +75,7 @@ servers:
 ```
 
 ```sh
-./bin/writ lab -servers servers.yaml
+./bin/writ lab -servers servers.yaml     # or add yours to scenarios/servers.yaml
 ./bin/writ scenario run -servers servers.yaml scenarios/
 ```
 
