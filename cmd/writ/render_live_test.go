@@ -8,10 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/e2e"
+	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 )
@@ -32,7 +31,7 @@ func TestLiveRender(t *testing.T) {
 	g := serveGateway(t, []string{"RENDER_API_KEY=" + key}, "-upstream-preset", "render", "-policy-config", p.config)
 	agent := e2e.Connect(t, g.mcp, g.issue(t, "-agent", "live-test", "-scope", "render:read"))
 
-	t.Run("the catalog matches", func(t *testing.T) { checkCatalog(t, agent) })
+	t.Run("the catalog matches", func(t *testing.T) { checkCatalog(t, g) })
 
 	t.Run("reads reach Render", func(t *testing.T) {
 		res := agent.Call("list_workspaces", "")
@@ -84,8 +83,9 @@ func TestLiveRender(t *testing.T) {
 }
 
 // checkCatalog compares Render's tools with internal/render/catalog.json: the
-// names, and the class that policy gives each.
-func checkCatalog(t *testing.T, agent *e2e.Agent) {
+// names, and the class that policy gives each. It asks the gateway's admin API,
+// since an agent is only shown what it may use.
+func checkCatalog(t *testing.T, g *testGateway) {
 	catalog, err := render.LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
@@ -96,12 +96,13 @@ func checkCatalog(t *testing.T, agent *e2e.Agent) {
 	}
 	var drift []string
 	n := 0
-	for tool, err := range agent.Tools(t.Context(), nil) {
-		if err != nil {
-			t.Fatal(err)
-		}
+	var offered struct{ Tools []gateway.ToolInfo }
+	if err := json.Unmarshal([]byte(g.adminGet(t, "/tools")), &offered); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range offered.Tools {
 		n++
-		class := render.Profile().Classify(&mcp.Tool{Name: tool.Name, Annotations: tool.Annotations})
+		class := tool.Class
 		if want, ok := known[tool.Name]; !ok {
 			drift = append(drift, tool.Name+": only at Render, "+string(class))
 		} else if class != want {

@@ -44,6 +44,9 @@ flowchart TB
 6. **Forward.** The gateway adds the upstream credential and sends the call on
    (`internal/upstream`), and the audit event is completed, chained, and signed.
 
+When an agent asks which tools there are, the gateway leaves out those that policy
+would refuse whatever the arguments, and those waiting for an operator to accept.
+
 `internal/gateway` runs these steps and `internal/stack` assembles them. Both
 `writ serve` and the lab use that same assembly, so what the lab shows is what a
 deployed gateway does.

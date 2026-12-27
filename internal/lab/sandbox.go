@@ -35,7 +35,6 @@ type Sandbox struct {
 	URL string
 
 	stack     *stack.Stack
-	profile   policy.Profile
 	dir       string
 	auditPath string
 	approvals *approval.Store
@@ -83,11 +82,6 @@ func Start(ctx context.Context, setup *Setup, servers *Servers, log *slog.Logger
 	if err != nil {
 		return nil, fmt.Errorf("upstream: %w", err)
 	}
-	sb.profile = policy.AnnotationProfile{}
-	if isRender {
-		sb.profile = render.Profile()
-	}
-	sb.profile = policy.Overrides{Base: sb.profile, Tools: setup.Upstream.ToolClasses}
 
 	sb.auditPath = filepath.Join(dir, "audit.db")
 	sb.stack, err = stack.Open(ctx, stack.Config{

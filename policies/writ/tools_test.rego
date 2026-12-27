@@ -1,0 +1,51 @@
+package writ.tools_test
+
+import data.writ.tools
+
+offered := [
+	{"name": "look", "class": "read"},
+	{"name": "add", "class": "write"},
+	{"name": "wipe", "class": "destructive"},
+	{"name": "odd", "class": "unknown"},
+]
+
+list(scopes) := {
+	"upstream": "render", "client": "test/1", "session": "s1", "tools": offered,
+	"agent": {"id": "bot", "token_id": "tok_1", "scopes": scopes},
+}
+
+hidden(request, settings) := object.keys(result) if {
+	result := tools.decision.hidden with input as request with data.writ.upstreams as {"render": settings}
+}
+
+test_hides_what_the_token_does_not_grant if {
+	hidden(list(["render:read"]), {}) == {"add", "wipe", "odd"}
+	hidden(list(["render:write"]), {}) == {"wipe", "odd"}
+	hidden(list(["*"]), {}) == {"odd"}
+	hidden(list(["other:*"]), {}) == {"look", "add", "wipe", "odd"}
+}
+
+test_says_why if {
+	result := tools.decision.hidden with input as list(["render:read"])
+	some reason in result.add
+	contains(reason, "(it grants: render:read)")
+}
+
+test_hides_changes_on_a_readonly_upstream if {
+	hidden(list(["*"]), {"mode": "readonly"}) == {"add", "wipe", "odd"}
+}
+
+# It depends on the target, which a list doesn't have.
+test_shows_what_only_some_calls_may_do if {
+	hidden(list(["*"]), {"protected_environments": ["production"]}) == {"odd"}
+}
+
+test_shows_what_needs_approval if {
+	hidden(list(["*"]), {"approval_classes": ["destructive"]}) == {"odd"}
+}
+
+test_hides_everything_without_a_token if {
+	anonymous := object.remove(list([]), ["agent"])
+	hidden(anonymous, {}) == {"look", "add", "wipe", "odd"} with data.writ.allow_anonymous as false
+	hidden(anonymous, {}) == {"odd"} with data.writ.allow_anonymous as true
+}

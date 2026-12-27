@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -258,6 +259,14 @@ func serveRender(t *testing.T, p *livePolicy, args ...string) *testGateway {
 	sim, _ := simulateRender(t)
 	return serveGateway(t, []string{"RENDER_API_KEY=" + simKey},
 		append([]string{"-upstream-preset", "render", "-upstream-url", sim + "/mcp", "-policy-config", p.config}, args...)...)
+}
+
+// logged waits for a line in the gateway's log, which reaches the test a moment
+// after the reply does.
+func (g *testGateway) logged(t *testing.T, pattern string) {
+	t.Helper()
+	re := regexp.MustCompile(pattern)
+	e2e.Eventually(t, 5*time.Second, "log line "+pattern, func() bool { return re.MatchString(g.log.String()) })
 }
 
 // cli runs a command against the gateway's admin API.

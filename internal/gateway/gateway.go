@@ -52,6 +52,7 @@ type Gateway struct {
 	// tokens re-checks a caller's token after an approval; set by HTTPHandler.
 	tokens tokenChecker
 	limits limiter
+	filter ToolFilter // nil: every tool that isn't held is shown
 
 	// pins has the accepted tool definitions; syncMu guards it and offered,
 	// and keeps an older list from replacing a newer one.
@@ -80,7 +81,7 @@ func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 		profile: policy.AnnotationProfile{},
 		pins:    &toolpin.Store{},
 	}
-	g.server.AddReceivingMiddleware(g.limitCalls, g.hideHeld)
+	g.server.AddReceivingMiddleware(g.limitCalls, g.listUsable)
 	return g
 }
 
@@ -239,18 +240,30 @@ func policyInput(upstreamName, tool string, class policy.Class, args map[string]
 		Args:      args,
 		Resources: []policy.Resource{},
 	}
-	if req.Extra != nil {
-		if id, ok := identity.FromTokenInfo(req.Extra.TokenInfo); ok {
-			in.Agent = &policy.Agent{ID: id.Agent, OnBehalfOf: id.OnBehalfOf, Task: id.Task, TokenID: id.TokenID, Scopes: id.Scopes}
-		}
-	}
-	if ss := req.Session; ss != nil {
-		in.Session = ss.ID()
-		if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
-			in.Client = strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/")
-		}
+	in.Agent = agentFrom(req.Extra)
+	if req.Session != nil {
+		in.Session, in.Client = describeSession(req.Session)
 	}
 	return in
+}
+
+// agentFrom is the verified caller, or nil if it sent no token.
+func agentFrom(extra *mcp.RequestExtra) *policy.Agent {
+	if extra == nil {
+		return nil
+	}
+	id, ok := identity.FromTokenInfo(extra.TokenInfo)
+	if !ok {
+		return nil
+	}
+	return &policy.Agent{ID: id.Agent, OnBehalfOf: id.OnBehalfOf, Task: id.Task, TokenID: id.TokenID, Scopes: id.Scopes}
+}
+
+func describeSession(ss *mcp.ServerSession) (id, client string) {
+	if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
+		client = strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/")
+	}
+	return ss.ID(), client
 }
 
 // authorize asks policy about a call and, if policy says so, a human. It

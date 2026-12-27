@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -292,20 +293,60 @@ func (g *Gateway) refuse(t ToolInfo) mcp.ToolHandler {
 	}
 }
 
-// hideHeld leaves held tools out of what agents see: a changed description is
-// the first thing an agent would read.
-func (g *Gateway) hideHeld(next mcp.MethodHandler) mcp.MethodHandler {
+// ToolFilter says which tools a caller could never use (*policy.OPA).
+type ToolFilter interface {
+	HiddenTools(ctx context.Context, in policy.ListInput) (map[string][]string, error)
+}
+
+// FilterTools leaves tools out of a caller's list if f says it could never use
+// them. Call it before serving.
+func (g *Gateway) FilterTools(f ToolFilter) { g.filter = f }
+
+// listUsable leaves out of what an agent sees the tools it can't use. Held ones
+// matter most: a changed description is the first thing an agent would read.
+// Calling a tool that isn't shown is refused all the same, with the reason.
+func (g *Gateway) listUsable(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		res, err := next(ctx, method, req)
-		if list, ok := res.(*mcp.ListToolsResult); ok && err == nil && list != nil {
-			shown := *list
-			shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *mcp.Tool) bool {
-				info, ok := g.tool(t.Name)
-				return !ok || info.held()
-			})
+		list, ok := res.(*mcp.ListToolsResult)
+		if !ok || err != nil || list == nil {
+			return res, err
+		}
+		shown := *list
+		// Another agent's list may differ, so no cache may share this one.
+		shown.CacheScope = "private"
+		shown.Tools = []*mcp.Tool{}
+		in := policy.ListInput{Upstream: g.up.Name(), Tools: []policy.ToolInput{}}
+		for _, t := range list.Tools {
+			if info, ok := g.tool(t.Name); ok && !info.held() {
+				shown.Tools = append(shown.Tools, t)
+				in.Tools = append(in.Tools, policy.ToolInput{Name: t.Name, Class: info.Class})
+			}
+		}
+		if g.filter == nil || len(in.Tools) == 0 {
 			return &shown, nil
 		}
-		return res, err
+		in.Agent = agentFrom(req.GetExtra())
+		if ss, ok := req.GetSession().(*mcp.ServerSession); ok {
+			in.Session, in.Client = describeSession(ss)
+		}
+		hidden, err := g.filter.HiddenTools(ctx, in)
+		if err != nil {
+			// Calls are still decided one by one, so this gives nothing away.
+			g.log.Warn("could not tell which tools the agent may use; showing them all", "error", err)
+			return &shown, nil
+		}
+		shown.Tools = slices.DeleteFunc(shown.Tools, func(t *mcp.Tool) bool { _, ok := hidden[t.Name]; return ok })
+		if len(shown.Tools) == 0 {
+			// It looks like a broken server from the agent's side.
+			who := caller{}
+			if in.Agent != nil {
+				who = caller{in.Agent.ID, in.Agent.OnBehalfOf}
+			}
+			first := in.Tools[0].Name
+			g.log.Warn("the agent may use none of the tools, so it was shown none", "caller", who.String(), "tool", first, "reasons", strings.Join(hidden[first], "; "))
+		}
+		return &shown, nil
 	}
 }
 

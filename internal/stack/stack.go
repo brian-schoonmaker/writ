@@ -135,6 +135,7 @@ func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
 			return nil, err
 		}
 		s.Gateway.EnablePolicy(s.Policy)
+		s.Gateway.FilterTools(s.Policy)
 		cfg.Log.Info("policy enabled")
 	}
 	return s, nil

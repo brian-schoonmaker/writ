@@ -195,6 +195,7 @@ Two choices behind that:
 | A signed hash chain for audit | A separate append-only service | Anyone can verify it offline, and nothing else has to run | It proves tampering but doesn't prevent it. The latest position must be kept elsewhere too |
 | SQLite for each gateway | A shared database | One file, no other service | One writer, so one replica when records must last |
 | Hold tools the server adds or changes | Believe the server each time it connects | A relabelled tool, or a description with instructions in it, would get past every rule | Someone has to look after a server is upgraded |
+| Show agents only the tools they could use | Show all, and refuse | Fewer wasted calls, and less for the model to read | A missing tool doesn't say why; the operator has to look |
 | Count each agent's calls in memory | A count shared by all replicas | No store for every call to wait on | With several replicas, an agent can get the limit from each |
 | Deny what can't be classified | Assume unlabelled tools are safe | A server can add a tool at any time | Someone has to label tools for servers that don't |
 

@@ -13,7 +13,7 @@ func TestServeLimitsAgents(t *testing.T) {
 	agent := e2e.Connect(t, g.mcp, g.issue(t, "-agent", "looper", "-scope", "fake:read"))
 	agent.MustCall(t, "list_items", "")
 	agent.MustFail(t, "list_items", "", "too many calls: the limit is 1 a minute for looper")
-	e2e.Contains(t, g.log.String(), "over the call limit", "caller=looper")
+	g.logged(t, `over the call limit.*caller=looper`)
 	e2e.Contains(t, g.ok(t, "audit", "tail", "-url", g.admin), "too many calls")
 
 	if out := writ(t, t.TempDir(), nil, append([]string{"serve", "-agent-waiting-approvals", "-1"}, args...)...); out.code == 0 {
