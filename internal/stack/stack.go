@@ -43,6 +43,8 @@ type Config struct {
 	// ToolsFile keeps the accepted tool definitions (default: tools.json in
 	// IdentityDir; without either they last as long as the stack).
 	ToolsFile string
+	// Limits is how much each agent may ask of the gateway.
+	Limits gateway.Limits
 	// Policy starts the policy engine. It runs after the audit log and
 	// tokens are open, so their errors come first and fast.
 	Policy func(context.Context) (*policy.OPA, error)
@@ -63,7 +65,11 @@ func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
 	if err := policy.CheckToolClasses(cfg.ToolClasses); err != nil {
 		return nil, err
 	}
+	if err := cfg.Limits.Check(); err != nil {
+		return nil, err
+	}
 	s := &Stack{Gateway: gateway.New(cfg.Upstream, cfg.Log)}
+	s.Gateway.SetLimits(cfg.Limits)
 	defer func() {
 		if err != nil {
 			_ = s.Close()

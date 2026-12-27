@@ -51,6 +51,7 @@ type Gateway struct {
 	approvalMax     time.Duration // cap on any timeout
 	// tokens re-checks a caller's token after an approval; set by HTTPHandler.
 	tokens tokenChecker
+	limits limiter
 
 	// pins has the accepted tool definitions; syncMu guards it and offered,
 	// and keeps an older list from replacing a newer one.
@@ -79,7 +80,7 @@ func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 		profile: policy.AnnotationProfile{},
 		pins:    &toolpin.Store{},
 	}
-	g.server.AddReceivingMiddleware(g.hideHeld)
+	g.server.AddReceivingMiddleware(g.limitCalls, g.hideHeld)
 	return g
 }
 
@@ -345,12 +346,20 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	if in.Agent != nil {
 		agent = *in.Agent
 	}
+	who := caller{agent.ID, agent.OnBehalfOf}
+	place := g.limits.startAsk(who, time.Now(), timeout)
+	if place == nil {
+		g.log.Warn("over the limit of waiting approvals; denying", "caller", who.String(), "tool", name)
+		return approval.Request{}, g.deny(ctx, name, fmt.Sprintf("approval required (%s), but the limit is %d waiting requests for %s, "+
+			"counting any it stopped waiting for; try again once they are decided or expire", why, g.limits.WaitingApprovals, who))
+	}
 	req, err := g.approvals.Submit(ctx, approval.Request{
 		Upstream: in.Upstream, Tool: name, Class: string(in.Tool.Class),
 		Args: shown, Hidden: hidden, Resources: resources, Reasons: d.Reasons,
 		Client: in.Client, Session: in.Session, Agent: agent.ID, OnBehalfOf: agent.OnBehalfOf,
 	}, timeout)
 	if err != nil {
+		g.limits.endAsk(who, place)
 		g.log.Error("could not create approval request; denying", "tool", name, "error", err)
 		return approval.Request{}, g.deny(ctx, name, "approval required, but the request could not be created")
 	}
@@ -360,6 +369,9 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 	final, err := g.approvals.Wait(ctx, req.ID)
 	if err != nil {
 		return approval.Request{}, g.deny(ctx, name, "approval "+req.ID+" could not be tracked: "+err.Error())
+	}
+	if final.Status != approval.Canceled {
+		g.limits.endAsk(who, place)
 	}
 	audit.SetApproval(ctx, req.ID, final.Approver)
 	span.SetAttributes(attribute.String("writ.approval.id", req.ID),

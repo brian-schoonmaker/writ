@@ -93,6 +93,16 @@ type GatewayStorage struct {
 	StorageClassName string `json:"storageClassName,omitempty"`
 }
 
+// AgentLimits says how much each agent may ask of a gateway, counted per person
+// it acts for. Each replica counts for itself. Zero is no limit.
+type AgentLimits struct {
+	// CallsPerMinute an agent may make (default 300).
+	CallsPerMinute *int32 `json:"callsPerMinute,omitempty"`
+	// WaitingApprovals is how many of its calls may wait for approval
+	// (default 10).
+	WaitingApprovals *int32 `json:"waitingApprovals,omitempty"`
+}
+
 // MCPUpstreamSpec describes an MCP server to put behind a Writ gateway.
 type MCPUpstreamSpec struct {
 	// URL is the upstream's streamable HTTP endpoint. Optional with the
@@ -111,6 +121,8 @@ type MCPUpstreamSpec struct {
 	// gateway accepts what the server offers at its first start, and forgets
 	// that with the pod unless it has storage.
 	ToolsConfigMap string `json:"toolsConfigMap,omitempty"`
+	// AgentLimits says how much each agent may ask of the gateway.
+	AgentLimits *AgentLimits `json:"agentLimits,omitempty"`
 	// Replicas of the gateway Deployment (default 1).
 	Replicas *int32 `json:"replicas,omitempty"`
 	// Storage keeps the gateway's audit log, keys, and issued tokens on a

@@ -31,7 +31,8 @@ flowchart TB
 1. **Identity.** The agent's token is checked: who it is, for whom it acts, and
    its scopes (`internal/identity`).
 2. **Audit.** The call is recorded before anything else happens to it. If it
-   can't be, it stops here (`internal/audit`).
+   can't be, it stops here (`internal/audit`). So does an agent that is over its
+   call limit.
 3. **Class and target.** Is the tool a read, a write, or destructive
    (`internal/policy`)? For Render, which service and environment does it touch
    (`internal/render`)?

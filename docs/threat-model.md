@@ -62,6 +62,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Tampering: a modified policy bundle | Bundles come from the operator's bundle server, a file, or the controller's CRD ([ADR 0007](adr/0007-opa-policy.md), [ADR 0012](adr/0012-kubernetes-controller.md)). Each decision records the bundle revision in the audit log. |
 | Unclassified or new upstream tools | Denied until classified. An unknown target resource (e.g. a service the resolver can't find) is denied too ([ADR 0008](adr/0008-resource-resolution.md)). |
 | A server that changes a tool after it was accepted: a new label, or a description with instructions for agents | The tool is hidden and refused until an operator accepts the change ([ADR 0028](adr/0028-pinned-tools.md)). The review shows invisible characters, and accepts only the definition it showed. |
+| An agent that floods the server, or asks for so many approvals that people stop reading them | Limits for each agent and the person it acts for. Hanging up on a request doesn't free its place ([ADR 0029](adr/0029-agent-limits.md)). |
 | A tool definition that crashes the gateway | Definitions MCP doesn't allow cost the server that tool only. |
 | Arguments the upstream reads differently than policy did | Duplicate keys and other ambiguous JSON are refused, and the upstream gets the arguments re-encoded from what policy judged ([ADR 0022](adr/0022-admin-token.md)). |
 | Destructive Render tools that name no service (Blueprints, workflows) | Denied: which environment they touch is unknown. |
@@ -164,8 +165,10 @@ What Writ doesn't defend against today, roughly in order of importance:
    doesn't say which operator acted.
 6. **A malicious cluster admin** can change the ValidatingAdmissionPolicy
    or the controller. Kubernetes trusts cluster admins, and so does Writ.
-7. **Denial of service**: Writ sets timeouts and limits approval waits, but
-   it doesn't rate-limit agents yet.
+7. **Denial of service**: each agent's calls and waiting approvals are limited,
+   but in memory for each replica. Refused calls still grow the audit log,
+   nothing limits new sessions or requests with bad tokens, and callers without
+   a token share one limit, so one of them can use it up for the rest.
 8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
    golangci-lint (including gosec), govulncheck, and `npm audit`. They only
    know published vulnerabilities, and nothing runs them between pushes.

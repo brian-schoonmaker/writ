@@ -171,7 +171,7 @@ func TestAcceptedToolsFromAConfigMap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := tempFile(t, "pinned.yaml", []byte(strings.Replace(string(b), "name: render\n", "name: pinned\n", 1)+"  toolsConfigMap: pinned-tools\n"))
+	manifest := tempFile(t, "pinned.yaml", []byte(strings.Replace(string(b), "name: render\n", "name: pinned\n", 1)+"  toolsConfigMap: pinned-tools\n  agentLimits: {callsPerMinute: 2}\n"))
 	t.Cleanup(func() {
 		kubectl(t, "delete", "-f", manifest, "--ignore-not-found")
 		kubectl(t, "-n", demo, "delete", "configmap", "pinned-tools")
@@ -183,4 +183,5 @@ func TestAcceptedToolsFromAConfigMap(t *testing.T) {
 	agent := e2e.Connect(t, forward(t, demo, gateway, "", "8080")+"/mcp", "")
 	agent.MustFail(t, "list_services", "", "changed this tool's definition")
 	agent.MustCall(t, "get_service", `{"serviceId":"srv-sim-staging-api"}`)
+	agent.MustFail(t, "get_service", `{"serviceId":"srv-sim-staging-api"}`, "the limit is 2 a minute")
 }

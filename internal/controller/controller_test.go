@@ -291,7 +291,8 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "fake", Namespace: "demo", UID: "u2"},
 		Spec: v1.MCPUpstreamSpec{URL: "http://mcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"},
-			ToolClasses: map[string]string{"search": "read", "purge": "destructive"}, ToolsConfigMap: "fake-tools"},
+			ToolClasses: map[string]string{"search": "read", "purge": "destructive"}, ToolsConfigMap: "fake-tools",
+			AgentLimits: &v1.AgentLimits{CallsPerMinute: ptr(int32(0))}},
 	}
 	c := newClient(t, up)
 	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
@@ -306,6 +307,9 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	}
 	if i := slices.Index(ctr.Args, "-upstream-tool-class=purge=destructive"); i < 0 || i+1 >= len(ctr.Args) || ctr.Args[i+1] != "-upstream-tool-class=search=read" {
 		t.Errorf("tool classes: %v", ctr.Args)
+	}
+	if !slices.Contains(ctr.Args, "-agent-calls-per-minute=0") || slices.ContainsFunc(ctr.Args, func(a string) bool { return strings.HasPrefix(a, "-agent-waiting-approvals") }) {
+		t.Errorf("limits: %v", ctr.Args)
 	}
 	if !slices.Contains(ctr.Args, "-tools-file=/etc/writ-tools/tools.json") ||
 		!slices.ContainsFunc(ctr.VolumeMounts, func(m corev1.VolumeMount) bool { return m.MountPath == "/etc/writ-tools" && m.ReadOnly }) ||
