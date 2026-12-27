@@ -78,6 +78,36 @@ tools. `-ready-timeout` is how long it waits for that at startup (1 minute).
 | `-upstream-preset render` | For [Render's MCP server](https://render.com/docs/mcp-server): its URL, its tools' classes, and looking up which environment a service is in. The key comes from `$RENDER_API_KEY`. |
 | `-upstream-tool-class` | What a tool does, as `NAME=read`, `write`, or `destructive`; repeat for more. It overrides the server's own label. Tools nobody describes are denied. |
 
+### When the server changes its tools
+
+A server can change what a tool says about itself, including the label that makes
+it read-only and the description that agents read. The gateway accepts the tools
+it finds at its first start. After that it **holds** any tool that is new or
+changed: agents don't see it, and calls to it are refused. The rest keep working.
+
+```sh
+writ tools list            # which are held
+writ tools diff            # what changed
+writ tools accept search   # shows it again, asks, and lets agents use it
+```
+
+`accept` takes several names, or `-all`; `-yes` skips the question. Held tools are
+also in the gateway's log (`tool held`) and on the dashboard. Expect this after you
+upgrade a server, and accept the tools once you've looked.
+
+| Flag | Meaning |
+|---|---|
+| `-tools-file` | Where the accepted definitions are. The default is `tools.json` in `-identity-dir`. Without either, they last until the gateway stops. |
+| `-tools-check-interval` | How often to look for changes (1 minute). It also looks when it connects, and before it forwards an approved call. |
+
+To review tools in Git instead, commit what `writ tools export` prints and start
+the gateway with `-tools-file`. It prints what the server offers now, including
+held tools, so review the difference before you merge it. The file is read again at
+each check.
+
+All this compares what a server says about a tool. It can't tell whether the tool
+does what it says.
+
 ### Its credential
 
 Agents never see it. Pick one source:
@@ -232,6 +262,7 @@ curl -s -H "Authorization: Bearer $(cat data/admin-token)" "http://localhost:979
 | Path | What |
 |---|---|
 | `GET`, `POST /tokens`, `POST /tokens/{id}/revoke` | Agent tokens |
+| `GET /tools`, `POST /tools/{name}/accept` | The server's tools, and accepting held ones |
 | `GET /approvals`, `POST /approvals/{id}/approve`, `…/deny` | Waiting calls. With an approvals site, decisions are only made there. |
 | `GET /audit/events`, `/audit/head`, `/audit/verify`, `/audit/public-key` | The audit log |
 | `GET /report/privileges` | The least-privilege report |
@@ -248,6 +279,7 @@ only from `-url`), and the token from `$WRIT_ADMIN_TOKEN`, `-admin-token-file`, 
 | `audit.db` | The record of what agents did. Copy it with `sqlite3 audit.db ".backup copy.db"`, since recent events may be in `audit.db-wal`. |
 | `audit-signing.key` | A new key is made, and older signatures no longer match it. |
 | `signing.key`, `tokens.db` | Agents need new tokens. |
+| `tools.json` | The next start accepts whatever tools the server offers then. |
 | `admin-token` | A new one is made at the next start. |
 
 Two gateways can't share these files.
@@ -296,12 +328,28 @@ spec:
   storage: {size: 10Gi}     # and storageClassName, if not the default
 ```
 
-Its audit log, keys, and issued tokens are then on a PersistentVolumeClaim called
-`writ-gw-<name>`. The claim stays when you delete the `MCPUpstream`, and one made
+Its audit log, keys, issued tokens, and accepted tools are then on a
+PersistentVolumeClaim called `writ-gw-<name>`. The claim stays when you delete the `MCPUpstream`, and one made
 again with the same name carries on from it, so delete the claim yourself once
 you no longer need the records. Such a gateway has one replica, and agents can't
 reach it for a few seconds while it's replaced.
 
-Without `storage`, all of that is lost when the pod is replaced, and with more
-than one replica each has its own. Either way the signing key is next to the log,
+To decide in Git which tools agents may use, name a ConfigMap that has them:
+
+```sh
+writ tools export > tools.json      # from a gateway you've checked
+kubectl -n my-namespace create configmap my-tools --from-file=tools.json
+```
+
+```yaml
+spec:
+  toolsConfigMap: my-tools
+```
+
+Tools that don't match it are [held](#when-the-server-changes-its-tools). Accept
+them by editing the ConfigMap, which takes a minute or two to reach the gateway.
+With neither this nor `storage`, a new pod accepts the tools it finds.
+
+Without `storage`, the audit log, keys, and tokens are lost when the pod is
+replaced, and with more than one replica each has its own. Either way the signing key is next to the log,
 so send the gateway's logs somewhere else to be able to notice missing events.

@@ -61,6 +61,8 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 |---|---|
 | Tampering: a modified policy bundle | Bundles come from the operator's bundle server, a file, or the controller's CRD ([ADR 0007](adr/0007-opa-policy.md), [ADR 0012](adr/0012-kubernetes-controller.md)). Each decision records the bundle revision in the audit log. |
 | Unclassified or new upstream tools | Denied until classified. An unknown target resource (e.g. a service the resolver can't find) is denied too ([ADR 0008](adr/0008-resource-resolution.md)). |
+| A server that changes a tool after it was accepted: a new label, or a description with instructions for agents | The tool is hidden and refused until an operator accepts the change ([ADR 0028](adr/0028-pinned-tools.md)). The review shows invisible characters, and accepts only the definition it showed. |
+| A tool definition that crashes the gateway | Definitions MCP doesn't allow cost the server that tool only. |
 | Arguments the upstream reads differently than policy did | Duplicate keys and other ambiguous JSON are refused, and the upstream gets the arguments re-encoded from what policy judged ([ADR 0022](adr/0022-admin-token.md)). |
 | Destructive Render tools that name no service (Blueprints, workflows) | Denied: which environment they touch is unknown. |
 | Malformed settings, or a fact missing from a lookup | Denied, not skipped: denials don't depend on values that only their message needs ([ADR 0023](adr/0023-safe-defaults.md)). |
@@ -176,9 +178,10 @@ What Writ doesn't defend against today, roughly in order of importance:
 11. **A real server's own tool annotations** decide what counts as read-only,
     in the lab and in `writ serve`, except for tools the operator has given a
     class (`-upstream-tool-class`, `toolClasses`). A server that lies about a
-    tool is believed, and a class goes by the tool's name, so it says nothing
-    about what a server later makes that tool do; use a read-only credential
-    for one you don't trust. In a shared lab, results from real servers show to
+    tool from the start is believed, and so is one that changes what a tool does
+    without changing what it says; use a read-only credential for one you don't
+    trust. On Kubernetes, without `storage` or `toolsConfigMap`, every new pod is
+    a new start. In a shared lab, results from real servers show to
     everyone who may view runs.
 12. **The lab doesn't audit its own users.** Runs live in memory, and who
     edited which file is left to version control. Saving a scenario writes

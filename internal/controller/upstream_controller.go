@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
+	"github.com/brian-schoonmaker/writ/internal/toolpin"
 )
 
 // Gateway pod ports. The admin listener binds to the pod's loopback only:
@@ -173,6 +174,11 @@ func (r *UpstreamReconciler) ensureStorage(ctx context.Context, up *v1.MCPUpstre
 // upstreamCredentialDir is where a gateway pod sees its upstream credential.
 const upstreamCredentialDir = "/etc/writ-upstream" //nolint:gosec // a mount path, not a credential
 
+// toolsDir is where a gateway pod sees the accepted tool definitions. The
+// gateway reads the file again when it checks for changes, so editing the
+// ConfigMap needs no restart.
+const toolsDir = "/etc/writ-tools"
+
 // GatewayClusterRole is bound in each gateway's namespace
 // (deploy/k8s/controller/rbac.yaml).
 const GatewayClusterRole = "writ-gateway"
@@ -296,6 +302,14 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 		mode := int32(0o440)
 		volumes = append(volumes, corev1.Volume{Name: "upstream-credential", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
 			SecretName: ref.Name, Items: []corev1.KeyToPath{{Key: ref.Key, Path: "token"}}, DefaultMode: &mode,
+		}}})
+	}
+
+	if name := up.Spec.ToolsConfigMap; name != "" {
+		args = append(args, "-tools-file="+toolsDir+"/"+toolpin.FileName)
+		mounts = append(mounts, corev1.VolumeMount{Name: "tools", MountPath: toolsDir, ReadOnly: true})
+		volumes = append(volumes, corev1.Volume{Name: "tools", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
+			LocalObjectReference: corev1.LocalObjectReference{Name: name},
 		}}})
 	}
 

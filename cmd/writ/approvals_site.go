@@ -25,6 +25,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
+	"github.com/brian-schoonmaker/writ/internal/stack"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 	"github.com/brian-schoonmaker/writ/internal/webui"
 )
@@ -136,12 +137,14 @@ func approvalsSite(args []string) error {
 // newDashboard gives the gateway's own approvals site a dashboard: its audit
 // log, least-privilege report, and upstream credential. Nil without an
 // audit log.
-func newDashboard(up upstream.Upstream, l *audit.SQLite, issuer *identity.Issuer) *approvalweb.Dashboard {
+func newDashboard(up upstream.Upstream, st *stack.Stack) *approvalweb.Dashboard {
+	l, issuer := st.Audit, st.Issuer
 	if l == nil {
 		return nil
 	}
 	d := &approvalweb.Dashboard{
 		Upstream: up.Name(),
+		Tools:    st.Gateway.Tools,
 		Events: func(ctx context.Context, n int) ([]audit.Event, error) {
 			return l.List(ctx, audit.Query{Limit: n})
 		},

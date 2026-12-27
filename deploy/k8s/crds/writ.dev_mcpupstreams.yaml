@@ -70,6 +70,12 @@ spec:
                   additionalProperties:
                     type: string
                     enum: [read, write, destructive]
+                toolsConfigMap:
+                  description: >-
+                    A ConfigMap whose tools.json has the accepted tool
+                    definitions (writ tools export). Other tools are held.
+                  type: string
+                  maxLength: 253
                 replicas:
                   type: integer
                   format: int32

@@ -22,6 +22,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
@@ -35,6 +36,7 @@ type API struct {
 	Upstream upstream.Upstream
 	Audit    *audit.SQLite
 	Issuer   *identity.Issuer
+	Tools    Tools
 	// Approvals are the calls waiting in this gateway's memory.
 	Approvals *approval.Store
 	// Approvers decides who may approve or deny here. Nil makes approvals
@@ -44,6 +46,12 @@ type API struct {
 	Log       *slog.Logger
 }
 
+// Tools are the upstream's tools (*gateway.Gateway).
+type Tools interface {
+	Tools() []gateway.ToolInfo
+	AcceptTool(name, digest, by string) (gateway.ToolInfo, error)
+}
+
 // Handler returns the API's routes:
 //
 //	GET  /healthz                    open
@@ -51,6 +59,8 @@ type API struct {
 //	POST /tokens                     {"agent", "onBehalfOf", "task", "scopes", "ttl": "15m", "issuedBy"}
 //	GET  /tokens[?all=1]             issued tokens (never the token strings)
 //	POST /tokens/{id}/revoke
+//	GET  /tools                      the upstream's tools, and which are held
+//	POST /tools/{name}/accept        {"digest", "by"}
 //	GET  /approvals?status=pending
 //	GET  /approvals/{id}
 //	POST /approvals/{id}/approve     {"approver", "comment"}
@@ -65,6 +75,10 @@ func (a *API) Handler() http.Handler {
 		private.HandleFunc("POST /tokens", a.issueToken)
 		private.HandleFunc("GET /tokens", a.listTokens)
 		private.HandleFunc("POST /tokens/{id}/revoke", a.revokeToken)
+	}
+	if a.Tools != nil {
+		private.HandleFunc("GET /tools", a.listTools)
+		private.HandleFunc("POST /tools/{name}/accept", a.acceptTool)
 	}
 	if a.Approvals != nil {
 		private.HandleFunc("GET /approvals", a.listApprovals)
@@ -182,6 +196,36 @@ func (a *API) jwks(w http.ResponseWriter, _ *http.Request) {
 		"kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig",
 		"kid": a.Issuer.Audience(), "x": base64.RawURLEncoding.EncodeToString(a.Issuer.PublicKey()),
 	}}})
+}
+
+// --- tools ---
+
+func (a *API) listTools(w http.ResponseWriter, _ *http.Request) {
+	httpx.JSON(w, http.StatusOK, map[string]any{"upstream": a.Upstream.Name(), "tools": a.Tools.Tools()})
+}
+
+// acceptTool takes the digest of the definition the operator saw, so that a
+// server can't swap it between the look and the decision. Like issuedBy on a
+// token, the operator's name is claimed.
+func (a *API) acceptTool(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Digest string `json:"digest"`
+		By     string `json:"by"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	t, err := a.Tools.AcceptTool(r.PathValue("name"), body.Digest, body.By)
+	switch {
+	case err == nil:
+		httpx.JSON(w, http.StatusOK, t)
+	case errors.Is(err, gateway.ErrNoSuchTool):
+		httpx.Error(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, gateway.ErrNotHeld), errors.Is(err, gateway.ErrUnusable), errors.Is(err, gateway.ErrToolChanged):
+		httpx.Error(w, http.StatusConflict, err.Error())
+	default:
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // --- approvals ---

@@ -19,6 +19,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/devidp"
 	"github.com/brian-schoonmaker/writ/internal/e2e"
+	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
@@ -343,6 +344,12 @@ func withDashboard(t *testing.T, e *env, pol approval.ApproverPolicy) {
 			return privilege.Report{Upstream: "render", Agents: []privilege.Agent{{Agent: "greedy-bot", Granted: "destructive", Used: "read", Verdict: "over-privileged",
 				Suggestion: []privilege.Suggestion{{Summary: "Narrow it to render:read.", Command: "writ token issue -agent greedy-bot -scope render:read"}}}}}, nil
 		},
+		Tools: func() []gateway.ToolInfo {
+			return []gateway.ToolInfo{
+				{Name: "calm_tool", Status: gateway.ToolAccepted, Class: policy.Read},
+				{Name: "sly_tool", Status: gateway.ToolChanged, Class: policy.Read, AcceptedClass: policy.Destructive},
+			}
+		},
 		Credential: func() *upstream.CredentialStatus {
 			return &upstream.CredentialStatus{Source: "oauth http://sts/oauth/token", Fingerprint: "abc123def456", Refreshes: 3}
 		},
@@ -366,12 +373,16 @@ func TestDashboard(t *testing.T) {
 		`Approved by a human, 24h</div><div class="figure">1`, //
 		`Waiting for approval</div><div class="figure">1</div>`,
 		"greedy-bot", "over-privileged", "writ token issue -agent greedy-bot -scope render:read",
+		"sly_tool", "was destructive, now read", "writ tools accept",
 		"abc123def456", "deploy-bot for alice", "bob@example.com",
 		`<td class="why">render is &lt;read-only&gt;</td>`, // why it was denied
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
+	}
+	if strings.Contains(html, "calm_tool") {
+		t.Error("the dashboard lists a tool that needs no review")
 	}
 	if strings.Contains(html, "rnd_") {
 		t.Error("the dashboard must never show a credential")

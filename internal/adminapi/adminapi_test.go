@@ -16,6 +16,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/adminapi"
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -40,7 +41,7 @@ func newAPI(t *testing.T) (*adminapi.API, *httptest.Server) {
 	t.Cleanup(func() { _ = db.Close() })
 	t.Setenv("ADMINAPI_TEST_KEY", "rnd_upstream_secret")
 	api := &adminapi.API{
-		Token: adminToken, Issuer: iss, Audit: db, Approvals: approval.NewStore(),
+		Token: adminToken, Issuer: iss, Audit: db, Approvals: approval.NewStore(), Tools: &fakeTools{},
 		Upstream: &upstream.HTTP{ID: "render", Credentials: upstream.EnvToken{Var: "ADMINAPI_TEST_KEY"}},
 		Log:      slog.New(slog.DiscardHandler),
 	}
@@ -77,6 +78,7 @@ var endpoints = []struct{ method, path string }{
 	{"POST", "/tokens"}, {"GET", "/tokens"}, {"POST", "/tokens/tok_x/revoke"},
 	{"GET", "/approvals"}, {"GET", "/approvals/apr-x"}, {"POST", "/approvals/apr-x/approve"}, {"POST", "/approvals/apr-x/deny"},
 	{"GET", "/audit/events"}, {"GET", "/audit/head"}, {"GET", "/audit/verify"}, {"GET", "/audit/public-key"},
+	{"GET", "/tools"}, {"POST", "/tools/x/accept"},
 	{"GET", "/report/privileges"}, {"GET", "/credentials"}, {"GET", "/no-such-page"}, {"GET", "/"},
 }
 
@@ -124,6 +126,50 @@ func TestBrowsersAreRefused(t *testing.T) {
 		if code, _ := do(t, "GET", ts.URL+"/tokens", "", h); code != http.StatusForbidden {
 			t.Errorf("%s: %d, want 403", name, code)
 		}
+	}
+}
+
+// fakeTools has one held tool, "look", with digest "d1".
+type fakeTools struct{ by string }
+
+func (*fakeTools) Tools() []gateway.ToolInfo {
+	return []gateway.ToolInfo{{Name: "look", Status: gateway.ToolChanged, Digest: "d1"}}
+}
+
+func (f *fakeTools) AcceptTool(name, digest, by string) (gateway.ToolInfo, error) {
+	switch {
+	case name == "a/b":
+		return gateway.ToolInfo{}, gateway.ErrNotHeld
+	case name != "look":
+		return gateway.ToolInfo{}, gateway.ErrNoSuchTool
+	case digest != "d1":
+		return gateway.ToolInfo{}, gateway.ErrToolChanged
+	}
+	f.by = by
+	return gateway.ToolInfo{Name: name, Status: gateway.ToolAccepted}, nil
+}
+
+func TestTools(t *testing.T) {
+	api, ts := newAPI(t)
+	if code, out := do(t, "GET", ts.URL+"/tools", "", bearer(adminToken)); code != http.StatusOK || !strings.Contains(out, `"changed"`) {
+		t.Errorf("list: %d %s", code, out)
+	}
+	for _, tc := range []struct {
+		name, body string
+		code       int
+	}{
+		{"look", `{"digest":"d0","by":"bob"}`, http.StatusConflict},
+		{"look", `{}`, http.StatusConflict}, // saying what you looked at isn't optional
+		{"nope", `{"digest":"d1"}`, http.StatusNotFound},
+		{"a%2Fb", `{"digest":"d1"}`, http.StatusConflict}, // servers choose the names
+		{"look", `{"digest":"d1","by":"bob"}`, http.StatusOK},
+	} {
+		if code, out := do(t, "POST", ts.URL+"/tools/"+tc.name+"/accept", tc.body, bearer(adminToken)); code != tc.code {
+			t.Errorf("accept %s %s: %d %s, want %d", tc.name, tc.body, code, out, tc.code)
+		}
+	}
+	if by := api.Tools.(*fakeTools).by; by != "bob" {
+		t.Errorf("accepted by %q", by)
 	}
 }
 
