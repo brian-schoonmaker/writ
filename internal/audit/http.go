@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 )
 
 // Handler serves events as JSON:
 //
-//	GET /audit/events?limit=20&after=41&tool=trigger_deploy&outcome=ok
+//	GET /audit/events?limit=20&after=41&tool=trigger_deploy&outcome=ok&since=2026-01-31T00:00:00Z
 //
 // The admin API (package adminapi) puts it behind the admin token.
 func Handler(l Log) http.Handler {
@@ -44,6 +45,11 @@ func parseQuery(r *http.Request) (Query, error) {
 	if s := v.Get("after"); s != "" {
 		if q.AfterID, err = strconv.ParseInt(s, 10, 64); err != nil || q.AfterID < 0 {
 			return q, fmt.Errorf("after must be a non-negative integer")
+		}
+	}
+	if s := v.Get("since"); s != "" {
+		if q.Since, err = time.Parse(time.RFC3339, s); err != nil {
+			return q, fmt.Errorf("since must be a time like 2026-01-31T00:00:00Z")
 		}
 	}
 	return q, nil

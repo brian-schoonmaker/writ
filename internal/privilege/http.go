@@ -43,10 +43,9 @@ func Build(ctx context.Context, upstream string, l audit.Log, tokens Tokens, win
 	until := now().UTC()
 	since := until.Add(-window)
 	var events []audit.Event
-	err := audit.Each(ctx, l, func(ev audit.Event) {
-		if !ev.Time.Before(since) {
-			events = append(events, ev)
-		}
+	err := audit.Each(ctx, l, since, func(ev audit.Event) error {
+		events = append(events, ev)
+		return nil
 	})
 	if err != nil {
 		return Report{}, fmt.Errorf("read audit log: %w", err)

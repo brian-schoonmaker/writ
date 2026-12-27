@@ -70,6 +70,7 @@ deployed gateway does.
 | `internal/policy`, `policies/` | The OPA engine and bundles; the rules, their tests, and the default settings |
 | `internal/identity` | Agent tokens |
 | `internal/audit`, `privilege` | The audit log, and the least-privilege report made from it |
+| `internal/replay` | Asking a changed policy about past calls |
 | `internal/approval`, `approvalweb`, `notify` | Waiting calls, the site where people decide, and messages about them |
 | `internal/oidc`, `websession` | Browser sign-in, for the approvals site and the lab |
 | `internal/adminapi` | The operators' API |

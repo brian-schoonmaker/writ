@@ -26,6 +26,7 @@ commands:
   build   package a policy directory as an OPA bundle (bundle.tar.gz)
   serve   serve a policy directory as an OPA bundle service (development)
   eval    evaluate one tool call against a policy directory
+  replay  show which past calls a policy directory would treat differently
 
 All commands default to -dir policies.
 
@@ -47,6 +48,8 @@ func policyCmd(args []string) error {
 		return policyServe(args[1:])
 	case "eval":
 		return policyEval(args[1:])
+	case "replay":
+		return policyReplay(args[1:])
 	default:
 		fmt.Fprint(os.Stderr, policyUsage)
 		return fmt.Errorf("unknown policy command %q", args[0])
@@ -131,6 +134,7 @@ func policyEval(args []string) error {
 	argsJSON := fs.String("args", "{}", "tool arguments as a JSON object")
 	resourcesJSON := fs.String("resources", "[]", `resolved targets as a JSON array, e.g. [{"type":"service","id":"srv-1","environmentId":"evm-1","resolved":true}]`)
 	scopes := fs.String("scope", "*", "the calling agent's token scopes, comma-separated")
+	settings := fs.String("settings", "", settingsHelp)
 	anonymous := fs.Bool("anonymous", false, "evaluate a call without a token")
 	_ = fs.Parse(args)
 	if *tool == "" || *class == "" {
@@ -150,7 +154,7 @@ func policyEval(args []string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	engine, _, err := policy.NewOPAFromFS(ctx, os.DirFS(*dir), "writ-policy-eval")
+	engine, _, err := policy.NewOPAFromDir(ctx, *dir, *settings, "writ-policy-eval")
 	if err != nil {
 		return err
 	}

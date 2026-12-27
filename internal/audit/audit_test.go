@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
 )
@@ -196,12 +197,13 @@ func TestEachPagesFromTheStart(t *testing.T) {
 	}
 	var n int
 	var last int64
-	err = audit.Each(ctx, db, func(ev audit.Event) {
+	err = audit.Each(ctx, db, time.Time{}, func(ev audit.Event) error {
 		if ev.ID <= last {
 			t.Fatalf("out of order: %d after %d", ev.ID, last)
 		}
 		last = ev.ID
 		n++
+		return nil
 	})
 	if err != nil || n != 2501 || last != 2501 {
 		t.Fatalf("n=%d last=%d err=%v", n, last, err)
@@ -224,5 +226,49 @@ func TestReviewShowsEverythingOrSaysSo(t *testing.T) {
 	}
 	if _, _, err := audit.Review(map[string]any{"id": strings.Repeat("a", audit.MaxReviewBytes)}); !errors.Is(err, audit.ErrTooLongToReview) {
 		t.Errorf("arguments nobody can read in full must be refused, got %v", err)
+	}
+}
+
+func TestEachSince(t *testing.T) {
+	db, err := audit.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx := context.Background()
+	since := time.Date(2026, 11, 1, 12, 0, 0, 500_000_000, time.UTC)
+	// More than a page on each side, and some within the second itself.
+	for i := range 3000 {
+		at := since.Add(time.Duration(i-1500) * 100 * time.Millisecond)
+		if err := db.Begin(ctx, &audit.Event{Time: at.In(time.FixedZone("", -5*3600)), Upstream: "u", Tool: "t", Args: json.RawMessage(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []int64
+	if err := audit.Each(ctx, db, since, func(ev audit.Event) error { got = append(got, ev.ID); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1500 || got[0] != 1501 || got[1499] != 3000 {
+		t.Errorf("%d events, from %v", len(got), got[:min(3, len(got))])
+	}
+	stop := errors.New("stop")
+	if err := audit.Each(ctx, db, since, func(audit.Event) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestComplete(t *testing.T) {
+	for args, want := range map[string]bool{
+		`{}`: true,
+		`{"id":"srv-1","n":1,"list":["a",{"b":null}]}`:     true,
+		`{"note":"cut…"}`:                                  true, // the agent's own ellipsis
+		`{"envVars":[{"key":"A","value":"s"}]}`:            false,
+		`{"note":"` + strings.Repeat("x", 600) + `"}`:      false,
+		`{"list":["` + strings.Repeat("é ", 9<<10) + `"]}`: false,
+		`not json`: false,
+	} {
+		if got := audit.Complete(audit.Redact(json.RawMessage(args))); got != want {
+			t.Errorf("%.60s: %v", args, got)
+		}
 	}
 }

@@ -155,6 +155,23 @@ writ policy build -settings production.json -out bundle.tar.gz
 writ policy eval -upstream tickets -tool close_ticket -class destructive   # what would happen?
 ```
 
+Before you publish, see what it would have done to the calls agents really made:
+
+```console
+$ writ policy replay -settings production.json -since 30d
+412 calls from 2026-11-26 09:00 to 2026-12-26 09:00, decided by the policy in policies (revision 704875ab8717)
+
+410 the same, 2 different:
+
+THEN     NOW     CALLS  WHO                   TOOL            LAST              WHY
+allowed  denied  2      deploy-bot for alice  trigger_deploy  2026-12-26 08:41  upstream "render" is read-only; …
+```
+
+It reads the audit log and token records through the [admin API](#the-admin-api) and
+changes nothing. "Then" is what happened at the time, so if the policy has changed
+since, replay the published one first to see which differences aren't new. It can't
+tell you about calls nobody made; write tests for those.
+
 Publish the bundle to any HTTPS server that supports ETags, such as S3 or GCS;
 running gateways pick up a new one by themselves.
 [`production.example.yaml`](../deploy/opa/production.example.yaml) shows that

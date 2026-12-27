@@ -135,7 +135,12 @@ var ErrNoDecision = errors.New("policy bundle produced no valid decision")
 
 // Decide implements Engine. Callers must treat an error as a denial.
 func (o *OPA) Decide(ctx context.Context, in Input) (Decision, error) {
-	res, err := o.opa.Decision(ctx, sdk.DecisionOptions{Now: time.Now(), Path: DecisionPath, Input: in})
+	return o.DecideAt(ctx, in, time.Now())
+}
+
+// DecideAt is Decide for a policy that thinks it's another time.
+func (o *OPA) DecideAt(ctx context.Context, in Input, now time.Time) (Decision, error) {
+	res, err := o.opa.Decision(ctx, sdk.DecisionOptions{Now: now, Path: DecisionPath, Input: in})
 	if err != nil {
 		return Decision{}, fmt.Errorf("evaluate policy: %w", err)
 	}

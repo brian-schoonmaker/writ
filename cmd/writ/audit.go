@@ -54,7 +54,7 @@ func auditCmd(args []string) error {
 		return err
 	}
 
-	var src eventSource
+	var src audit.Lister
 	switch {
 	case gw.base != "" && *dbPath != "":
 		return errors.New("use either -url or -db, not both")
@@ -105,10 +105,6 @@ func auditCmd(args []string) error {
 	}
 }
 
-type eventSource interface {
-	List(ctx context.Context, q audit.Query) ([]audit.Event, error)
-}
-
 // gatewayEvents reads events from a gateway's admin API.
 type gatewayEvents struct{ gw *adminClient }
 
@@ -119,6 +115,9 @@ func (g gatewayEvents) List(ctx context.Context, q audit.Query) ([]audit.Event, 
 	}
 	if q.AfterID > 0 {
 		v.Set("after", strconv.FormatInt(q.AfterID, 10))
+	}
+	if !q.Since.IsZero() {
+		v.Set("since", q.Since.UTC().Format(time.RFC3339))
 	}
 	if q.Tool != "" {
 		v.Set("tool", q.Tool)

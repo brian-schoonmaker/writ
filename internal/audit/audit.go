@@ -70,9 +70,11 @@ type Event struct {
 // Query selects events.
 type Query struct {
 	// AfterID returns events with a larger ID, oldest first (for following).
-	// When zero, the most recent Limit events are returned, oldest first; use
+	// When zero, and Since too, the most recent Limit events are returned, oldest first; use
 	// a negative AfterID to read from the very first event (see Each).
 	AfterID int64
+	// Since leaves out earlier events, and starts from the oldest of the rest.
+	Since time.Time
 	// Limit caps the number of events (default 50, max 1000).
 	Limit int
 	// Tool and Outcome filter when non-empty.

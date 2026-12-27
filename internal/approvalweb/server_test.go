@@ -332,13 +332,8 @@ func withDashboard(t *testing.T, e *env, pol approval.ApproverPolicy) {
 	dash := &approvalweb.Dashboard{
 		Upstream: "render",
 		Events:   func(context.Context, int) ([]audit.Event, error) { return events, nil },
-		Counts: func(_ context.Context, since time.Time) (approvalweb.Counts, error) {
-			return approvalweb.CountEvents(func(fn func(audit.Event)) error {
-				for _, ev := range events {
-					fn(ev)
-				}
-				return nil
-			}, since)
+		Counts: func(ctx context.Context, since time.Time) (approvalweb.Counts, error) {
+			return approvalweb.CountEvents(ctx, listed(events), since)
 		},
 		Report: func(context.Context) (privilege.Report, error) {
 			return privilege.Report{Upstream: "render", Agents: []privilege.Agent{{Agent: "greedy-bot", Granted: "destructive", Used: "read", Verdict: "over-privileged",
@@ -456,3 +451,8 @@ func TestRequestPageHidesNothingSilently(t *testing.T) {
 		}
 	}
 }
+
+// listed is an audit log with these events and no more.
+type listed []audit.Event
+
+func (l listed) List(context.Context, audit.Query) ([]audit.Event, error) { return l, nil }
