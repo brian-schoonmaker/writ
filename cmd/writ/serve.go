@@ -53,6 +53,8 @@ func serve(args []string) error {
 	fs.Func("upstream-tool-class", "say what a tool does, as `NAME=CLASS` with class read, write, or destructive, over what the upstream says; repeat for more tools (tools nobody describes are denied)", func(v string) error {
 		return addToolClass(toolClasses, v)
 	})
+	toolsFile := fs.String("tools-file", "", "the tool definitions an operator has accepted, created at the first start (default: tools.json in -identity-dir); new and changed tools are held until accepted (writ tools)")
+	toolsEvery := fs.Duration("tools-check-interval", time.Minute, "how often to look for changes to the upstream's tools (0: only when connecting to it, and after an approval)")
 	readyTimeout := fs.Duration("ready-timeout", 60*time.Second, "how long to wait for the upstream at startup")
 	auditDB := fs.String("audit-db", "", "record every tool call in this SQLite file (empty disables auditing)")
 	auditKey := fs.String("audit-key", "", "sign the audit log's hash chain with this Ed25519 key, created if missing (default: audit-signing.key next to -audit-db; keep it on another volume in production)")
@@ -156,7 +158,7 @@ func serve(args []string) error {
 	defer cancel()
 	cfg := stack.Config{
 		Upstream: up, Render: *upPreset == "render", ToolClasses: toolClasses,
-		AuditDB: *auditDB, AuditKey: *auditKey, IdentityDir: *identityDir, Log: log,
+		AuditDB: *auditDB, AuditKey: *auditKey, IdentityDir: *identityDir, ToolsFile: *toolsFile, Log: log,
 	}
 	if *auditDB == "" {
 		log.Warn("audit log disabled; pass -audit-db to record tool calls")
@@ -216,7 +218,7 @@ func serve(args []string) error {
 			if err != nil {
 				return err
 			}
-			site.Dashboard = newDashboard(up, st.Audit, st.Issuer)
+			site.Dashboard = newDashboard(up, st)
 			if err := serveInBackground(ctx, "approvals site", *approvalsListen, site.Handler(), log); err != nil {
 				return err
 			}
@@ -237,7 +239,7 @@ func serve(args []string) error {
 	}
 
 	if *adminListen != "" {
-		api := &adminapi.API{Token: adminToken, Upstream: up, Audit: st.Audit, Issuer: st.Issuer, Approvals: waiting, Log: log}
+		api := &adminapi.API{Token: adminToken, Upstream: up, Audit: st.Audit, Issuer: st.Issuer, Tools: st.Gateway, Approvals: waiting, Log: log}
 		// With an approvals site, only people signed in there decide.
 		if *approvalsListen == "" && st.Policy != nil {
 			api.Approvers = st.Policy
@@ -254,6 +256,7 @@ func serve(args []string) error {
 	if err := st.Gateway.WaitReady(readyCtx); err != nil {
 		return err
 	}
+	go st.Gateway.WatchTools(ctx, *toolsEvery)
 	if *listen == "" {
 		log.Info("serving MCP over stdio")
 		return st.Gateway.Server().Run(ctx, &mcp.StdioTransport{})

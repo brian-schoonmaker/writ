@@ -291,7 +291,7 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "fake", Namespace: "demo", UID: "u2"},
 		Spec: v1.MCPUpstreamSpec{URL: "http://mcp.demo.svc:8090/mcp", CredentialsSecretRef: &v1.SecretKeyRef{Name: "s", Key: "k"},
-			ToolClasses: map[string]string{"search": "read", "purge": "destructive"}},
+			ToolClasses: map[string]string{"search": "read", "purge": "destructive"}, ToolsConfigMap: "fake-tools"},
 	}
 	c := newClient(t, up)
 	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
@@ -306,6 +306,11 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 	}
 	if i := slices.Index(ctr.Args, "-upstream-tool-class=purge=destructive"); i < 0 || i+1 >= len(ctr.Args) || ctr.Args[i+1] != "-upstream-tool-class=search=read" {
 		t.Errorf("tool classes: %v", ctr.Args)
+	}
+	if !slices.Contains(ctr.Args, "-tools-file=/etc/writ-tools/tools.json") ||
+		!slices.ContainsFunc(ctr.VolumeMounts, func(m corev1.VolumeMount) bool { return m.MountPath == "/etc/writ-tools" && m.ReadOnly }) ||
+		!slices.ContainsFunc(dep.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.ConfigMap != nil && v.ConfigMap.Name == "fake-tools" }) {
+		t.Errorf("accepted tools: %v %+v", ctr.Args, dep.Spec.Template.Spec.Volumes)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
@@ -25,6 +26,8 @@ type Dashboard struct {
 	Counts func(ctx context.Context, since time.Time) (Counts, error)
 	// Report returns the least-privilege report for the last 14 days.
 	Report func(ctx context.Context) (privilege.Report, error)
+	// Tools lists the upstream's tools; the dashboard shows the held ones.
+	Tools func() []gateway.ToolInfo
 	// Credential describes the upstream credential, or nil.
 	Credential func() *upstream.CredentialStatus
 }
@@ -66,6 +69,7 @@ type dashboardData struct {
 	Report                           *privilege.Report
 	ReportError                      string
 	Credential                       *upstream.CredentialStatus
+	Held                             []gateway.ToolInfo
 	Generated                        time.Time
 }
 
@@ -129,6 +133,13 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		data.ReportError = err.Error()
 	} else {
 		data.Report = &rep
+	}
+	if s.Dashboard.Tools != nil {
+		for _, t := range s.Dashboard.Tools() {
+			if t.Status != gateway.ToolAccepted {
+				data.Held = append(data.Held, t)
+			}
+		}
 	}
 	if s.Dashboard.Credential != nil {
 		data.Credential = s.Dashboard.Credential()

@@ -68,6 +68,11 @@ var pages = template.Must(webui.New("approvals").Funcs(template.FuncMap{
 <div class="card"><div class="muted">Approved by a human, 24h</div><div class="figure">{{.Approved24h}}</div></div>
 <a class="card" href="/"><div class="muted">Waiting for approval</div><div class="figure">{{.Pending}}</div></a>
 </div>
+{{if .Held}}<h2>Tools held for review</h2>
+<p class="notice warn">The server added or changed these tools. Agents can't use them until an operator accepts them with <code>writ tools accept</code>.</p>
+<div class="scroll"><table class="data"><tr><th>Tool</th><th>Status</th><th>Class</th></tr>
+{{range .Held}}<tr><td>{{.Name}}</td><td><span class="badge wait">{{.Status}}</span></td><td>{{if and .AcceptedClass (ne .AcceptedClass .Class)}}was {{.AcceptedClass}}, now {{end}}{{.Class}}</td></tr>{{end}}
+</table></div>{{end}}
 {{with .Credential}}<h2>Upstream credential</h2>
 <dl><dt>Source</dt><dd>{{.Source}}</dd><dt>Fingerprint</dt><dd>{{.Fingerprint}}</dd>
 {{if not .Expires.IsZero}}<dt>Expires</dt><dd>{{clock .Expires}} ({{left .Expires}})</dd>{{end}}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/render"
 	"github.com/brian-schoonmaker/writ/internal/telemetry"
+	"github.com/brian-schoonmaker/writ/internal/toolpin"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -38,6 +40,9 @@ type Config struct {
 	AuditDB, AuditKey string
 	// IdentityDir holds the token signing key and the issued tokens.
 	IdentityDir string
+	// ToolsFile keeps the accepted tool definitions (default: tools.json in
+	// IdentityDir; without either they last as long as the stack).
+	ToolsFile string
 	// Policy starts the policy engine. It runs after the audit log and
 	// tokens are open, so their errors come first and fast.
 	Policy func(context.Context) (*policy.OPA, error)
@@ -69,6 +74,23 @@ func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
 		s.Gateway.SetResolver(render.NewResolver(resolverTTL))
 	}
 	s.Gateway.SetToolClasses(cfg.ToolClasses)
+
+	toolsFile := cfg.ToolsFile
+	if toolsFile == "" && cfg.IdentityDir != "" {
+		// Before the issuer opens, which would create it.
+		if err := os.MkdirAll(cfg.IdentityDir, 0o700); err != nil {
+			return nil, err
+		}
+		toolsFile = filepath.Join(cfg.IdentityDir, toolpin.FileName)
+	}
+	pins, err := toolpin.Open(toolsFile)
+	if err != nil {
+		return nil, err
+	}
+	s.Gateway.PinTools(pins)
+	if toolsFile == "" {
+		cfg.Log.Warn("accepted tool definitions aren't saved, so a server that changes its tools while the gateway is stopped goes unnoticed; set -identity-dir or -tools-file")
+	}
 
 	if cfg.AuditDB != "" {
 		// The file first, so an unusable audit path is reported as such.

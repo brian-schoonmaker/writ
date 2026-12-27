@@ -2,6 +2,9 @@
 
 Date: 2026-12-25 · Status: accepted
 
+> **Updated by [ADR 0028](0028-pinned-tools.md):** a tool whose definition changes
+> is held until an operator accepts it.
+
 ## Context
 
 Policy reasons about a tool's class: read, write, or destructive. For most

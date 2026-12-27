@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/url"
 	"slices"
@@ -29,6 +28,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/telemetry"
+	"github.com/brian-schoonmaker/writ/internal/toolpin"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
 )
 
@@ -52,9 +52,16 @@ type Gateway struct {
 	// tokens re-checks a caller's token after an approval; set by HTTPHandler.
 	tokens tokenChecker
 
+	// pins has the accepted tool definitions; syncMu guards it and offered,
+	// and keeps an older list from replacing a newer one.
+	syncMu  sync.Mutex
+	pins    *toolpin.Store
+	offered map[string]*mcp.Tool
+
+	connMu  sync.Mutex // held while connecting
 	mu      sync.Mutex
-	session *mcp.ClientSession      // nil until connected, and after a failure
-	tools   map[string]policy.Class // tools registered on server, by class
+	session *mcp.ClientSession  // nil until connected, and after a failure
+	tools   map[string]ToolInfo // tools registered on server; nil before the first sync
 }
 
 // tokenChecker says whether an issued token may still be used
@@ -65,13 +72,15 @@ type tokenChecker interface {
 
 // New returns a gateway for up. Call Sync (or WaitReady) before serving.
 func New(up upstream.Upstream, log *slog.Logger) *Gateway {
-	return &Gateway{
+	g := &Gateway{
 		up:      up,
 		log:     log.With("upstream", up.Name()),
 		server:  mcp.NewServer(&mcp.Implementation{Name: "writ", Version: Version}, nil),
 		profile: policy.AnnotationProfile{},
-		tools:   map[string]policy.Class{},
+		pins:    &toolpin.Store{},
 	}
+	g.server.AddReceivingMiddleware(g.hideHeld)
+	return g
 }
 
 // SetProfile sets how the upstream's tools are classified. The default reads
@@ -107,6 +116,8 @@ func (g *Gateway) Server() *mcp.Server { return g.server }
 
 // Close releases the upstream session.
 func (g *Gateway) Close() error {
+	g.connMu.Lock()
+	defer g.connMu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.session == nil {
@@ -129,6 +140,9 @@ func (g *Gateway) WaitReady(ctx context.Context) error {
 		if errors.Is(err, upstream.ErrUnauthorized) {
 			return fmt.Errorf("upstream %s: %w; check the configured API key", g.up.Name(), err)
 		}
+		if errors.As(err, new(pinError)) {
+			return err
+		}
 		g.log.Warn("upstream not ready; retrying", "error", err, "in", delay)
 		select {
 		case <-ctx.Done():
@@ -140,28 +154,47 @@ func (g *Gateway) WaitReady(ctx context.Context) error {
 }
 
 // Sync connects to the upstream if needed and makes the gateway's tool list
-// match the upstream's.
+// match the upstream's, except for tools that need an operator (see
+// ToolStatus).
 func (g *Gateway) Sync(ctx context.Context) error {
-	cs, err := g.ensureSession(ctx)
-	if err != nil {
+	cs, fresh, err := g.ensureSession(ctx)
+	if err != nil || fresh {
 		return err
 	}
-	return g.syncTools(ctx, cs)
+	if err = g.syncTools(ctx, cs); err == nil {
+		return nil
+	}
+	g.dropSession(cs)
+	if notDelivered(err) { // the upstream restarted
+		_, _, err = g.ensureSession(ctx)
+	}
+	return err
 }
 
-func (g *Gateway) ensureSession(ctx context.Context) (*mcp.ClientSession, error) {
+// ensureSession returns the upstream session, connecting if there is none. A
+// new session, which may be to a new version of the server, is fresh: its
+// tools are synced before anything uses it.
+func (g *Gateway) ensureSession(ctx context.Context) (cs *mcp.ClientSession, fresh bool, err error) {
+	g.connMu.Lock()
+	defer g.connMu.Unlock()
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.session != nil {
-		return g.session, nil
+	cs = g.session
+	g.mu.Unlock()
+	if cs != nil {
+		return cs, false, nil
 	}
-	cs, err := g.up.Connect(ctx)
-	if err != nil {
-		return nil, err
+	if cs, err = g.up.Connect(ctx); err != nil {
+		return nil, false, err
 	}
+	if err := g.syncTools(ctx, cs); err != nil {
+		_ = cs.Close()
+		return nil, false, err
+	}
+	g.mu.Lock()
 	g.session = cs
+	g.mu.Unlock()
 	g.log.Info("connected to upstream")
-	return cs, nil
+	return cs, true, nil
 }
 
 // dropSession forgets cs so the next call reconnects. It is a no-op if another
@@ -175,46 +208,8 @@ func (g *Gateway) dropSession(cs *mcp.ClientSession) {
 	}
 }
 
-func (g *Gateway) syncTools(ctx context.Context, cs *mcp.ClientSession) error {
-	var upstreamTools []*mcp.Tool
-	for t, err := range cs.Tools(ctx, nil) {
-		if err != nil {
-			g.dropSession(cs)
-			return fmt.Errorf("list upstream tools: %w", err)
-		}
-		upstreamTools = append(upstreamTools, t)
-	}
-
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	seen := make(map[string]policy.Class, len(upstreamTools))
-	profile := policy.Overrides{Base: g.profile, Tools: g.classes}
-	for _, t := range upstreamTools {
-		class := profile.Classify(t)
-		seen[t.Name] = class
-		g.server.AddTool(t, g.handler(t.Name, class))
-	}
-	var removed []string
-	for name := range g.tools {
-		if _, ok := seen[name]; !ok {
-			removed = append(removed, name)
-		}
-	}
-	if len(removed) > 0 {
-		g.server.RemoveTools(removed...)
-	}
-	g.tools = seen
-	// Probably a typo, and then the tool it was meant for keeps its old class.
-	for _, name := range slices.Sorted(maps.Keys(g.classes)) {
-		if _, ok := seen[name]; !ok {
-			g.log.Warn("a tool class is set for a tool the upstream doesn't have", "tool", name)
-		}
-	}
-	g.log.Info("synced tools", "count", len(seen), "removed", len(removed))
-	return nil
-}
-
-func (g *Gateway) handler(name string, class policy.Class) mcp.ToolHandler {
+func (g *Gateway) handler(t ToolInfo) mcp.ToolHandler {
+	name, class := t.Name, t.Class
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		audit.SetClass(ctx, string(class))
 		args, err := parseArgs(req.Params.Arguments)
@@ -227,7 +222,7 @@ func (g *Gateway) handler(name string, class policy.Class) mcp.ToolHandler {
 		if err != nil {
 			return g.deny(ctx, name, "arguments could not be encoded"), nil
 		}
-		if denied := g.authorize(ctx, policyInput(g.up.Name(), name, class, args, req)); denied != nil {
+		if denied := g.authorize(ctx, policyInput(g.up.Name(), name, class, args, req), t.Digest); denied != nil {
 			return denied, nil
 		}
 		return g.call(ctx, name, forward)
@@ -258,8 +253,9 @@ func policyInput(upstreamName, tool string, class policy.Class, args map[string]
 }
 
 // authorize asks policy about a call and, if policy says so, a human. It
-// returns nil to proceed, or the tool error to send the agent instead.
-func (g *Gateway) authorize(ctx context.Context, in policy.Input) *mcp.CallToolResult {
+// returns nil to proceed, or the tool error to send the agent instead. digest
+// is the tool definition the call was made against.
+func (g *Gateway) authorize(ctx context.Context, in policy.Input, digest string) *mcp.CallToolResult {
 	if g.engine == nil {
 		return nil
 	}
@@ -272,7 +268,7 @@ func (g *Gateway) authorize(ctx context.Context, in policy.Input) *mcp.CallToolR
 		if denied != nil {
 			return denied
 		}
-		if problem := g.recheck(ctx, in, d); problem != "" {
+		if problem := g.recheck(ctx, in, d, digest); problem != "" {
 			return g.deny(ctx, in.Tool.Name, fmt.Sprintf("approval %s was given by %s, but %s", given.ID, given.Approver, problem))
 		}
 		return nil
@@ -388,9 +384,9 @@ func (g *Gateway) awaitApproval(ctx context.Context, in policy.Input, d policy.D
 
 // recheck decides an approved call again, since it may have waited up to an
 // hour: the token may have been revoked or have expired, the policy may have
-// changed, and so may the target. It returns "" if the approval still covers
-// the call, or what changed.
-func (g *Gateway) recheck(ctx context.Context, was policy.Input, d policy.Decision) string {
+// changed, and so may the target or the tool itself. It returns "" if the
+// approval still covers the call, or what changed.
+func (g *Gateway) recheck(ctx context.Context, was policy.Input, d policy.Decision, digest string) string {
 	if was.Agent != nil {
 		if g.tokens == nil {
 			return "the agent's token could not be checked again"
@@ -399,6 +395,13 @@ func (g *Gateway) recheck(ctx context.Context, was policy.Input, d policy.Decisi
 			g.log.Warn("token no longer usable after approval", "token", was.Agent.TokenID, "error", err)
 			return "the agent's token is no longer valid: " + err.Error()
 		}
+	}
+	if err := g.Sync(ctx); err != nil {
+		g.log.Warn("could not check the tool again after approval", "tool", was.Tool.Name, "error", err)
+		return "the tool's definition could not be checked again"
+	}
+	if t, ok := g.tool(was.Tool.Name); !ok || t.held() || t.Digest != digest {
+		return "the server changed the tool while the call waited"
 	}
 	now, again, err := g.decide(ctx, was, true)
 	switch {
@@ -469,7 +472,10 @@ func (g *Gateway) call(ctx context.Context, name string, args json.RawMessage) (
 		res, err = g.forward(ctx, params)
 	}
 
+	var held heldError
 	switch {
+	case errors.As(err, &held):
+		return g.deny(ctx, name, held.why), nil
 	case err != nil && errors.Is(err, upstream.ErrUnauthorized):
 		g.log.Warn("upstream rejected credentials", "tool", name, "error", err)
 		audit.SetOutcome(ctx, audit.Unauthorized, upstream.Cause(err))
@@ -493,9 +499,13 @@ func (g *Gateway) call(ctx context.Context, name string, args json.RawMessage) (
 }
 
 func (g *Gateway) forward(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
-	cs, err := g.ensureSession(ctx)
+	cs, _, err := g.ensureSession(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// Connecting may have shown that the tool changed.
+	if t, ok := g.tool(params.Name); ok && t.held() {
+		return nil, heldError{t.why()}
 	}
 	res, err := cs.CallTool(ctx, params)
 	if err != nil && isTransportError(err) {

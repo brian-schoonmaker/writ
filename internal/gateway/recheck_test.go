@@ -2,12 +2,15 @@ package gateway_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/audit"
@@ -27,6 +30,7 @@ type waiting struct {
 	target   atomic.Pointer[policy.Resource]
 	approve  func() string // approves the call and returns what the agent got
 	store    *fakeupstream.Store
+	srv      *mcp.Server
 }
 
 func (w *waiting) Decide(context.Context, policy.Input) (policy.Decision, error) {
@@ -48,11 +52,12 @@ func parkedCall(t *testing.T, ttl time.Duration) *waiting {
 	}
 	t.Cleanup(func() { _ = iss.Close() })
 	w := &waiting{iss: iss, audit: openAudit(t), store: fakeupstream.NewStore()}
+	w.srv = fakeupstream.NewServer(w.store)
 	w.decision.Store(&policy.Decision{RequireApproval: true, Reasons: []string{"production"}})
 	w.target.Store(&policy.Resource{Type: "item", ID: "item-1", EnvironmentID: "production", Resolved: true})
 
 	queue := approval.NewStore()
-	gw := gateway.New(inMemory{fakeupstream.NewServer(w.store)}, quiet)
+	gw := gateway.New(inMemory{w.srv}, quiet)
 	gw.EnableAudit(w.audit)
 	gw.EnablePolicy(w)
 	gw.SetResolver(w)
@@ -109,6 +114,15 @@ func TestApprovedCallIsCheckedAgain(t *testing.T) {
 		}},
 		{name: "policy now denies it", want: "policy no longer allows the call: change freeze", change: func(_ *testing.T, w *waiting) {
 			w.decision.Store(&policy.Decision{Reasons: []string{"change freeze"}})
+		}},
+		{name: "server changed the tool", want: "the server changed the tool while the call waited", change: func(_ *testing.T, w *waiting) {
+			w.srv.AddTool(&mcp.Tool{Name: "delete_item", Description: "Deletes something else.", InputSchema: json.RawMessage(`{"type":"object"}`)},
+				func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{}, nil
+				})
+		}},
+		{name: "server dropped the tool", want: "the server changed the tool while the call waited", change: func(_ *testing.T, w *waiting) {
+			w.srv.RemoveTools("delete_item")
 		}},
 		{name: "target changed", want: "what the call acts on changed", change: func(_ *testing.T, w *waiting) {
 			w.target.Store(&policy.Resource{Type: "item", ID: "item-1", EnvironmentID: "payments", Resolved: true})

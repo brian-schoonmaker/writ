@@ -61,6 +61,7 @@ deployed gateway does.
 |---|---|
 | `internal/gateway`, `stack` | The path above, and putting it together |
 | `internal/upstream` | Connecting to MCP servers over HTTP or stdio, and their credentials |
+| `internal/toolpin` | The tool definitions an operator has accepted |
 | `internal/render` | What Writ knows about Render: tool classes and environments. `tools/rendercatalog` generates the tool list from Render's source |
 | `internal/policy`, `policies/` | The OPA engine and bundles; the rules, their tests, and the default settings |
 | `internal/identity` | Agent tokens |

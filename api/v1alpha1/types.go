@@ -106,6 +106,11 @@ type MCPUpstreamSpec struct {
 	// ToolClasses says what tools do (read, write, or destructive), by name,
 	// over what the server says. Tools nobody describes are denied.
 	ToolClasses map[string]string `json:"toolClasses,omitempty"`
+	// ToolsConfigMap names a ConfigMap whose tools.json has the accepted tool
+	// definitions (writ tools export). Other tools are held. Without it, the
+	// gateway accepts what the server offers at its first start, and forgets
+	// that with the pod unless it has storage.
+	ToolsConfigMap string `json:"toolsConfigMap,omitempty"`
 	// Replicas of the gateway Deployment (default 1).
 	Replicas *int32 `json:"replicas,omitempty"`
 	// Storage keeps the gateway's audit log, keys, and issued tokens on a

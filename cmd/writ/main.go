@@ -19,6 +19,7 @@ commands:
   audit    inspect the audit log (writ audit tail)
   policy     test, build, serve, and evaluate policy bundles
   token      issue, list, and revoke agent tokens
+  tools      review and accept a server's new and changed tools
   report     least-privilege report: granted vs. used, with suggestions
   scenario   run scenario files against sandboxed gateways (writ scenario run scenarios/)
   lab        serve the scenario lab: a web console and API to try policies in sandboxes
@@ -47,6 +48,8 @@ func main() {
 		err = policyCmd(os.Args[2:])
 	case "token":
 		err = tokenCmd(os.Args[2:])
+	case "tools":
+		err = toolsCmd(os.Args[2:])
 	case "report":
 		err = reportCmd(os.Args[2:])
 	case "scenario":

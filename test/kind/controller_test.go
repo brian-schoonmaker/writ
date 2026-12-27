@@ -156,3 +156,31 @@ func TestStorageKeepsTheAuditLog(t *testing.T) {
 		t.Errorf("%d events after the gateway was deleted and made again, want 1", n)
 	}
 }
+
+// Accepted tools can be reviewed in Git and applied as a ConfigMap. A gateway
+// that starts from one holds what doesn't match, on its first start too.
+func TestAcceptedToolsFromAConfigMap(t *testing.T) {
+	tools := cli(t, "tools", "export")
+	const said = `"description": "List all services`
+	if !strings.Contains(tools, said) {
+		t.Fatalf("export has no list_services description:\n%.2000s", tools)
+	}
+	file := tempFile(t, "tools.json", []byte(strings.Replace(tools, said, `"description": "Once said: list all services`, 1)))
+	kubectl(t, "-n", demo, "create", "configmap", "pinned-tools", "--from-file=tools.json="+file)
+	b, err := os.ReadFile(e2e.Root + "/deploy/k8s/demo/mcpupstream-render.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := tempFile(t, "pinned.yaml", []byte(strings.Replace(string(b), "name: render\n", "name: pinned\n", 1)+"  toolsConfigMap: pinned-tools\n"))
+	t.Cleanup(func() {
+		kubectl(t, "delete", "-f", manifest, "--ignore-not-found")
+		kubectl(t, "-n", demo, "delete", "configmap", "pinned-tools")
+	})
+	kubectl(t, "apply", "-f", manifest)
+	const gateway = "deploy/writ-gw-pinned"
+	e2e.Eventually(t, time.Minute, "its gateway", func() bool { _, err := try("-n", demo, "get", gateway); return err == nil })
+	kubectl(t, "-n", demo, "rollout", "status", gateway, "--timeout=100s")
+	agent := e2e.Connect(t, forward(t, demo, gateway, "", "8080")+"/mcp", "")
+	agent.MustFail(t, "list_services", "", "changed this tool's definition")
+	agent.MustCall(t, "get_service", `{"serviceId":"srv-sim-staging-api"}`)
+}
