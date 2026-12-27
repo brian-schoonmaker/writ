@@ -388,3 +388,32 @@ func TestBrokenSettingsAreRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestHiddenTools(t *testing.T) {
+	list := policy.ListInput{Upstream: "fake", Agent: &policy.Agent{ID: "bot", Scopes: []string{"fake:read"}},
+		Tools: []policy.ToolInput{{Name: "look", Class: policy.Read}, {Name: "wipe", Class: policy.Destructive}}}
+	engine := func(dir string) *policy.OPA {
+		e, _, err := policy.NewOPAFromFS(t.Context(), os.DirFS(dir), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { e.Close(context.Background()) })
+		return e
+	}
+	hidden, err := engine(policiesDir).HiddenTools(t.Context(), list)
+	if err != nil || len(hidden) != 1 || len(hidden["wipe"]) != 1 || !strings.Contains(hidden["wipe"][0], "it grants: fake:read") {
+		t.Errorf("hidden: %v %v", hidden, err)
+	}
+
+	// A bundle from before the rule existed.
+	old := copyPolicies(t)
+	if err := os.Remove(filepath.Join(old, "writ", "tools.rego")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(old, "writ", "tools_test.rego")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if hidden, err := engine(old).HiddenTools(t.Context(), list); err == nil {
+		t.Errorf("without the rule: %v", hidden)
+	}
+}

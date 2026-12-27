@@ -71,5 +71,5 @@ func TestCredentialFile(t *testing.T) {
 	}
 	replace(simKey)
 	e2e.Eventually(t, 10*time.Second, "the new key to be used", func() bool { return !agent.Call("list_services", "").IsError })
-	e2e.Contains(t, g.log.String(), "upstream credential rotated")
+	g.logged(t, "upstream credential rotated")
 }

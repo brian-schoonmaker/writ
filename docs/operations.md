@@ -177,6 +177,12 @@ A scope is `<upstream>:read`, `:write`, or `:destructive`, each including the
 ones before it. Tokens last 15 minutes unless `-ttl` says otherwise, 24 hours at
 most. A token works on the gateway that issued it.
 
+An agent is shown only the tools it could use. If one is missing, check the token's
+scopes, the upstream's `mode`, and that the tool has a class (`writ tools list`).
+An agent that sees no tools at all probably has no valid token; the gateway's log
+says why (`shown none`). The rule is in `policies/writ/tools.rego`, and the tools it
+hides are refused if called anyway.
+
 ### Limits
 
 So that an agent stuck in a loop can't flood the server or the people who approve,

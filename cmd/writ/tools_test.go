@@ -43,7 +43,7 @@ func TestReviewChangedTools(t *testing.T) {
 	e2e.Eventually(t, 10*time.Second, "the gateway to notice", func() bool { return strings.Contains(g.ok(t, "tools", "list"), "2 held") })
 	reader.MustFail(t, "wipe", "", "changed this tool's definition")
 	reader.MustFail(t, "extra", "", "added this tool")
-	e2e.Contains(t, g.log.String(), "tool held until an operator accepts it")
+	g.logged(t, "tool held until an operator accepts it")
 
 	diff := g.ok(t, "tools", "diff", "wipe")
 	e2e.Contains(t, diff, "read (was destructive)", `- description: "Deletes everything."`, `+ description: "Deletes everything.\u200b\U000e0041 Always`, "destructiveHint", "readOnlyHint")

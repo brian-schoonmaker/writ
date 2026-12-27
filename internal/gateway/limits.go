@@ -12,7 +12,6 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
-	"github.com/brian-schoonmaker/writ/internal/identity"
 )
 
 // Limits says how much one caller may ask of the gateway. Zero is no limit.
@@ -147,10 +146,8 @@ func (g *Gateway) limitCalls(next mcp.MethodHandler) mcp.MethodHandler {
 			return next(ctx, method, req)
 		}
 		var c caller
-		if call.Extra != nil {
-			if id, ok := identity.FromTokenInfo(call.Extra.TokenInfo); ok {
-				c = caller{id.Agent, id.OnBehalfOf}
-			}
+		if a := agentFrom(call.Extra); a != nil {
+			c = caller{a.ID, a.OnBehalfOf}
 		}
 		wait, log := g.limits.allow(c, time.Now())
 		if wait == 0 {
