@@ -45,6 +45,8 @@ func TestCommandLineMistakes(t *testing.T) {
 		"unreadable tools file":      {nil, "serve -upstream-url http://x -no-policy -tools-file /dev/null", 1, "accepted tools: /dev/null"},
 		"approve nothing":            {nil, "approve", 1, "missing approval ID"},
 		"report on a bad window":     {nil, "report -since soon", 1, "want e.g. 14d or 36h"},
+		"replay a bad window":        {nil, "policy replay -since soon", 1, "want e.g. 14d or 36h"},
+		"replay no policy":           {nil, "policy replay -dir nope", 1, "policies in nope"},
 		"lab beyond loopback":        {nil, "lab -listen 0.0.0.0:0", 1, "beyond loopback it needs sign-in"},
 	} {
 		t.Run(name, func(t *testing.T) {

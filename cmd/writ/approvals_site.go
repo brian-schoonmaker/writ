@@ -149,7 +149,7 @@ func newDashboard(up upstream.Upstream, st *stack.Stack) *approvalweb.Dashboard 
 			return l.List(ctx, audit.Query{Limit: n})
 		},
 		Counts: func(ctx context.Context, since time.Time) (approvalweb.Counts, error) {
-			return approvalweb.CountEvents(func(fn func(audit.Event)) error { return audit.Each(ctx, l, fn) }, since)
+			return approvalweb.CountEvents(ctx, l, since)
 		},
 		Report: func(ctx context.Context) (privilege.Report, error) {
 			tokens := func(context.Context) ([]identity.Record, error) { return nil, nil }

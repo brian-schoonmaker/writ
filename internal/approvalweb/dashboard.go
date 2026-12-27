@@ -39,18 +39,16 @@ type Counts struct {
 
 // CountEvents tallies events since a time: denied calls, and calls a human
 // approved that then ran.
-func CountEvents(events func(func(audit.Event)) error, since time.Time) (Counts, error) {
+func CountEvents(ctx context.Context, l audit.Lister, since time.Time) (Counts, error) {
 	var c Counts
-	err := events(func(ev audit.Event) {
-		if ev.Time.Before(since) {
-			return
-		}
+	err := audit.Each(ctx, l, since, func(ev audit.Event) error {
 		c.Calls++
 		if ev.Outcome == audit.Denied {
 			c.Denied++
 		} else if ev.Approver != "" {
 			c.Approved++
 		}
+		return nil
 	})
 	return c, err
 }

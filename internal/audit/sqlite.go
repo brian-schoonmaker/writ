@@ -253,8 +253,14 @@ func (s *SQLite) List(ctx context.Context, q Query) ([]Event, error) {
 		where += " AND outcome = ?"
 		args = append(args, string(q.Outcome))
 	}
+	if !q.Since.IsZero() {
+		// Stored times drop trailing zeros, so only whole seconds compare as text.
+		where += " AND time >= ?"
+		args = append(args, q.Since.UTC().Format("2006-01-02T15:04:05"))
+	}
+	newest := q.AfterID == 0 && q.Since.IsZero()
 	order := "ASC"
-	if q.AfterID == 0 {
+	if newest {
 		order = "DESC" // newest N, reversed below
 	}
 	args = append(args, limit)
@@ -287,7 +293,7 @@ func (s *SQLite) List(ctx context.Context, q Query) ([]Event, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if q.AfterID == 0 {
+	if newest {
 		slices.Reverse(out)
 	}
 	return out, nil

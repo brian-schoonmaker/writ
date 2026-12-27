@@ -39,6 +39,35 @@ func Redact(raw json.RawMessage) json.RawMessage {
 	return out
 }
 
+// Complete reports whether Redact left out nothing of args.
+func Complete(args json.RawMessage) bool {
+	var v any
+	return json.Unmarshal(args, &v) == nil && complete(v)
+}
+
+func complete(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		if x["_truncated"] == true || x["_invalid"] == true {
+			return false
+		}
+		for _, val := range x {
+			if !complete(val) {
+				return false
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if !complete(val) {
+				return false
+			}
+		}
+	case string:
+		return x != Redacted && (!strings.HasSuffix(x, "…") || len([]rune(x)) < maxStringLen)
+	}
+	return true
+}
+
 func redact(v any) any {
 	r := redactor{text: func(s string) string { return truncate(s, maxStringLen) }}
 	return r.walk("", v)
