@@ -130,6 +130,18 @@ func (in *MCPUpstreamSpec) DeepCopyInto(out *MCPUpstreamSpec) {
 		v := *in.Replicas
 		out.Replicas = &v
 	}
+	if in.AgentLimits != nil {
+		v := *in.AgentLimits
+		if v.CallsPerMinute != nil {
+			n := *v.CallsPerMinute
+			v.CallsPerMinute = &n
+		}
+		if v.WaitingApprovals != nil {
+			n := *v.WaitingApprovals
+			v.WaitingApprovals = &n
+		}
+		out.AgentLimits = &v
+	}
 	if in.Storage != nil {
 		v := *in.Storage
 		out.Storage = &v

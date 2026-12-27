@@ -81,6 +81,23 @@ spec:
                   format: int32
                   minimum: 0
                   default: 1
+                agentLimits:
+                  description: >-
+                    How much each agent may ask of the gateway, counted per
+                    person it acts for. Each replica counts for itself, and 0
+                    is no limit.
+                  type: object
+                  properties:
+                    callsPerMinute:
+                      description: Calls an agent may make a minute (300 if not set).
+                      type: integer
+                      format: int32
+                      minimum: 0
+                    waitingApprovals:
+                      description: Calls an agent may have waiting for approval (10 if not set).
+                      type: integer
+                      format: int32
+                      minimum: 0
                 storage:
                   description: >-
                     Keep the gateway's audit log, keys, and issued tokens on a

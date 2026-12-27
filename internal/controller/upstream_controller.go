@@ -275,6 +275,14 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	for _, name := range slices.Sorted(maps.Keys(up.Spec.ToolClasses)) {
 		args = append(args, "-upstream-tool-class="+name+"="+up.Spec.ToolClasses[name])
 	}
+	if l := up.Spec.AgentLimits; l != nil {
+		if l.CallsPerMinute != nil {
+			args = append(args, fmt.Sprintf("-agent-calls-per-minute=%d", *l.CallsPerMinute))
+		}
+		if l.WaitingApprovals != nil {
+			args = append(args, fmt.Sprintf("-agent-waiting-approvals=%d", *l.WaitingApprovals))
+		}
+	}
 	// The upstream credential is a file from the Secret, not an environment
 	// variable: kubelet updates mounted Secrets in place, and the gateway
 	// re-reads the file, so rotating the Secret rotates the credential

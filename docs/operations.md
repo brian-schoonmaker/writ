@@ -177,6 +177,20 @@ A scope is `<upstream>:read`, `:write`, or `:destructive`, each including the
 ones before it. Tokens last 15 minutes unless `-ttl` says otherwise, 24 hours at
 most. A token works on the gateway that issued it.
 
+### Limits
+
+So that an agent stuck in a loop can't flood the server or the people who approve,
+each one has limits. They're counted for the agent and the person it acts for,
+however many tokens it has. Callers without a token share one count.
+
+| Flag | Meaning |
+|---|---|
+| `-agent-calls-per-minute` | Calls an agent may make a minute (300). They may come all at once. |
+| `-agent-waiting-approvals` | Calls it may have waiting for approval (10). One it gave up on still counts until it would have expired. |
+
+0 is no limit. A call over the limit is refused and audited, and the gateway's log
+says so at most once a minute for each agent. A restart starts the counts again.
+
 ## Approvals
 
 When policy says a person must decide, the call waits. There are two ways to
@@ -350,6 +364,16 @@ Tools that don't match it are [held](#when-the-server-changes-its-tools). Accept
 them by editing the ConfigMap, which takes a minute or two to reach the gateway.
 With neither this nor `storage`, a new pod accepts the tools it finds.
 
+To change the [limits](#limits) from their defaults:
+
+```yaml
+spec:
+  agentLimits: {callsPerMinute: 600, waitingApprovals: 5}
+```
+
+Each replica counts for itself, so with two an agent can get up to twice as much.
+
 Without `storage`, the audit log, keys, and tokens are lost when the pod is
-replaced, and with more than one replica each has its own. Either way the signing key is next to the log,
-so send the gateway's logs somewhere else to be able to notice missing events.
+replaced, and with more than one replica each has its own. Either way the signing
+key is next to the log, so send the gateway's logs somewhere else to be able to
+notice missing events.

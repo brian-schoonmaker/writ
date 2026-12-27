@@ -22,6 +22,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approvalweb"
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/exchange"
+	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/k8sapi"
@@ -65,6 +66,8 @@ func serve(args []string) error {
 	k8sExchange := fs.String("k8s-token-exchange", "", "serve RFC 8693 token exchange at /token for the Kubernetes ServiceAccounts in this grants file (in a pod; needs -identity-dir)")
 	approvalTimeout := fs.Duration("approval-timeout", 2*time.Minute, "how long a call waits for approval when the policy doesn't say")
 	approvalMax := fs.Duration("approval-max-timeout", time.Hour, "longest any call may wait for approval")
+	callsPerMinute := fs.Int("agent-calls-per-minute", 300, "how many calls each agent may make a minute, counted per person it acts for; callers without a token share one count (0: no limit)")
+	waitingApprovals := fs.Int("agent-waiting-approvals", 10, "how many calls each agent may have waiting for approval, counted the same way (0: no limit)")
 	approvalsListen := fs.String("approvals-listen", "", "serve the approvals site (SSO sign-in, shareable request links) on this address, e.g. :8795; needs -oidc-issuer and -policy-config")
 	var sites webui.Sites
 	fs.Var(&sites, "approvals-site-link", "on the approvals site, "+webui.SitesUsage)
@@ -159,6 +162,7 @@ func serve(args []string) error {
 	cfg := stack.Config{
 		Upstream: up, Render: *upPreset == "render", ToolClasses: toolClasses,
 		AuditDB: *auditDB, AuditKey: *auditKey, IdentityDir: *identityDir, ToolsFile: *toolsFile, Log: log,
+		Limits: gateway.Limits{CallsPerMinute: *callsPerMinute, WaitingApprovals: *waitingApprovals},
 	}
 	if *auditDB == "" {
 		log.Warn("audit log disabled; pass -audit-db to record tool calls")
