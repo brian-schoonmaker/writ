@@ -8,7 +8,12 @@ issues. Report security problems privately instead, as
 The rest of this page is for working on the code. Start with
 [the architecture](docs/architecture.md). Run `make test` and `make lint` before
 pushing, and `make vuln` too if you changed dependencies. `make ci` runs
-everything.
+everything. `make lint` checks the console too, so run `npm ci` in `web/lab`
+once first (Node 22.12 or newer).
+
+The linters look for mistakes, not style: a promise nobody waits for, a React
+effect that misses what it depends on, a database read whose error is dropped.
+If one is wrong about a line, turn it off for that line and say why.
 
 ## Tests
 

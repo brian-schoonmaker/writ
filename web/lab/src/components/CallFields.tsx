@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import type { Tool } from "../api/client";
 import { argWarnings, params, startValue, type Param } from "../lib/args";
 import { plural } from "../lib/text";
@@ -104,10 +104,11 @@ export function ArgsField({
   open?: boolean;
 }) {
   const { text, error, edit } = useTextDraft(value, formatJson, parseJsonObject, onChange);
+  const report = useEffectEvent(onError);
   useEffect(() => {
     if (!error) return;
-    onError(error);
-    return () => onError(""); // fixed, or the field is gone
+    report(error);
+    return () => report(""); // fixed, or the field is gone
   }, [error]);
   const known = params(tool);
   const warnings = error ? [] : argWarnings(tool, value);

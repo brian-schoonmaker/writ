@@ -139,7 +139,7 @@ export function Comparison({ runIds }: { runIds: string[] }) {
               {runs.data!.map((r, i) => (
                 <th key={r.id}>
                   <Link to={`/runs/${r.id}`}>{r.setup}</Link>{" "}
-                  {results[i] && <Badge tone={results[i]!.passed ? "pass" : "block"}>{results[i]!.passed ? "passed" : "failed"}</Badge>}
+                  {results[i] && <Badge tone={results[i].passed ? "pass" : "block"}>{results[i].passed ? "passed" : "failed"}</Badge>}
                 </th>
               ))}
             </tr>

@@ -30,9 +30,7 @@ func TestAdminTokenFile(t *testing.T) {
 		}
 	}
 	token := strings.TrimSpace(readFile(t, path))
-	if strings.Contains(g.log.String(), token) {
-		t.Error("the log has the admin token")
-	}
+	g.neverLogged(token, "the admin token")
 
 	args := []string{"token", "issue", "-url", g.admin, "-agent", "a", "-scope", "render:read", "-q"}
 	elsewhere := t.TempDir() // no .writ/admin-token here
@@ -169,7 +167,7 @@ func TestAuditTailAndVerify(t *testing.T) {
 	const intact = "OK: 3 events sealed, chain intact, signatures valid."
 	e2e.Contains(t, g.ok(t, "audit", "verify", "-url", g.admin), intact)
 	m := regexp.MustCompile(`Head: (\S+)`).FindStringSubmatch(g.ok(t, "audit", "verify", "-url", g.admin))
-	e2e.Eventually(t, 5*time.Second, "the head in the log", func() bool { return strings.Contains(g.log.String(), "head="+m[1]) })
+	g.logged(t, "head="+regexp.QuoteMeta(m[1]))
 
 	pub := filepath.Join(g.dir, "audit.pub")
 	writeFile(t, pub, g.adminGet(t, "/audit/public-key"))

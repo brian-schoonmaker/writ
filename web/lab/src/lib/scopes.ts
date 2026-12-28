@@ -11,7 +11,7 @@ export function upstreamName(u: Upstream): string {
 }
 
 /** Whether a setup's runs may change things on a real server. */
-export const allowsWrites = (s: Setup): boolean => isReal(s.upstream) && getIn(s.policy?.data as Data | undefined, ["upstreams", upstreamName(s.upstream), "mode"]) === "readwrite";
+export const allowsWrites = (s: Setup): boolean => isReal(s.upstream) && getIn(s.policy?.data, ["upstreams", upstreamName(s.upstream), "mode"]) === "readwrite";
 
 /** What to call an upstream in lists. */
 export function upstreamLabel(u: Upstream): string {

@@ -43,7 +43,7 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	if req.Name != v1.DefaultPolicyName {
 		if notFound {
-			return ctrl.Result{}, nil
+			return ctrl.Result{}, nil //nolint:nilerr // deleted: nothing to do
 		}
 		return ctrl.Result{}, r.setStatus(ctx, &p, metav1.ConditionFalse, v1.ReasonNotDefault,
 			fmt.Sprintf("not in effect: only the WritPolicy named %q is served", v1.DefaultPolicyName), "")
@@ -65,7 +65,7 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	r.Store.Set(tarball, rev)
 	lg.Info("serving policy bundle", "revision", rev, "default", notFound)
 	if notFound {
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, nil //nolint:nilerr // deleted: the default is served
 	}
 	return ctrl.Result{}, r.setStatus(ctx, &p, metav1.ConditionTrue, v1.ReasonCompiled,
 		"compiled and served to gateways", rev)

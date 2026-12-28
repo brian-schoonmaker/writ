@@ -30,7 +30,7 @@ export function RunError({ error, stopped }: { error?: string | undefined; stopp
 export function Problems({ error, title }: { error: unknown; title?: string }) {
   if (!error) return null;
   const problems = error instanceof ApiError ? error.problems : [];
-  const message = error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : JSON.stringify(error);
   return (
     <div className="problems" role="alert">
       <strong>{title ?? (message === "invalid" ? "Not valid yet" : message)}</strong>

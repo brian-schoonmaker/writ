@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/open-policy-agent/opa/v1/format"
 	"github.com/open-policy-agent/opa/v1/tester"
 
 	"github.com/brian-schoonmaker/writ/internal/policy"
@@ -30,6 +32,27 @@ func TestRegoPolicies(t *testing.T) {
 	for _, r := range results {
 		if !r.Pass() {
 			t.Errorf("%s.%s: %v", r.Package, r.Name, r.Error)
+		}
+	}
+}
+
+// Like gofmt, for the policies.
+func TestRegoIsFormatted(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(policiesDir, "*", "*.rego"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no policies found: %v", err)
+	}
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := format.Source(path, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(src, want) {
+			t.Errorf("%s isn't formatted; run: opa fmt -w policies", path)
 		}
 	}
 }

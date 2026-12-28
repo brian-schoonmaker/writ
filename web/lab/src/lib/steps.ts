@@ -52,7 +52,7 @@ export function withKind(s: Step, kind: StepKind): Step {
   }
   const keep = relevantExpectations(kind);
   const exp = Object.fromEntries(Object.entries(s.expect ?? {}).filter(([k]) => keep.includes(k as keyof Expect)));
-  if (Object.keys(exp).length > 0) out.expect = exp as Expect;
+  if (Object.keys(exp).length > 0) out.expect = exp;
   return out;
 }
 

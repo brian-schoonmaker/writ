@@ -23,10 +23,7 @@ func TestShortLivedCredentials(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		agent.MustCall(t, "list_services", "")
 	}
-	if n := strings.Count(g.log.String(), "upstream credential refreshed"); n < 3 {
-		t.Errorf("%d credentials in 5s, want at least 3", n)
-	}
-	if strings.Contains(g.log.String(), "rejected") {
+	if strings.Contains(g.logged(t, `(?s)(upstream credential refreshed.*){3}`), "rejected") {
 		t.Error("a key was used past its expiry")
 	}
 
@@ -42,9 +39,10 @@ func TestShortLivedCredentials(t *testing.T) {
 
 	status := g.adminGet(t, "/credentials")
 	e2e.Contains(t, status, `"source":"oauth `+sim+`/oauth/token"`, `"fingerprint"`)
-	if strings.Contains(status+g.log.String(), "rnd_sts_") {
-		t.Error("the credential itself is shown or logged")
+	if strings.Contains(status, "rnd_sts_") {
+		t.Error("the credential itself is shown")
 	}
+	g.neverLogged("rnd_sts_", "the credential itself")
 }
 
 // Something else (Vault Agent, a Kubernetes Secret volume) replaces the

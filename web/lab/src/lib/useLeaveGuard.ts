@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useBlocker } from "react-router";
 
 /**
@@ -8,7 +8,9 @@ import { useBlocker } from "react-router";
  */
 export function useLeaveGuard(dirty: boolean): () => void {
   const guarding = useRef(dirty);
-  guarding.current = dirty;
+  useLayoutEffect(() => {
+    guarding.current = dirty;
+  }, [dirty]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => guarding.current && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {

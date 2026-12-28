@@ -74,10 +74,9 @@ func TestLiveRender(t *testing.T) {
 	})
 
 	t.Run("the key stays in the gateway", func(t *testing.T) {
-		for where, text := range map[string]string{"log": g.log.String(), "audit log": g.adminGet(t, "/audit/events?limit=100")} {
-			if strings.Contains(text, key) {
-				t.Errorf("the key is in the %s", where)
-			}
+		g.neverLogged(key, "the key")
+		if strings.Contains(g.adminGet(t, "/audit/events?limit=100"), key) {
+			t.Error("the audit log has the key")
 		}
 	})
 }

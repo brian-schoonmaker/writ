@@ -26,18 +26,17 @@ func (e approvalEngine) Decide(_ context.Context, in policy.Input) (policy.Decis
 }
 func (approvalEngine) Close(context.Context) {}
 
-func approvalGateway(t *testing.T, store *approval.Store, timeout time.Duration) (*mcp.ClientSession, *audit.SQLite, *fakeupstream.Store) {
+func approvalGateway(t *testing.T, store *approval.Store, timeout time.Duration) (*mcp.ClientSession, *audit.SQLite) {
 	t.Helper()
 	db := openAudit(t)
-	items := fakeupstream.NewStore()
-	gw := gateway.New(inMemory{fakeupstream.NewServer(items)}, quiet)
+	gw := gateway.New(inMemory{fakeupstream.NewServer(fakeupstream.NewStore())}, quiet)
 	gw.EnableAudit(db)
 	gw.EnablePolicy(approvalEngine{timeout: timeout})
 	if store != nil {
 		gw.EnableApprovals(store, time.Minute, time.Hour)
 	}
 	cs := agentOf(t, gw)
-	return cs, db, items
+	return cs, db
 }
 
 // resolveWhenPending approves or denies the first request that appears.
@@ -56,7 +55,7 @@ func resolveWhenPending(t *testing.T, s *approval.Store, approve bool, comment s
 
 func TestApprovedCallIsForwarded(t *testing.T) {
 	store := approval.NewStore()
-	cs, db, _ := approvalGateway(t, store, time.Minute)
+	cs, db := approvalGateway(t, store, time.Minute)
 	resolveWhenPending(t, store, true, "")
 
 	res := call(t, cs, "delete_item", map[string]any{"id": "item-1"})
@@ -74,7 +73,7 @@ func TestApprovedCallIsForwarded(t *testing.T) {
 
 func TestDeniedCallIsNotForwarded(t *testing.T) {
 	store := approval.NewStore()
-	cs, db, _ := approvalGateway(t, store, time.Minute)
+	cs, db := approvalGateway(t, store, time.Minute)
 	resolveWhenPending(t, store, false, "not during the freeze")
 
 	res := call(t, cs, "delete_item", map[string]any{"id": "item-1"})
@@ -92,7 +91,7 @@ func TestDeniedCallIsNotForwarded(t *testing.T) {
 
 func TestUnansweredApprovalTimesOut(t *testing.T) {
 	store := approval.NewStore()
-	cs, _, _ := approvalGateway(t, store, 100*time.Millisecond)
+	cs, _ := approvalGateway(t, store, 100*time.Millisecond)
 	res := call(t, cs, "delete_item", map[string]any{"id": "item-1"})
 	if !res.IsError || !strings.Contains(text(res), "timed out after 100ms") {
 		t.Fatalf("want a timeout denial, got %q", text(res))
@@ -103,7 +102,7 @@ func TestUnansweredApprovalTimesOut(t *testing.T) {
 }
 
 func TestNoApprovalChannelDenies(t *testing.T) {
-	cs, _, _ := approvalGateway(t, nil, time.Minute)
+	cs, _ := approvalGateway(t, nil, time.Minute)
 	res := call(t, cs, "delete_item", map[string]any{"id": "item-1"})
 	if !res.IsError || !strings.Contains(text(res), "no approval channel") {
 		t.Fatalf("want a denial, got %q", text(res))
@@ -112,7 +111,7 @@ func TestNoApprovalChannelDenies(t *testing.T) {
 
 func TestApprovalRequestCarriesContext(t *testing.T) {
 	store := approval.NewStore()
-	cs, _, _ := approvalGateway(t, store, time.Minute)
+	cs, _ := approvalGateway(t, store, time.Minute)
 	got := make(chan approval.Request, 1)
 	go func() {
 		for range 200 {
@@ -137,7 +136,7 @@ func TestApprovalRequestCarriesContext(t *testing.T) {
 // Nobody is asked to approve arguments that can't be shown to them.
 func TestUnreadableArgumentsAreNotPutUpForApproval(t *testing.T) {
 	store := approval.NewStore()
-	cs, _, _ := approvalGateway(t, store, time.Minute)
+	cs, _ := approvalGateway(t, store, time.Minute)
 	res := call(t, cs, "delete_item", map[string]any{"id": "item-1", "note": strings.Repeat("x", audit.MaxReviewBytes)})
 	if !res.IsError || !strings.Contains(text(res), "too long to show an approver in full") {
 		t.Fatalf("want a denial, got %.200q", text(res))

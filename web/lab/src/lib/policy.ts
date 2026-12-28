@@ -133,5 +133,5 @@ export function describe(v: unknown): string {
   if (Array.isArray(v)) return v.length === 0 ? "none" : v.join(" ");
   if (v && typeof v === "object") return Object.entries(v as Data).map(([k, x]) => `${k} → ${String(x)}`).join(", ") || "none";
   if (typeof v === "boolean") return v ? "allowed" : "denied";
-  return String(v);
+  return typeof v === "string" ? v : JSON.stringify(v);
 }
