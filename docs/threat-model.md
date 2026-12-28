@@ -66,7 +66,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | A tool definition that crashes the gateway | Definitions MCP doesn't allow cost the server that tool only. |
 | Arguments the upstream reads differently than policy did | Duplicate keys and other ambiguous JSON are refused, and the upstream gets the arguments re-encoded from what policy judged ([ADR 0022](adr/0022-admin-token.md)). |
 | Destructive Render tools that act on something other than a service (Blueprints, workflows) | Denied: which environment they touch is unknown. A service named in such a call doesn't count ([ADR 0033](adr/0033-ask-before-looking.md)). |
-| A gateway whose name isn't in the policy settings, such as a typo | Every call is denied, and the gateway says why when it starts ([ADR 0033](adr/0033-ask-before-looking.md)). |
+| A gateway whose name isn't in the policy settings, such as a typo | Every call is denied, and the gateway says why when it starts ([ADR 0033](adr/0033-ask-before-looking.md)). On Kubernetes, the `MCPUpstream` isn't `Ready`. |
 | Learning about a target through denials | A caller that could never use the tool is refused before the gateway looks the target up. |
 | Malformed settings, or a fact missing from a lookup | Denied, not skipped: denials don't depend on values that only their message needs ([ADR 0023](adr/0023-safe-defaults.md)). |
 | Policy engine errors | Fail closed: a call is denied if the policy can't be evaluated. |

@@ -5,6 +5,13 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
+## Unreleased
+
+- On Kubernetes, an `MCPUpstream` that the `WritPolicy` doesn't list is no longer
+  `Ready`, since every call to it is denied. Its status says what to add, and
+  `kubectl get mcpupstreams` shows the reason. Apply the new `writ-controller.yaml` for
+  that column.
+
 ## 0.1.3
 
 Two security fixes for Kubernetes, and fixes for sign-in and the audit log. Upgrade

@@ -370,8 +370,9 @@ Two gateways can't share these files.
 
 The controller runs a gateway for each `MCPUpstream` and gives them all the
 policy in the `WritPolicy` named `default`. List each `MCPUpstream` under its
-`upstreams`: calls to one that isn't there are denied. To try it on a local
-cluster, with a simulated Render:
+`upstreams`: calls to one that isn't there are denied, and `kubectl get mcpupstreams`
+shows it as not ready, with the reason `NotInPolicy`. To try it on a local cluster,
+with a simulated Render:
 
 ```sh
 make kind-up         # a kind cluster with the controller and the demo

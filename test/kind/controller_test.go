@@ -32,6 +32,27 @@ func TestResourcesReportReady(t *testing.T) {
 	}
 }
 
+// Leaving an upstream out of the policy, or misspelling it, shows on the
+// MCPUpstream, and so does putting it right.
+func TestAnUpstreamNotInThePolicyIsNotReady(t *testing.T) {
+	restoreDemo(t)
+	settled(t, 1)
+	becomes := func(want string) {
+		t.Helper()
+		e2e.Eventually(t, 30*time.Second, want, func() bool {
+			return kubectl(t, "-n", demo, "get", "mcpupstream", "render", "-o", ready) == want
+		})
+	}
+	becomes("True GatewayAvailable")
+	kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":null}}}`)
+	becomes("False NotInPolicy")
+	e2e.Contains(t, kubectl(t, "-n", demo, "get", "mcpupstream", "render"), "NotInPolicy")
+	kubectl(t, "delete", "writpolicy", "default")
+	becomes("False NotInPolicy")
+	kubectl(t, "apply", "-f", "deploy/k8s/demo/writpolicy.yaml")
+	becomes("True GatewayAvailable")
+}
+
 func TestLeastPrivilege(t *testing.T) {
 	const controller, gateway, site = "writ-system:writ-controller", "writ-demo:writ-gw-render", "writ-system:writ-approvals"
 	for _, tc := range []struct {
