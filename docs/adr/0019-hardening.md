@@ -22,7 +22,9 @@ security reasoning so far was spread across fourteen ADRs.
   - an Ed25519 signature over the hash (`sig`).
 
   A sealed event is never updated again. Calls that never finished, because
-  the gateway stopped, are sealed as `started` on the next start.
+  the gateway stopped, are sealed as `started` on the next start. (Later: only
+  if they're signed as the gateway wrote them,
+  [ADR 0034](0034-only-its-own-records.md).)
 - **Why seal at finish rather than at insert:** the outcome, decision, and
   approver are the parts worth protecting, and they're only known at the
   end. A call still in progress is reported as open rather than hidden.

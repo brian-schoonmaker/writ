@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 )
 
 func approvalsCmd(args []string) error {
@@ -52,8 +53,8 @@ func approvalsCmd(args []string) error {
 		if a.Status == approval.Pending {
 			left = time.Until(a.Expires).Round(time.Second).String()
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, a.Tool, a.Upstream,
-			who(a.Agent, a.OnBehalfOf, a.Client), left, dash(a.Approver), short(strings.Join(a.Reasons, "; "), 80))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, visible.Line(a.Tool), a.Upstream,
+			who(a.Agent, a.OnBehalfOf, a.Client), left, dash(visible.Line(a.Approver)), short(visible.Line(strings.Join(a.Reasons, "; ")), 80))
 	}
 	return tw.Flush()
 }
@@ -89,6 +90,6 @@ func resolveCmd(action string, args []string) error {
 	if err := c.post(context.Background(), "/approvals/"+url.PathEscape(id)+"/"+action, map[string]string{"approver": *as, "comment": *comment}, &req); err != nil {
 		return err
 	}
-	fmt.Printf("%s %s: %s by %s\n", req.ID, req.Tool, req.Status, req.Approver)
+	fmt.Printf("%s %s: %s by %s\n", req.ID, visible.Line(req.Tool), req.Status, visible.Line(req.Approver))
 	return nil
 }

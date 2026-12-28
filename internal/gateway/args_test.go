@@ -20,10 +20,12 @@ type rawSession struct {
 	url, id, token string
 }
 
+const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}`
+
 func openRaw(t *testing.T, url, token string) *rawSession {
 	t.Helper()
 	s := &rawSession{url: url, token: token}
-	h, _ := s.post(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}`)
+	h, _ := s.post(t, initialize)
 	if s.id = h.Get("Mcp-Session-Id"); s.id == "" {
 		t.Fatal("no session")
 	}

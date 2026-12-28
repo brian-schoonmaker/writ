@@ -11,18 +11,17 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf16"
 
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 	"github.com/brian-schoonmaker/writ/internal/websession"
 	"github.com/brian-schoonmaker/writ/internal/webui"
 )
@@ -275,23 +274,6 @@ func pretty(raw json.RawMessage) string {
 	if json.Indent(&out, raw, "", "  ") != nil {
 		return string(raw)
 	}
-	return escapeInvisible(out.String())
-}
-
-// escapeInvisible writes characters that don't show, or that reorder text
-// around them (bidirectional overrides, zero-width spaces), as \u escapes,
-// so an agent can't make arguments look like something else.
-func escapeInvisible(s string) string {
-	var out strings.Builder
-	for _, c := range s {
-		if c == ' ' || !unicode.In(c, unicode.Cf, unicode.Zs, unicode.Co) {
-			out.WriteRune(c)
-			continue
-		}
-		for _, u := range utf16.Encode([]rune{c}) {
-			fmt.Fprintf(&out, `\u%04x`, u)
-		}
-	}
 	return out.String()
 }
 
@@ -333,9 +315,19 @@ func (s *Server) page(w http.ResponseWriter, status int, name string, d pageData
 		path = "/"
 	}
 	d = s.frame(d, path)
+	s.render(w, status, name, d)
+}
+
+// render writes a page with everything on it visible, so an agent can't make
+// what it asks for look like something else.
+func (s *Server) render(w http.ResponseWriter, status int, name string, data any) {
+	var html strings.Builder
+	if err := pages.ExecuteTemplate(&html, name, data); err != nil {
+		s.Log.Error("render page", "page", name, "error", err)
+		http.Error(w, "this page couldn't be shown", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := pages.ExecuteTemplate(w, name, d); err != nil {
-		s.Log.Error("render page", "page", name, "error", err)
-	}
+	_, _ = io.WriteString(w, visible.Block(html.String()))
 }

@@ -44,7 +44,8 @@ unlogged access) and protection of the log itself.
 - An audit outage is a Writ outage for writes *and* reads. That is the
   intended trade-off for a security control; operators see it immediately.
 - Redaction is key-based. A secret passed under an innocuous key name (for
-  example in a SQL string) is stored. Per-upstream redaction rules can come
+  example in a SQL string) is stored. (Later: values that look like secrets are
+  redacted too, [ADR 0034](0034-only-its-own-records.md).) Per-upstream redaction rules can come
   with the Render profile.
 - The log is not yet tamper-evident; hash chaining came with
   [ADR 0019](0019-hardening.md).

@@ -115,7 +115,7 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 	used := map[string]int{}
 	upstreamMax := 0
 	for _, ev := range events {
-		if ev.Upstream != upstream || ev.Time.Before(since) || ev.Time.After(until) {
+		if ev.Outcome == audit.Unverified || ev.Upstream != upstream || ev.Time.Before(since) || ev.Time.After(until) {
 			continue
 		}
 		rep.Calls++

@@ -32,6 +32,9 @@ const (
 	Unauthorized Outcome = "unauthorized"
 	// Denied means policy refused the call; it never reached the upstream.
 	Denied Outcome = "denied"
+	// Unverified means the record isn't the gateway's: someone else added or
+	// changed it before it was sealed.
+	Unverified Outcome = "unverified"
 )
 
 // Event is one tool call.
@@ -145,7 +148,11 @@ func SetDecision(ctx context.Context, id, revision string) {
 	}
 }
 
-const maxErrorLen = 300
+const (
+	maxErrorLen = 300
+	// maxNameLen is for names a caller makes up: its own, and the tool's.
+	maxNameLen = 200
+)
 
 func truncate(s string, n int) string {
 	if r := []rune(s); len(r) > n {

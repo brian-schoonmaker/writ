@@ -147,7 +147,7 @@ func Run(ctx context.Context, engine Engine, l audit.Lister, tokens []identity.R
 // it wasn't asked.
 func verdictThen(ev audit.Event) (Verdict, bool) {
 	switch {
-	case ev.DecisionID == "":
+	case ev.DecisionID == "" || ev.Outcome == audit.Unverified:
 		return "", false
 	// The second is a call nobody could be asked about, e.g. because too many
 	// were waiting.

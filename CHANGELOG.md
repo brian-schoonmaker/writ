@@ -14,6 +14,20 @@ unless a security fix needs it to; then it says what to do before you upgrade.
   `writ-controller.yaml`, which lets it.
 - When the controller restarts, gateways keep the policy they have until it has
   read the `WritPolicy`. With several replicas, each one serves it.
+- The gateway no longer signs audit events that someone else added or changed while
+  it was stopped. They're marked `unverified`, and `writ audit verify` fails and
+  names them. A call that 0.1.1 or older left unfinished is marked too.
+- A caller over its call limit gets one audit event a minute, with a count, not one
+  for each refused call. New sessions are limited too, and idle ones close after an
+  hour.
+- More secrets are redacted: passwords in URLs, connection strings, and JSON inside
+  text, and tokens that are recognizable by their shape.
+- `audit.db` and `tokens.db` can be read only by the user the gateway runs as.
+  Existing files are changed when it starts.
+- When an upstream program exits during a call, the call is recorded as
+  `unavailable`, not `protocol_error`, and the next one reconnects.
+- The approvals pages and the `writ` commands show invisible and control characters
+  as escapes everywhere, not only in arguments.
 
 ## 0.1.1
 

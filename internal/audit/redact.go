@@ -14,7 +14,13 @@ const Redacted = "[REDACTED]"
 // sensitiveKey matches argument names whose values must never be stored.
 // "value" covers key/value pairs such as Render's envVars items, where the
 // key name is useful in an audit trail and the value is a secret.
-var sensitiveKey = regexp.MustCompile(`(?i)(pass(word|phrase)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|^value$)`)
+var sensitiveKey = regexp.MustCompile(`(?i)(pass(word|phrase)?|pwd|secret|token|(api|access|private|encryption|signing)[-_]?key|authorization|credential|cookie|jwt|bearer|conn(ection)?[-_]?str(ing)?|^dsn$|^value$)`)
+
+// sensitive reports whether what's under a name must be hidden. "auth" often
+// holds an object with a user worth keeping, so it only counts for text.
+func sensitive(name string, isText bool) bool {
+	return sensitiveKey.MatchString(name) || isText && strings.EqualFold(name, "auth")
+}
 
 const (
 	maxStringLen = 512
@@ -22,7 +28,7 @@ const (
 )
 
 // Redact returns a copy of JSON tool arguments that is safe to store:
-// sensitive values replaced, long strings truncated, and oversized input
+// sensitive values replaced, by their name or because they look like a secret, long strings truncated, and oversized input
 // summarized. Input that isn't valid JSON is not stored.
 func Redact(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
@@ -63,13 +69,17 @@ func complete(v any) bool {
 			}
 		}
 	case string:
-		return x != Redacted && (!strings.HasSuffix(x, "…") || len([]rune(x)) < maxStringLen)
+		return !strings.Contains(x, Redacted) && (!strings.HasSuffix(x, "…") || len([]rune(x)) < maxStringLen)
 	}
 	return true
 }
 
 func redact(v any) any {
-	r := redactor{text: func(s string) string { return truncate(s, maxStringLen) }}
+	r := redactor{limit: maxArgsBytes, text: func(s string) string {
+		// Only the start is kept, so only the start is searched, with room for a
+		// secret that begins there.
+		return truncate(scrub(s[:min(len(s), maxArgsBytes)]), maxStringLen)
+	}}
 	return r.walk("", v)
 }
 
@@ -77,6 +87,9 @@ func redact(v any) any {
 type redactor struct {
 	text   func(string) string
 	hidden []string
+	// Past limit bytes of text the result is thrown away, so the rest isn't
+	// searched: that takes a while for what an agent can send.
+	limit, size int
 }
 
 func (r *redactor) walk(path string, v any) any {
@@ -85,7 +98,8 @@ func (r *redactor) walk(path string, v any) any {
 		m := make(map[string]any, len(x))
 		for k, val := range x {
 			p := strings.TrimPrefix(path+"."+k, ".")
-			if sensitiveKey.MatchString(k) {
+			_, isText := val.(string)
+			if sensitive(k, isText) {
 				m[k] = Redacted
 				r.hidden = append(r.hidden, p)
 			} else {
@@ -100,7 +114,15 @@ func (r *redactor) walk(path string, v any) any {
 		}
 		return s
 	case string:
-		return r.text(x)
+		if r.size > r.limit {
+			return ""
+		}
+		s := r.text(x)
+		if s != x {
+			r.hidden = append(r.hidden, path)
+		}
+		r.size += len(s)
+		return s
 	default:
 		return x
 	}
@@ -118,7 +140,12 @@ var ErrTooLongToReview = fmt.Errorf("its arguments are over %d KB, too long to s
 // and their paths returned in hidden, and arguments too long to show in full
 // are an error.
 func Review(args map[string]any) (shown json.RawMessage, hidden []string, err error) {
-	r := redactor{text: func(s string) string { return s }}
+	r := redactor{limit: MaxReviewBytes, text: func(s string) string {
+		if len(s) > MaxReviewBytes {
+			return s // too long already
+		}
+		return scrub(s)
+	}}
 	b, err := json.Marshal(r.walk("", args))
 	if err != nil {
 		return nil, nil, err
@@ -127,7 +154,7 @@ func Review(args map[string]any) (shown json.RawMessage, hidden []string, err er
 	for _, path := range r.hidden {
 		size += len(path)
 	}
-	if size > MaxReviewBytes {
+	if size > MaxReviewBytes || r.size > MaxReviewBytes {
 		return nil, nil, ErrTooLongToReview
 	}
 	slices.Sort(r.hidden)

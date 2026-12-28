@@ -48,7 +48,7 @@ var pages = template.Must(webui.New("approvals").Funcs(template.FuncMap{
 {{end}}
 {{if .Resources}}<h2>Targets</h2><pre class="block">{{.Resources}}</pre>{{end}}
 {{if .Args}}<h2>Arguments</h2><pre class="block">{{.Args}}</pre>{{end}}
-{{if .Request.Hidden}}<p class="notice warn">Not shown, because the names look like secrets: {{range $i, $h := .Request.Hidden}}{{if $i}}, {{end}}<code>{{$h}}</code>{{end}}. Approving allows whatever values the agent sent.</p>{{end}}
+{{if .Request.Hidden}}<p class="notice warn">Not shown, because it looks secret: {{range $i, $h := .Request.Hidden}}{{if $i}}, {{end}}<code>{{$h}}</code>{{end}}. Approving allows whatever values the agent sent.</p>{{end}}
 {{if eq .Request.Status "pending"}}
 {{if .Allowed}}<form method="post" action="/r/{{.Request.ID}}">
 <input type="hidden" name="csrf" value="{{.Session.CSRF}}">

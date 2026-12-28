@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -106,9 +108,10 @@ func (g *Gateway) EnableApprovals(q approval.Queue, def, maxTimeout time.Duratio
 // before serving.
 func (g *Gateway) EnablePolicy(e policy.Engine) { g.engine = e }
 
-// EnableAudit records every tool call to l. Call it before serving.
+// EnableAudit records every tool call to l, except that a caller over its
+// limit gets one record a minute with a count. Call it before serving.
 func (g *Gateway) EnableAudit(l audit.Log) {
-	g.server.AddReceivingMiddleware(audit.Middleware(l, g.up.Name(), g.log))
+	g.server.AddReceivingMiddleware(g.recordCalls(audit.Middleware(l, g.up.Name(), g.log)))
 }
 
 // Server is the MCP server agents connect to.
@@ -619,5 +622,8 @@ func fromUpstream(err error) bool {
 // isTransportError reports errors that mean the session is unusable, as
 // opposed to a JSON-RPC error returned by a healthy upstream.
 func isTransportError(err error) bool {
-	return notDelivered(err) || errors.Is(err, mcp.ErrConnectionClosed)
+	return notDelivered(err) || slices.ContainsFunc([]error{
+		mcp.ErrConnectionClosed,
+		io.EOF, io.ErrClosedPipe, os.ErrClosed, syscall.EPIPE, // a program that exited, during the call
+	}, func(gone error) bool { return errors.Is(err, gone) })
 }

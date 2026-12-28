@@ -1412,7 +1412,7 @@ export interface components {
                 refusedContains?: string;
                 auditOk?: boolean;
                 /** @enum {string} */
-                problem?: "changed" | "missing" | "signature" | "truncated";
+                problem?: "changed" | "missing" | "signature" | "truncated" | "unverified";
             };
         };
         Decide: {

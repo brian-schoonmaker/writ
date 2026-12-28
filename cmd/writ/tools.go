@@ -18,6 +18,7 @@ import (
 
 	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/toolpin"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 )
 
 const toolsUsage = `usage: writ tools <command> [flags]
@@ -80,7 +81,7 @@ func toolsList(args []string) error {
 		if t.Status != gateway.ToolAccepted {
 			held++
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", visible(t.Name), classChange(t), t.Status)
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", visible.Line(t.Name), classChange(t), t.Status)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -169,7 +170,7 @@ func toolsReview(cmd string, args []string) error {
 		if err := c.post(context.Background(), "/tools/"+url.PathEscape(t.Name)+"/accept", body, &t); err != nil {
 			return fmt.Errorf("%s: %w", t.Name, err)
 		}
-		fmt.Printf("accepted %s (%s)\n", visible(t.Name), t.Class)
+		fmt.Printf("accepted %s (%s)\n", visible.Line(t.Name), t.Class)
 	}
 	return nil
 }
@@ -177,9 +178,9 @@ func toolsReview(cmd string, args []string) error {
 // printToolDiff shows the parts of a definition that differ from the accepted
 // one, or all of a new one.
 func printToolDiff(w io.Writer, t gateway.ToolInfo) error {
-	fmt.Fprintf(w, "%s: %s, %s\n", visible(t.Name), t.Status, classChange(t))
+	fmt.Fprintf(w, "%s: %s, %s\n", visible.Line(t.Name), t.Status, classChange(t))
 	if t.Problem != "" {
-		fmt.Fprintf(w, "  %s\n", visible(t.Problem))
+		fmt.Fprintf(w, "  %s\n", visible.Line(t.Problem))
 	}
 	var was, now map[string]json.RawMessage
 	if err := json.Unmarshal(t.Definition, &now); err != nil {
@@ -198,10 +199,10 @@ func printToolDiff(w io.Writer, t gateway.ToolInfo) error {
 			continue
 		}
 		if a != "" {
-			fmt.Fprintf(w, "  - %s: %s\n", k, a)
+			fmt.Fprintf(w, "  - %s: %s\n", visible.Line(k), a)
 		}
 		if b != "" {
-			fmt.Fprintf(w, "  + %s: %s\n", k, b)
+			fmt.Fprintf(w, "  + %s: %s\n", visible.Line(k), b)
 		}
 	}
 	fmt.Fprintln(w)
@@ -216,32 +217,18 @@ func readable(raw json.RawMessage) string {
 	}
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
-		return visible(string(raw))
+		return visible.Line(string(raw))
 	}
 	if s, ok := v.(string); ok {
-		return strconv.Quote(s)
+		return visible.Line(strconv.Quote(s))
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	if enc.Encode(v) != nil {
-		return visible(string(raw))
+		return visible.Line(string(raw))
 	}
-	return visible(strings.TrimSpace(b.String()))
-}
-
-// visible escapes what a terminal wouldn't show, or would act on.
-func visible(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if strconv.IsPrint(r) {
-			b.WriteRune(r)
-			continue
-		}
-		q := strconv.QuoteRune(r)
-		b.WriteString(q[1 : len(q)-1])
-	}
-	return b.String()
+	return visible.Line(strings.TrimSpace(b.String()))
 }
 
 func toolsExport(args []string) error {

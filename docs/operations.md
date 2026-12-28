@@ -251,8 +251,10 @@ however many tokens it has. Callers without a token share one count.
 | `-agent-calls-per-minute` | Calls an agent may make a minute (300). They may come all at once. |
 | `-agent-waiting-approvals` | Calls it may have waiting for approval (10). One it gave up on still counts until it would have expired. |
 
-0 is no limit. A call over the limit is refused and audited, and the gateway's log
-says so at most once a minute for each agent. A restart starts the counts again.
+0 is no limit. A call over the limit is refused. The audit log and the gateway's log
+say so once a minute for each agent, with how many more were refused since the last
+time. An agent may also start as many sessions a minute as calls, or 300 if that's
+more. A session closes after an hour without requests. A restart starts the counts again.
 
 ## Approvals
 

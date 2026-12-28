@@ -18,6 +18,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/policy"
 	"github.com/brian-schoonmaker/writ/internal/privilege"
 	"github.com/brian-schoonmaker/writ/internal/replay"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 )
 
 const replayUsage = `usage: writ policy replay [flags]
@@ -102,7 +103,7 @@ func printReplay(w io.Writer, dir string, rep replay.Report) {
 			if c.Agent != "" {
 				caller = who(c.Agent, c.OnBehalfOf, "")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\n", c.Then, c.Now, c.Calls, caller, visible(c.Tool), c.Last.Local().Format(day), dash(visible(c.Reasons)))
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\n", c.Then, c.Now, c.Calls, caller, visible.Line(c.Tool), c.Last.Local().Format(day), dash(visible.Line(c.Reasons)))
 		}
 		_ = tw.Flush()
 		if n := len(rep.Changes) - maxReplayRows; n > 0 {

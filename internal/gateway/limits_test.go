@@ -69,6 +69,60 @@ func TestCallLimitIsPerAgent(t *testing.T) {
 	}
 }
 
+// A flood of refused calls is one record a minute with a count, and names the
+// caller makes up are cut, so neither fills the disk.
+func TestFloodsDoNotFillTheAuditLog(t *testing.T) {
+	ctx := context.Background()
+	db := openAudit(t)
+	gw := gateway.New(inMemory{fakeupstream.NewServer(fakeupstream.NewStore())}, quiet)
+	gw.EnableAudit(db)
+	gw.SetLimits(gateway.Limits{CallsPerMinute: 2})
+	t.Cleanup(func() { _ = gw.Close() })
+	if err := gw.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(gw.HTTPHandler(nil))
+	t.Cleanup(ts.Close)
+
+	s := openRaw(t, ts.URL, "")
+	s.call(t, strings.Repeat("n", 100_000), `{}`)
+	s.call(t, "list_items", `{}`)
+	for range 20 {
+		if out := s.call(t, "list_items", `{}`); !strings.Contains(out, "too many calls") {
+			t.Fatalf("over the limit: %s", out)
+		}
+	}
+	evs, err := db.List(ctx, audit.Query{})
+	if err != nil || len(evs) != 3 || evs[2].Outcome != audit.Denied {
+		t.Fatalf("%d events, want the two calls and one refusal: %+v %v", len(evs), evs, err)
+	}
+	if n := len(evs[0].Tool); n > 210 {
+		t.Errorf("the tool's name is %d bytes in the log", n)
+	}
+
+	// Sessions have a count of their own, and those refused aren't kept. Some
+	// more are allowed by the time the limit is reached.
+	opened, refused := 1, ""
+	for refused == "" && opened < 2000 {
+		h, out := (&rawSession{url: ts.URL}).post(t, initialize)
+		if strings.Contains(out, `"error"`) {
+			refused = out
+		} else if h.Get("Mcp-Session-Id") != "" {
+			opened++
+		}
+	}
+	if opened < 300 || !strings.Contains(refused, "too many new sessions: the limit is 300 a minute for callers without a token") {
+		t.Errorf("after %d sessions: %s", opened, refused)
+	}
+	n := 0
+	for range gw.Server().Sessions() {
+		n++
+	}
+	if n != opened {
+		t.Errorf("%d sessions open, want %d", n, opened)
+	}
+}
+
 // An agent can't bury approvers in requests, not even by hanging up on them.
 func TestWaitingApprovalsAreLimited(t *testing.T) {
 	store := approval.NewStore()

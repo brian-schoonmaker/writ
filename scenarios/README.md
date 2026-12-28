@@ -102,7 +102,7 @@ Each step has exactly one action:
 | `call: {agent, tool, args}` | Calls a tool as the agent (no `agent`: anonymous) | `outcome`, `decision`, `waits`, `textContains`, `approver` |
 | `approve` / `deny: {by, comment, step}` | Decides the waiting call (`step` names it; default: the latest), with the approver policy applied | `refused`, `refusedContains`, and the call's `outcome`, `approver`, `textContains` |
 | `revoke: {agent}` | Revokes the agent's token | (later calls expect `outcome: rejected`) |
-| `verifyAudit: {}` | Verifies the hash chain and signatures | `auditOk`, `problem` (changed, missing, signature, truncated) |
+| `verifyAudit: {}` | Verifies the hash chain and signatures | `auditOk`, `problem` (changed, missing, signature, truncated, unverified) |
 | `tamper: {seq, set \| delete}` | Edits or deletes a sealed audit event in the file | (then `verifyAudit`) |
 | `wait: 2s` | Waits | |
 | `human: {prompt, step, timeout, ifWaiting}` | Pauses until a person decides the waiting call in the lab console, with the approver policy applied (refused people are told why; it keeps waiting). If the approval times out first, the step fails, unless it expects an `outcome`. With `ifWaiting: true`, nothing is checked and the step passes when no call is waiting. Lab only: on the command line, a call that waits for a person is an error. | `outcome`, `approver`, `textContains` |

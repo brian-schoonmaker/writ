@@ -31,7 +31,7 @@ func Middleware(l Log, upstream string, log *slog.Logger) mcp.Middleware {
 			ev := &Event{
 				Time:     time.Now(),
 				Upstream: upstream,
-				Tool:     call.Params.Name,
+				Tool:     truncate(call.Params.Name, maxNameLen),
 				Args:     Redact(call.Params.Arguments),
 				Outcome:  Started,
 			}
@@ -46,7 +46,7 @@ func Middleware(l Log, upstream string, log *slog.Logger) mcp.Middleware {
 			if ss := call.Session; ss != nil {
 				ev.Session = ss.ID()
 				if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
-					ev.Client = strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/")
+					ev.Client = truncate(strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"), maxNameLen)
 				}
 			}
 

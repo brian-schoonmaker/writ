@@ -109,6 +109,9 @@ func Open(keyPath, dbPath, audience string) (*Issuer, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := PrivateFile(dbPath); err != nil {
+		return nil, fmt.Errorf("open token db: %w", err)
+	}
 	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, fmt.Errorf("open token db: %w", err)

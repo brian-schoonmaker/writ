@@ -75,6 +75,8 @@ func Transport(next http.RoundTripper) http.RoundTripper {
 	}))
 }
 
+const maxToolName = 200
+
 // Middleware starts a span for every tools/call. Install it outside the
 // audit middleware (after Gateway.EnableAudit) so the audit event records
 // the trace ID and the span gets the event's ID, agent, and outcome.
@@ -88,11 +90,15 @@ func Middleware(upstream string) mcp.Middleware {
 			if call.Extra != nil && call.Extra.Header != nil {
 				ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.HeaderCarrier(call.Extra.Header))
 			}
-			ctx, span := Tracer().Start(ctx, "tools/call "+call.Params.Name,
+			tool := call.Params.Name // the caller makes it up
+			if r := []rune(tool); len(r) > maxToolName {
+				tool = string(r[:maxToolName]) + "…"
+			}
+			ctx, span := Tracer().Start(ctx, "tools/call "+tool,
 				trace.WithSpanKind(trace.SpanKindServer),
 				trace.WithAttributes(
 					attribute.String("mcp.method.name", method),
-					attribute.String("gen_ai.tool.name", call.Params.Name),
+					attribute.String("gen_ai.tool.name", tool),
 					attribute.String("writ.upstream", upstream),
 				))
 			defer span.End()
