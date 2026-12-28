@@ -18,7 +18,7 @@ In the folder of an unpacked [release](https://github.com/brian-schoonmaker/writ
 Or from the repository:
 
 ```sh
-nvm use          # Node 22, to build the console
+nvm install      # Node 22, to build the console
 make lab
 ```
 

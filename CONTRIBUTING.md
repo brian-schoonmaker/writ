@@ -19,7 +19,7 @@ Start with
 [the architecture](docs/architecture.md). Run `make test` and `make lint` before
 pushing, and `make vuln` too if you changed dependencies. `make ci` runs
 everything. `make lint` checks the console too, so run `npm ci` in `web/lab`
-once first (Node 22.12 or newer).
+once first (Node 22.22.2 or newer).
 
 The linters look for mistakes, not style: a promise nobody waits for, a React
 effect that misses what it depends on, a database read whose error is dropped.
