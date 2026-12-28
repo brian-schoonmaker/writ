@@ -21,7 +21,7 @@ import (
 
 // Provider is one OIDC issuer and this app's client registration.
 type Provider struct {
-	Issuer       string // as the browser sees it; must match the ID token's iss
+	Issuer       string // as the browser sees it, with or without the slash some end in
 	ClientID     string
 	ClientSecret string
 	RedirectURL  string
@@ -32,6 +32,7 @@ type Provider struct {
 	HTTP        *http.Client
 
 	mu        sync.Mutex
+	issuer    string // as the provider writes it, which is what its tokens say
 	authURL   string
 	tokenURL  string
 	jwksURL   string
@@ -103,7 +104,7 @@ func (p *Provider) Discover(ctx context.Context) error {
 		return fmt.Errorf("oidc keys: %w", err)
 	}
 	p.mu.Lock()
-	p.authURL, p.tokenURL, p.jwksURL, p.keys, p.fetchedAt = d.Authorization, d.Token, d.JWKS, keys, time.Now()
+	p.issuer, p.authURL, p.tokenURL, p.jwksURL, p.keys, p.fetchedAt = d.Issuer, d.Authorization, d.Token, d.JWKS, keys, time.Now()
 	p.mu.Unlock()
 	return nil
 }
@@ -170,12 +171,18 @@ func (p *Provider) Verify(ctx context.Context, raw, nonce string) (Claims, error
 		return k, nil
 	},
 		jwt.WithValidMethods([]string{"RS256"}),
-		jwt.WithIssuer(strings.TrimRight(p.Issuer, "/")),
 		jwt.WithAudience(p.ClientID),
 		jwt.WithExpirationRequired(),
 		jwt.WithLeeway(30*time.Second))
 	if err != nil {
 		return Claims{}, fmt.Errorf("oidc: invalid id_token: %w", err)
+	}
+	// Only now: the provider's own spelling is known once its keys are.
+	p.mu.Lock()
+	issuer := p.issuer
+	p.mu.Unlock()
+	if issuer == "" || c.Issuer != issuer {
+		return Claims{}, fmt.Errorf("oidc: invalid id_token: its issuer is %q, not %q", c.Issuer, issuer)
 	}
 	if c.Nonce != nonce {
 		return Claims{}, errors.New("oidc: id_token nonce doesn't match this login")

@@ -179,8 +179,9 @@ What Writ doesn't defend against today, roughly in order of importance:
    of them can use it up for the rest. Put a proxy with its own limits in front
    of a gateway that others can reach.
 8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
-   golangci-lint (including gosec), govulncheck, and `npm audit`. They only
-   know published vulnerabilities, and nothing runs them between pushes.
+   golangci-lint (including gosec), govulncheck, and `npm audit`, the last two
+   every day as well. They only know published vulnerabilities, and an update
+   waits a week in case the new release is the problem.
 9. **An upstream started with `-upstream-cmd`** runs as the gateway's user.
    It can read the gateway's files, including its keys, and on Linux the
    environment the gateway started with. Run a server you don't trust in its

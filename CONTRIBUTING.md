@@ -43,8 +43,12 @@ The last two have a build tag, so plain `go test ./...` needs no Docker.
 ## GitHub Actions
 
 Every pull request, and every push to `main`, runs all of these checks
-([checks.yml](.github/workflows/checks.yml)). `make ci` runs the same ones on your
+([checks.yml](.github/workflows/checks.yml) and
+[vuln.yml](.github/workflows/vuln.yml), which also runs every day). `make ci` runs the same ones on your
 machine, one after another. It needs Docker, kind, and Node 22.
+
+Dependabot opens pull requests with updates once a week
+([dependabot.yml](.github/dependabot.yml)).
 
 On a pull request from outside the project, a maintainer starts the checks.
 
