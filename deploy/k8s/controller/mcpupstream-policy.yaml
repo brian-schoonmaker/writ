@@ -1,0 +1,52 @@
+# Who may connect a Secret to an MCPUpstream. The gateway sends the Secret to
+# spec.url, so naming one is a way to read it. The API server therefore asks
+# whether the author may `get` that Secret, or `use` it: a verb of Writ's own,
+# for authors who shouldn't read Secrets with kubectl. It asks on create, and
+# when the Secret or where it goes changes. Other edits need neither.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: writ-mcpupstreams
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [writ.dev]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [mcpupstreams]
+  variables:
+    - name: secret
+      expression: "has(object.spec) && has(object.spec.credentialsSecretRef) ? object.spec.credentialsSecretRef.name : ''"
+    - name: destination
+      expression: >-
+        !has(object.spec) ? ['', '', '', ''] : [
+        variables.secret,
+        has(object.spec.credentialsSecretRef) ? object.spec.credentialsSecretRef.key : '',
+        has(object.spec.url) ? object.spec.url : '',
+        has(object.spec.preset) ? object.spec.preset : '']
+    - name: oldDestination
+      expression: >-
+        oldObject == null || !has(oldObject.spec) ? ['', '', '', ''] : [
+        has(oldObject.spec.credentialsSecretRef) ? oldObject.spec.credentialsSecretRef.name : '',
+        has(oldObject.spec.credentialsSecretRef) ? oldObject.spec.credentialsSecretRef.key : '',
+        has(oldObject.spec.url) ? oldObject.spec.url : '',
+        has(oldObject.spec.preset) ? oldObject.spec.preset : '']
+    - name: access
+      expression: "authorizer.group('').resource('secrets').namespace(request.namespace).name(variables.secret)"
+  validations:
+    - expression: >-
+        variables.secret == '' || variables.destination == variables.oldDestination ||
+        variables.access.check('get').allowed() || variables.access.check('use').allowed()
+      reason: Forbidden
+      messageExpression: >-
+        request.userInfo.username + ' may not connect the Secret ' + variables.secret +
+        ': that needs the verb get or use on it in ' + request.namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: writ-mcpupstreams
+spec:
+  policyName: writ-mcpupstreams
+  validationActions: [Deny]

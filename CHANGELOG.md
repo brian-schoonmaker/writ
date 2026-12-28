@@ -11,6 +11,11 @@ unless a security fix needs it to; then it says what to do before you upgrade.
   It doesn't matter whether `-oidc-issuer` has the slash.
 - The audit log keeps its newest events when the machine loses power. Each is flushed
   to the disk before its call goes on, so a slow disk now slows down calls.
+- On Kubernetes, naming a Secret in an `MCPUpstream` needs access to that Secret.
+  Before, anyone who could write an `MCPUpstream` could have a Secret of its namespace
+  sent to a server of their own. Apply the new `writ-controller.yaml`. Whoever then
+  creates one with a Secret, or changes where it's sent, needs `get` or `use` on the
+  Secret. Existing ones keep working.
 
 ## 0.1.2
 

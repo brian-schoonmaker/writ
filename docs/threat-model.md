@@ -128,6 +128,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | The controller granting too much | It can only bind the `writ-gateway` ClusterRole (`bind` limited by `resourceNames`), so it can't escalate. |
 | An agent that fills the cluster with approval requests | The controller keeps the newest 200 ended ones of each gateway. How many may wait at once is limited ([ADR 0029](adr/0029-agent-limits.md)). |
 | Bad custom resources | CEL validations, an immutable AccessRequest spec, and decisions that are final once made. |
+| Getting a Secret by naming it in an `MCPUpstream` with a URL of your own | The API server refuses it unless the author has `get` or `use` on that Secret ([ADR 0035](adr/0035-connecting-a-secret.md)). With GitOps the author is the tool, so who may merge counts. |
 | The upstream Secret | Mounted read-only as a file (mode 0440) and never put in environment variables. |
 
 ### Traces (OpenTelemetry)
