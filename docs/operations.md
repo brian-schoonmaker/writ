@@ -394,6 +394,8 @@ its own image, and `-gateway-image` for the gateways it starts.
 - **An upstream**: see
   [`mcpupstream-render.yaml`](../deploy/k8s/demo/mcpupstream-render.yaml). Its
   credential is a Secret, mounted as a file, so updating the Secret rotates it.
+  Whoever creates one, or changes its Secret, URL, or preset, needs `get` or
+  `use` on the Secret.
 - **Policy**: see [`writpolicy.yaml`](../deploy/k8s/demo/writpolicy.yaml). It has
   the settings above in camelCase. The demo allows anonymous calls; yours
   shouldn't.
@@ -408,6 +410,22 @@ its own image, and `-gateway-image` for the gateways it starts.
   server lets nothing else approve a request. The controller deletes requests
   that ended after 7 days (`-keep-access-requests`), or sooner beyond the newest
   200 of a gateway. The audit log keeps who approved what.
+
+**To let a team connect a Secret** without letting it read Secrets with `kubectl`,
+give it the verb `use`:
+
+```yaml
+kind: Role
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [render-api-key]
+    verbs: [use]
+```
+
+The team chooses the URL the Secret is sent to, so only do this for people you'd
+trust with it. With a GitOps tool, the tool needs the access, and who may merge to its
+repository decides ([ADR 0035](adr/0035-connecting-a-secret.md)).
 
 **To keep a gateway's records, give it storage:**
 

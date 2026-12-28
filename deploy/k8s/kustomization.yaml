@@ -9,3 +9,4 @@ resources:
   - controller/rbac.yaml
   - controller/deployment.yaml
   - controller/accessrequest-policy.yaml
+  - controller/mcpupstream-policy.yaml
