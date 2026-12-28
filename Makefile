@@ -35,7 +35,7 @@ dist: lab-ui ## Build a release's downloads into dist/: make dist VERSION=0.1.0
 test: ## Run the Go tests with the race detector: units, scenarios, and the writ program (no Docker)
 	go test -race ./...
 
-test-web: ## Type-check, test, and build the lab console, then drive it in a browser (Node 22.12+)
+test-web: ## Type-check, test, and build the lab console, then drive it in a browser (Node 22)
 	cd web/lab && npm run check:api && npm test && npm run build
 	go build -o bin/ ./cmd/...
 	cd web/lab && npm run e2e
@@ -47,7 +47,7 @@ test-kind: ## Test Writ on Kubernetes, on a kind cluster of its own
 	go test -tags kind -count=1 -timeout 30m -v ./test/kind
 
 # One after another: the Docker and Kubernetes suites share ports.
-ci: lint vuln test test-web test-compose test-kind ## Run every check GitHub Actions runs, here (Docker, kind, Node 22.12+)
+ci: lint vuln test test-web test-compose test-kind ## Run every check GitHub Actions runs, here (Docker, kind, Node 22)
 	@echo "All checks passed."
 
 ci-off: ## Stop GitHub Actions from running (then make ci is the only check)
@@ -58,7 +58,7 @@ ci-on: ## Let GitHub Actions run again
 	gh workflow enable checks.yml
 	gh workflow enable vuln.yml
 
-lint: lint-go lint-web lint-actions ## Lint the Go code, the lab console (Node 22.12+), and the CI workflow
+lint: lint-go lint-web lint-actions ## Lint the Go code, the lab console (Node 22), and the CI workflow
 
 lint-go: ## Run golangci-lint (pinned version, no global install needed)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
@@ -102,13 +102,15 @@ stop: ## Stop and remove the Docker servers
 reset-data: ## Stop the servers and delete their persistent data (audit logs, signing keys, tokens, sandbox)
 	$(COMPOSE) down --volumes
 
-NODE_OK := node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)'
+# The oldest Node the console's dependencies work with, from its package.json.
+NODE_MIN := $(shell sed -n 's/.*"node": ">=\(.*\)".*/\1/p' web/lab/package.json)
+NODE_OK := node -e 'const [a,b]=[process.versions.node,"$(NODE_MIN)"].map(v=>v.split(".").map(Number)); const i=a.findIndex((n,i)=>n!==b[i]); process.exit(i<0||a[i]>b[i]?0:1)'
 
 lab: lab-ui build ## Build the console and serve the scenario lab at http://localhost:8799 on ./scenarios
 	./bin/writ lab -servers scenarios/servers.yaml
 
-lab-ui: ## Build the lab's web console into internal/labui/dist (needs Node 22.12+; with nvm: nvm use)
-	@$(NODE_OK) 2>/dev/null || { echo "The lab console needs Node 22.12 or newer (found: $$(node --version 2>/dev/null || echo none)). With nvm: nvm install && nvm use"; exit 1; }
+lab-ui: ## Build the lab's web console into internal/labui/dist (needs Node 22; with nvm: nvm install)
+	@$(NODE_OK) 2>/dev/null || { echo "The lab console needs Node $(NODE_MIN) or newer (found: $$(node --version 2>/dev/null || echo none)). With nvm: nvm install"; exit 1; }
 	cd web/lab && npm ci --no-audit --no-fund && npm run build
 
 lab-dev: ## Run the console with hot reload on http://localhost:5173 (start make lab in another terminal)

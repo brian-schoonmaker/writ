@@ -16,7 +16,7 @@
     "check:api": "npm run gen:api -- --check"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.22.2"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.9",

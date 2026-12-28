@@ -48,7 +48,7 @@ Before upgrading, read the [changelog](../CHANGELOG.md): until 1.0, flags and
 file formats may change. To build from source instead:
 
 ```sh
-make lab-ui build             # ./bin/writ, with the lab's console (needs Node 22.12+)
+make lab-ui build             # ./bin/writ, with the lab's console (needs Node 22.22.2+)
 docker build -t writ:dev .    # the image
 ```
 
