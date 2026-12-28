@@ -18,6 +18,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/approval"
 	"github.com/brian-schoonmaker/writ/internal/approvalweb"
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/httpserve"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/k8sapi"
 	"github.com/brian-schoonmaker/writ/internal/k8sapprove"
@@ -131,7 +132,7 @@ func approvalsSite(args []string) error {
 		return err
 	}
 	log.Info("serving the approvals site for the cluster's AccessRequests", "addr", *listen, "url", site.BaseURL.String(), "oidc_issuer", *issuer)
-	return serveUntilDone(ctx, ln, site.Handler())
+	return httpserve.UntilDone(ctx, ln, site.Handler())
 }
 
 // newDashboard gives the gateway's own approvals site a dashboard: its audit

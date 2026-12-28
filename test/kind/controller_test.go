@@ -222,12 +222,14 @@ func TestControllerRestart(t *testing.T) {
 		kubectl(t, "-n", "writ-system", "rollout", "undo", controller)
 		kubectl(t, "-n", "writ-system", "rollout", "status", controller, "--timeout=100s")
 	})
+	// Slowly enough for the limit of 300 calls a minute.
 	e2e.Eventually(t, time.Minute, "old requests to go", func() bool {
 		agent.MustCall(t, "list_services", "")
+		time.Sleep(250 * time.Millisecond)
 		return requests() == 0
 	})
-	for range 60 { // past the gateways' next few polls
+	for range 24 { // past the gateways' next few polls
 		agent.MustCall(t, "list_services", "")
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 	}
 }
