@@ -52,9 +52,11 @@ ci: lint vuln test test-web test-compose test-kind ## Run every check GitHub Act
 
 ci-off: ## Stop GitHub Actions from running (then make ci is the only check)
 	gh workflow disable checks.yml
+	gh workflow disable vuln.yml
 
 ci-on: ## Let GitHub Actions run again
 	gh workflow enable checks.yml
+	gh workflow enable vuln.yml
 
 lint: lint-go lint-web lint-actions ## Lint the Go code, the lab console (Node 22.12+), and the CI workflow
 
@@ -67,9 +69,10 @@ lint-web: ## Run oxlint on the lab console (after npm ci in web/lab)
 lint-actions: ## Run actionlint on .github/workflows
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
-vuln: ## Check for known vulnerabilities in the Go code and the console's dependencies
+vuln: ## Check for known vulnerabilities in the Go code and the npm dependencies
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 	cd web/lab && npm audit
+	cd deploy/fs-gateway && npm audit
 
 # The admin token of the Docker gateways; the writ CLI reads it from here.
 .writ/admin-token:

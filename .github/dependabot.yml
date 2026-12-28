@@ -1,0 +1,32 @@
+# Updates to dependencies: one pull request a week for each kind, a week after
+# they're released, since a malicious release is usually gone within days.
+# Security fixes come sooner, in pull requests of their own, if they're turned on
+# in the repository's settings.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {all: {patterns: ["*"]}}
+
+  - package-ecosystem: npm
+    directories: [/web/lab, /deploy/fs-gateway]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {all: {patterns: ["*"]}}
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup-go]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {all: {patterns: ["*"]}}
+
+  # The base images. Node stays on the major version in .nvmrc.
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {all: {patterns: ["*"]}}
+    ignore:
+      - {dependency-name: node, update-types: ["version-update:semver-major"]}

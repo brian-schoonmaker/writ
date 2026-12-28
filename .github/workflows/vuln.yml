@@ -1,0 +1,30 @@
+name: vuln
+
+# Apart from ci, so that it also runs when nothing changes here: most
+# vulnerabilities are found in code that's already in use. GitHub emails whoever
+# last changed the schedule if it fails, and stops it after 60 days without a
+# commit.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false # compiles little
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: make vuln

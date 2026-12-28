@@ -5,6 +5,11 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
+## Unreleased
+
+- Sign-in works with identity providers whose issuer ends in a slash, such as Auth0.
+  It doesn't matter whether `-oidc-issuer` has the slash.
+
 ## 0.1.2
 
 Security fixes for the audit log and the approvals pages, and fixes for
