@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, type Scenario, type Setup, type Validation } from "../api/client";
+import { askLater } from "./later";
 
 /**
  * An editor's draft as YAML, beside its form. The text is what's saved, so
@@ -50,23 +51,18 @@ export function useYamlDraft<T extends Setup | Scenario>({
   parsed.current = onParsed;
   useEffect(() => {
     if (text === null) return;
-    let current = true;
-    const t = setTimeout(async () => {
-      let result: Validation;
+    const check = async (): Promise<Validation> => {
       try {
-        result = await api.validateYaml(text);
+        const result = await api.validateYaml(text);
+        return result.ok && result.kind !== kind ? { ok: false, problems: [`kind is ${result.kind}; this page edits a ${kind}`] } : result;
       } catch (e) {
-        result = { ok: false, problems: [`Couldn't check this: ${e instanceof Error ? e.message : String(e)}`] };
+        return { ok: false, problems: [`Couldn't check this: ${e instanceof Error ? e.message : String(e)}`] };
       }
-      if (!current) return;
-      if (result.ok && result.kind !== kind) result = { ok: false, problems: [`kind is ${result.kind}; this page edits a ${kind}`] };
-      setAnswer({ text, result });
-      if (result.ok && result.parsed) parsed.current(result.parsed as T);
-    }, 400);
-    return () => {
-      current = false;
-      clearTimeout(t);
     };
+    return askLater(400, check, (result) => {
+      setAnswer(result && { text, result });
+      if (result?.ok && result.parsed) parsed.current(result.parsed as T);
+    });
   }, [text]);
 
   const checked = text === null || answer?.text === text;

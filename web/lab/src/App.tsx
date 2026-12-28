@@ -1,4 +1,5 @@
 import { NavLink, Navigate, Route, Routes } from "react-router";
+import { useMutation } from "@tanstack/react-query";
 import { api } from "./api/client";
 import { useMe } from "./me";
 import { ScenariosPage } from "./pages/Scenarios";
@@ -14,6 +15,7 @@ import { TryItPage } from "./pages/TryIt";
 
 function Account() {
   const me = useMe();
+  const signOut = useMutation({ mutationFn: api.signOut, onSuccess: () => window.location.assign("/") });
   if (me.mode === "local") {
     return (
       <span className="badge" title="Loopback only, no sign-in: everyone on this machine may do everything">
@@ -32,15 +34,14 @@ function Account() {
     <span className="account">
       <span data-testid="signed-in-as">{me.user.email}</span>
       {!me.can.run && <span className="badge">viewer</span>}
-      <button
-        className="small"
-        onClick={async () => {
-          await api.signOut();
-          window.location.assign("/");
-        }}
-      >
+      <button className="small" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
         Sign out
       </button>
+      {signOut.error && (
+        <span className="bad-hint" role="alert">
+          You're still signed in: {signOut.error.message}
+        </span>
+      )}
     </span>
   );
 }

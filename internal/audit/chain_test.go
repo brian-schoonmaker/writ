@@ -181,6 +181,23 @@ func TestSealOpenAndReopen(t *testing.T) {
 	}
 }
 
+// If the unfinished events can't all be read, startup has to fail: sealing only
+// those read so far would leave the rest out of the chain, and tell nobody.
+func TestSealOpenReportsAFailedRead(t *testing.T) {
+	db, _ := chainOf(t, 3, newKey(t))
+	// Reading the second row fails, as a damaged page would make it.
+	for _, q := range []string{
+		`DROP INDEX events_seq`,
+		`ALTER TABLE events RENAME COLUMN seq TO old_seq`,
+		`ALTER TABLE events ADD COLUMN seq INTEGER GENERATED ALWAYS AS (CASE WHEN id < 2 THEN NULL ELSE abs(-9223372036854775808) END)`,
+	} {
+		exec(t, db, q)
+	}
+	if _, err := db.SealOpen(context.Background()); err == nil || !strings.Contains(err.Error(), "integer overflow") {
+		t.Fatalf("SealOpen: %v, want the read's error", err)
+	}
+}
+
 func TestConcurrentCallsKeepOneChain(t *testing.T) {
 	key := newKey(t)
 	db, _ := chainOf(t, 0, key)

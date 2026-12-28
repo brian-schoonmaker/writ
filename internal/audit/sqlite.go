@@ -117,26 +117,34 @@ func (s *SQLite) SealOpen(ctx context.Context) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM events WHERE seq IS NULL ORDER BY id`)
+	ids, err := s.openIDs(ctx)
 	if err != nil {
 		return 0, err
 	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		ids = append(ids, id)
-	}
-	_ = rows.Close()
 	for _, id := range ids {
 		if err := s.sealTx(ctx, id, nil); err != nil {
 			return 0, err
 		}
 	}
 	return len(ids), nil
+}
+
+// openIDs lists the events not sealed yet, oldest first.
+func (s *SQLite) openIDs(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM events WHERE seq IS NULL ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // sealTx runs before (if any) and seals id in one transaction. The caller

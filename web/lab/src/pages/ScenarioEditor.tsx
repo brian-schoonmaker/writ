@@ -11,6 +11,7 @@ import { cleanStep, stepKinds, withKind, type StepKind, kindLabels } from "../li
 import { allowsWrites, upstreamLabel } from "../lib/scopes";
 import { useTools } from "../lib/useTools";
 import type { ScenarioDraftState } from "../lib/tryit";
+import { askLater } from "../lib/later";
 import { copyName, useTitle } from "../lib/text";
 import { useYamlDraft } from "../lib/useYamlDraft";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
@@ -106,10 +107,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
     // A saved scenario is checked as it opens (its setup may have changed); a
     // new one once there's something to check.
     if (inYaml || !toSave || !setupName || (isNew && !dirty)) return;
-    const t = setTimeout(() => {
-      api.validate(toSave).then(setValidation, () => setValidation(null));
-    }, 400);
-    return () => clearTimeout(t);
+    return askLater(400, () => api.validate(toSave), setValidation);
   }, [toSave, dirty, inYaml]);
 
   const letLeave = useLeaveGuard(dirty);

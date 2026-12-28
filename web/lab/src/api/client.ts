@@ -119,7 +119,10 @@ const createOnly = { "If-None-Match": "*" };
 
 export const api = {
   me: () => request<Me>("GET", "/me"),
-  signOut: () => fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
+  signOut: async () => {
+    const res = await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`.trim());
+  },
   setups: () => request<{ items: SetupItem[]; invalid: Invalid[] }>("GET", "/setups"),
   setup: (name: string) => request<FileView<Setup>>("GET", `/setups/${enc(name)}`),
   saveSetup: (s: Setup, create: boolean) => request<FileView<Setup>>("PUT", `/setups/${enc(s.name)}`, s, create ? createOnly : {}),

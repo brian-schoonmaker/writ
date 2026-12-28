@@ -5,6 +5,7 @@ import { useMe } from "../me";
 import { api, type Validation } from "../api/client";
 import { YamlField } from "../components/YamlEditor";
 import { DraftNotes, Loading, Problems } from "../components/ui";
+import { askLater } from "../lib/later";
 import { useTitle } from "../lib/text";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 
@@ -27,17 +28,7 @@ function Editor({ path }: { path: string }) {
 
   useEffect(() => {
     if (text === undefined) return;
-    let current = true;
-    const t = setTimeout(() => {
-      api.validateYaml(text).then(
-        (result) => current && setAnswer({ text, result }),
-        () => current && setAnswer(null),
-      );
-    }, 400);
-    return () => {
-      current = false;
-      clearTimeout(t);
-    };
+    return askLater(400, () => api.validateYaml(text), (result) => setAnswer(result && { text, result }));
   }, [text]);
 
   const list = path.startsWith("setups/") ? "setups" : "scenarios";

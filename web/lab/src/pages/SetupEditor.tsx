@@ -10,6 +10,7 @@ import { PolicyEditor } from "../components/PolicyEditor";
 import type { Data } from "../lib/policy";
 import { UpstreamEditor } from "../components/UpstreamEditor";
 import { upstreamName } from "../lib/scopes";
+import { askLater } from "../lib/later";
 import { copyName, useTitle } from "../lib/text";
 import { useYamlDraft } from "../lib/useYamlDraft";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
@@ -93,13 +94,9 @@ function Editor({ name }: { name?: string }) {
     // A saved setup is checked as it opens (it may have warnings); a new one
     // once there's something to check.
     if (inYaml || !toSave || (isNew && !dirty)) return;
-    const t = setTimeout(() => api.validate(toSave).then(setValidation, () => setValidation(null)), 400);
-    return () => clearTimeout(t);
+    return askLater(400, () => api.validate(toSave), setValidation);
   }, [toSave, dirty, inYaml]);
-  useEffect(() => {
-    const t = setTimeout(() => api.policyPreview(data, upstream).then((r) => setEffective(r.data), () => setEffective(null)), 300);
-    return () => clearTimeout(t);
-  }, [JSON.stringify(data), upstream.kind, upstreamKey]);
+  useEffect(() => askLater(300, () => api.policyPreview(data, upstream), (r) => setEffective(r?.data ?? null)), [JSON.stringify(data), upstream.kind, upstreamKey]);
 
   const all = useQuery({ queryKey: ["setups"], queryFn: api.setups, enabled: isNew });
   const letLeave = useLeaveGuard(dirty);
