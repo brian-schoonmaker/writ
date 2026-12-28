@@ -94,7 +94,7 @@ sign in as anyone. They listen on this machine only. Edit
 | [Decision records](docs/adr/) | Why it's built this way |
 
 `make help` lists the development commands. [CONTRIBUTING.md](CONTRIBUTING.md)
-says how the tests are organized.
+says how to send a change, and how the tests are organized.
 
 ## Security
 
@@ -103,6 +103,4 @@ public issue.
 
 ## License
 
-Writ is open core. This repository is licensed under [Apache-2.0](LICENSE);
-commercial features are licensed separately. See
-[ADR 0004](docs/adr/0004-open-core-licensing.md).
+Writ is open source under [Apache-2.0](LICENSE): all of it, with no paid edition.

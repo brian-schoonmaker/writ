@@ -47,6 +47,6 @@ this agent actually need?" from evidence.
 - The window matters: rare-but-legitimate work (a monthly migration) looks
   unused in 14 days. The report shows the window, and `-since` widens it.
 - It covers one gateway. Combining many gateways and teams (and trends over
-  time) is the commercial edition's, per ADR 0004.
+  time) isn't built.
 - The report reads the whole audit log; an index on time can come later if
   logs grow large.

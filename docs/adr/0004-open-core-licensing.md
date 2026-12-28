@@ -1,9 +1,9 @@
 # 4. Open core licensing
 
-Date: 2026-11-28 · Status: accepted
+Date: 2026-11-28 · Status: superseded by [ADR 0032](0032-open-source.md)
 
-> **Updated 2026-12-26:** outside contributions aren't being taken yet, so the
-> draft CLA was removed. There needs to be one before that changes.
+> There is no commercial edition and no CLA. All of Writ is open source, and
+> contributions are welcome under the same license.
 
 ## Context
 

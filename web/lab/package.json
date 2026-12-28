@@ -1,6 +1,7 @@
 {
   "name": "writ-lab-console",
   "private": true,
+  "license": "Apache-2.0",
   "version": "0.0.0",
   "type": "module",
   "description": "The Writ scenario lab's web console. Built into internal/labui/dist and embedded in the writ binary.",
