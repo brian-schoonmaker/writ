@@ -89,3 +89,31 @@ func TestListFilters(t *testing.T) {
 		t.Errorf("all: %d", n)
 	}
 }
+
+// An approver can answer the moment a request is listed, while the call that
+// made it is still being handed its copy. Run with -race.
+func TestAnsweredWhileSubmitting(t *testing.T) {
+	s := approval.NewStore()
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			for _, r := range s.List(approval.Pending) {
+				_, _ = resolve(s, r.ID, true, "alice", "")
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}()
+	for range 500 {
+		if r, err := s.Submit(context.Background(), approval.Request{Tool: "t"}, time.Minute); err != nil || r.Status != approval.Pending {
+			t.Errorf("submitted %+v: %v", r, err)
+		}
+	}
+	close(stop)
+	<-stopped
+}
