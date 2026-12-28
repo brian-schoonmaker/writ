@@ -297,7 +297,10 @@ Waiting requests are in memory, so a restart cancels them.
 
 `-audit-db` records every call in a SQLite file. A call that can't be recorded
 isn't forwarded, so a full disk stops the gateway's work. Writ never deletes
-events: watch the file's size.
+events: watch the file's size. Each event is flushed to the disk before its call
+goes on, twice a call, so a slow network disk slows down every call. On a Mac, a
+power cut can still lose the newest events, because the system doesn't wait for the
+disk itself.
 
 ```sh
 writ audit tail -url $WRIT_ADMIN_URL -f

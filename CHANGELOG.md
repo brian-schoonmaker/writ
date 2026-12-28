@@ -9,6 +9,8 @@ unless a security fix needs it to; then it says what to do before you upgrade.
 
 - Sign-in works with identity providers whose issuer ends in a slash, such as Auth0.
   It doesn't matter whether `-oidc-issuer` has the slash.
+- The audit log keeps its newest events when the machine loses power. Each is flushed
+  to the disk before its call goes on, so a slow disk now slows down calls.
 
 ## 0.1.2
 
