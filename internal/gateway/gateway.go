@@ -222,7 +222,7 @@ func (g *Gateway) handler(t ToolInfo) mcp.ToolHandler {
 		// from the value everything below judges.
 		forward, err := encodeArgs(args)
 		if err != nil {
-			return g.deny(ctx, name, "arguments could not be encoded"), nil
+			return g.deny(ctx, name, "arguments could not be encoded"), nil //nolint:nilerr // the agent gets a denial
 		}
 		if denied := g.authorize(ctx, policyInput(g.up.Name(), name, class, args, req), t.Digest); denied != nil {
 			return denied, nil

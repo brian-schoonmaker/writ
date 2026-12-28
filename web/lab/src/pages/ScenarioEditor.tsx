@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../me";
@@ -23,6 +23,9 @@ const blank = (): Scenario => ({
   setup: "",
   steps: [{ call: { tool: "" } }],
 });
+
+let lastId = 0;
+const newIds = (n: number) => Array.from({ length: n }, () => ++lastId);
 
 /** The scenario as it will be saved: empty fields dropped. */
 function cleaned(s: Scenario): Scenario {
@@ -63,8 +66,6 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
 
   // Each step's identity, kept beside the draft: steps move and go, and text
   // being typed in one has to stay with it.
-  const nextId = useRef(1);
-  const newIds = (n: number) => Array.from({ length: n }, () => nextId.current++);
   const [ids, setIds] = useState<number[]>(() => newIds(given?.steps.length ?? 1));
   const [argErrors, setArgErrors] = useState<Record<number, string>>({});
 
@@ -75,13 +76,21 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
       setSetupName(loaded.data.setupName);
     }
   }, [loaded.data, dirty]);
+  const show = (s: Scenario) => {
+    setDraft(s);
+    setIds(newIds(s.steps.length));
+    setSetupName(setups.data?.items.find((x) => x.setup.name === s.setup || x.file === s.setup)?.setup.name ?? s.setup);
+  };
+  const restore = useEffectEvent((s: Scenario) => {
+    show(s);
+    setDirty(true);
+  });
   const restored = useRef(false);
   useEffect(() => {
     const spec = ran.data?.scenarioSpec;
     if (!spec || !setups.data || restored.current) return;
     restored.current = true;
-    show(spec);
-    setDirty(true);
+    restore(spec);
   }, [ran.data, setups.data]);
   useEffect(() => {
     // Only while there's none: a restored draft may set it in the same pass.
@@ -94,11 +103,6 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
 
   const toSave = useMemo(() => (draft ? cleaned({ ...draft, setup: setupName }) : null), [draft, setupName]);
 
-  const show = (s: Scenario) => {
-    setDraft(s);
-    setIds(newIds(s.steps.length));
-    setSetupName(setups.data?.items.find((x) => x.setup.name === s.setup || x.file === s.setup)?.setup.name ?? s.setup);
-  };
   const yaml = useYamlDraft<Scenario>({ kind: "Scenario", draft: toSave, saved: loaded.data?.yaml, dirty, initial: handed?.yaml, onEdit: () => setDirty(true), onParsed: show });
   const inYaml = yaml.text !== null;
 
@@ -108,10 +112,10 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
     // new one once there's something to check.
     if (inYaml || !toSave || !setupName || (isNew && !dirty)) return;
     return askLater(400, () => api.validate(toSave), setValidation);
-  }, [toSave, dirty, inYaml]);
+  }, [toSave, setupName, isNew, dirty, inYaml]);
 
   const letLeave = useLeaveGuard(dirty);
-  useTitle(isNew ? "New scenario" : name!);
+  useTitle(isNew ? "New scenario" : name);
 
   const save = useMutation({
     mutationFn: () => (yaml.text !== null ? api.saveScenarioYaml(isNew ? toSave!.name : name, yaml.text, isNew) : api.saveScenario(toSave!, isNew)),
@@ -127,7 +131,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
   });
   const run = useMutation({
     // Unsaved edits run as they are, without saving.
-    mutationFn: () => (dirty || isNew ? api.startRun({ scenarioSpec: toSave!, setup: setupName }) : api.startRun({ scenario: name! })),
+    mutationFn: () => (dirty || isNew ? api.startRun({ scenarioSpec: toSave!, setup: setupName }) : api.startRun({ scenario: name })),
     onSuccess: (r) => {
       // The run keeps the unsaved steps. Point this page's history entry at
       // them (and the text they came from), so Back returns to the draft and
@@ -188,7 +192,7 @@ function Editor({ name, fromRun }: { name?: string; fromRun: string }) {
           {dirty && <span className="muted">Unsaved changes</span>}
           <ViewToggle yaml={yaml} formError={Object.values(argErrors).some(Boolean)} />
           {!isNew && (
-            <Link className="button" to={`/compare?scenario=${encodeURIComponent(name!)}`}>
+            <Link className="button" to={`/compare?scenario=${encodeURIComponent(name)}`}>
               Compare setups
             </Link>
           )}

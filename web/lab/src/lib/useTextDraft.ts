@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 /**
  * Text being typed for a parsed value (a list of words, a JSON object).
@@ -12,11 +12,14 @@ export function useTextDraft<T>(value: T, format: (v: T) => string, parse: (text
   const [text, setText] = useState(() => format(value));
   const [error, setError] = useState("");
 
+  const follow = useEffectEvent(() => {
+    setText(format(value));
+    setError("");
+  });
   useEffect(() => {
     if (json === known.current) return;
     known.current = json;
-    setText(format(value));
-    setError("");
+    follow();
   }, [json]);
 
   const edit = (next: string) => {

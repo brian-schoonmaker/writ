@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, type Scenario, type Setup, type Validation } from "../api/client";
 import { askLater } from "./later";
@@ -47,8 +47,7 @@ export function useYamlDraft<T extends Setup | Scenario>({
   }, [saved, dirty]);
 
   // The answer comes later: by then the page may know more (its setups).
-  const parsed = useRef(onParsed);
-  parsed.current = onParsed;
+  const parsed = useEffectEvent(onParsed);
   useEffect(() => {
     if (text === null) return;
     const check = async (): Promise<Validation> => {
@@ -61,9 +60,9 @@ export function useYamlDraft<T extends Setup | Scenario>({
     };
     return askLater(400, check, (result) => {
       setAnswer(result && { text, result });
-      if (result?.ok && result.parsed) parsed.current(result.parsed as T);
+      if (result?.ok && result.parsed) parsed(result.parsed as T);
     });
-  }, [text]);
+  }, [text, kind]);
 
   const checked = text === null || answer?.text === text;
   const result = text !== null ? answer?.result : undefined;

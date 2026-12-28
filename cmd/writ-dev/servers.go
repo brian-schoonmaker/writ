@@ -28,7 +28,7 @@ func fakeCmd(ctx context.Context, args []string) error {
 	if *listen == "" {
 		err := srv.Run(ctx, &mcp.StdioTransport{})
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // stopped, as asked
 		}
 		return err
 	}

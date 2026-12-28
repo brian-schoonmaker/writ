@@ -126,7 +126,7 @@ func (s *Sim) Server() (*mcp.Server, error) {
 			args := map[string]any{}
 			if len(req.Params.Arguments) > 0 {
 				if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-					return toolError("arguments must be a JSON object"), nil
+					return toolError("arguments must be a JSON object"), nil //nolint:nilerr // the agent gets a tool error
 				}
 			}
 			for _, r := range required {

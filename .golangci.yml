@@ -9,10 +9,22 @@ linters:
   enable:
     - bodyclose
     - errorlint
+    - forbidigo
     - gosec
     - misspell
+    - nilerr
     - revive
+    - rowserrcheck
+    - sqlclosecheck
     - unconvert
+    - unparam
+  settings:
+    forbidigo:
+      forbid:
+        # A server's log reaches the test a moment after its replies do, so a
+        # test that reads it at once fails now and then.
+        - pattern: '\.log\.String$'
+          msg: wait for the line with logged, or check that something is missing with neverLogged
   exclusions:
     presets:
       - std-error-handling

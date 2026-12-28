@@ -92,8 +92,9 @@ func writ(t *testing.T, dir string, env []string, args ...string) output {
 
 // syncBuffer collects a running process's output.
 type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu    sync.Mutex
+	b     bytes.Buffer
+	never map[string]string // text that must not be in it: what it is
 }
 
 func (s *syncBuffer) Write(p []byte) (int, error) {
@@ -130,6 +131,11 @@ func startWrit(t *testing.T, dir string, env []string, ready string, args ...str
 		case <-time.After(20 * time.Second):
 			_ = c.Process.Kill()
 			t.Errorf("writ %s ignored SIGTERM", args[0])
+		}
+		for text, what := range log.never { // the log is complete now
+			if strings.Contains(log.String(), text) {
+				t.Errorf("the log has %s", what)
+			}
 		}
 		if t.Failed() {
 			t.Logf("writ %s log:\n%s", args[0], log)
@@ -262,11 +268,25 @@ func serveRender(t *testing.T, p *livePolicy, args ...string) *testGateway {
 }
 
 // logged waits for a line in the gateway's log, which reaches the test a moment
-// after the reply does.
-func (g *testGateway) logged(t *testing.T, pattern string) {
+// after the reply does. It returns the log up to then.
+func (g *testGateway) logged(t *testing.T, pattern string) string {
 	t.Helper()
 	re := regexp.MustCompile(pattern)
-	e2e.Eventually(t, 5*time.Second, "log line "+pattern, func() bool { return re.MatchString(g.log.String()) })
+	var text string
+	e2e.Eventually(t, 5*time.Second, "log line "+pattern, func() bool {
+		text = g.log.String() //nolint:forbidigo // this is the waiting
+		return re.MatchString(text)
+	})
+	return text
+}
+
+// neverLogged fails the test if text is in the gateway's log by the time it
+// stops. what names it in the failure, so a secret isn't repeated there.
+func (g *testGateway) neverLogged(text, what string) {
+	if g.log.never == nil {
+		g.log.never = map[string]string{}
+	}
+	g.log.never[text] = what
 }
 
 // cli runs a command against the gateway's admin API.

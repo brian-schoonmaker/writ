@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../me";
-import { api, type Agent, type Setup, type Validation } from "../api/client";
+import { api, type Agent, type Setup, type Upstream, type Validation } from "../api/client";
 import { DraftNotes, Field, Loading, Problems, WordsInput } from "../components/ui";
 import { RenameButton } from "../components/RenameButton";
 import { ViewToggle, YamlField } from "../components/YamlEditor";
@@ -16,11 +16,14 @@ import { useYamlDraft } from "../lib/useYamlDraft";
 import { useLeaveGuard } from "../lib/useLeaveGuard";
 import { formatJson, parseJsonObject, useTextDraft } from "../lib/useTextDraft";
 
+const simulator: Upstream = { kind: "render-sim" };
+const noChanges: Data = {};
+
 const blank = (): Setup => ({
   apiVersion: "writ.dev/v1alpha1",
   kind: "Setup",
   name: "",
-  upstream: { kind: "render-sim" },
+  upstream: simulator,
   agents: [{ name: "deploy-bot", onBehalfOf: "alice", scopes: ["render:destructive"] }],
 });
 
@@ -36,7 +39,7 @@ function cleaned(s: Setup): Setup {
   });
   if (out.agents.length === 0) delete out.agents;
   if (!out.description) delete out.description;
-  const appr = { ...(out.approvals ?? {}) };
+  const appr = { ...out.approvals };
   if (!appr.timeout) delete appr.timeout;
   if (!appr.maxTimeout) delete appr.maxTimeout;
   if (Object.keys(appr).length === 0) delete out.approvals;
@@ -62,7 +65,7 @@ function Editor({ name }: { name?: string }) {
   const given = isNew ? handed?.setup : undefined;
   const [draft, setDraft] = useState<Setup | null>(isNew ? (given ?? blank()) : null);
   // The defaults depend on the upstream: a real server's mode is read-only.
-  const upstream = draft?.upstream ?? { kind: "render-sim" as const };
+  const upstream = draft?.upstream ?? simulator;
   const upstreamKey = upstreamName(upstream);
   const defaults = useQuery({
     queryKey: ["policy-defaults", upstream.kind, upstreamKey],
@@ -81,8 +84,8 @@ function Editor({ name }: { name?: string }) {
     setDraft(s);
     setDirty(true);
   };
-  const data = (draft?.policy?.data ?? {}) as Data;
-  const setData = (d: Data) => draft && update({ ...draft, policy: { data: d as never } });
+  const data: Data = draft?.policy?.data ?? noChanges;
+  const setData = (d: Data) => draft && update({ ...draft, policy: { data: d } });
   const json = useTextDraft<Data>(data, formatJson, parseJsonObject, setData);
 
   const toSave = useMemo(() => (draft ? cleaned(draft) : null), [draft]);
@@ -95,12 +98,12 @@ function Editor({ name }: { name?: string }) {
     // once there's something to check.
     if (inYaml || !toSave || (isNew && !dirty)) return;
     return askLater(400, () => api.validate(toSave), setValidation);
-  }, [toSave, dirty, inYaml]);
-  useEffect(() => askLater(300, () => api.policyPreview(data, upstream), (r) => setEffective(r?.data ?? null)), [JSON.stringify(data), upstream.kind, upstreamKey]);
+  }, [toSave, isNew, dirty, inYaml]);
+  useEffect(() => askLater(300, () => api.policyPreview(data, upstream), (r) => setEffective(r?.data ?? null)), [data, upstream]);
 
   const all = useQuery({ queryKey: ["setups"], queryFn: api.setups, enabled: isNew });
   const letLeave = useLeaveGuard(dirty);
-  useTitle(isNew ? "New setup" : name!);
+  useTitle(isNew ? "New setup" : name);
 
   const save = useMutation({
     mutationFn: () => (yaml.text !== null ? api.saveSetupYaml(isNew ? toSave!.name : name, yaml.text, isNew) : api.saveSetup(toSave!, isNew)),
@@ -149,7 +152,7 @@ function Editor({ name }: { name?: string }) {
         <div className="actions">
           {dirty && <span className="muted">Unsaved changes</span>}
           {!isNew && me.can.run && (
-            <Link className="button" to={`/try?setup=${encodeURIComponent(name!)}`}>
+            <Link className="button" to={`/try?setup=${encodeURIComponent(name)}`}>
               Try it
             </Link>
           )}

@@ -132,15 +132,20 @@ agent_scopes := [s | some s in input.agent.scopes]
 
 levels := {"read": 1, "write": 2, "destructive": 3}
 
-granted_level := max({levels[c] |
+granted_levels contains 0
+
+granted_levels contains levels[c] if {
 	some s in agent_scopes
 	[u, c] := split(s, ":")
 	u == input.upstream
-	c in object.keys(levels)
-} | {3 |
+}
+
+granted_levels contains 3 if {
 	some s in agent_scopes
 	s in {"*", sprintf("%s:*", [input.upstream])}
-} | {0})
+}
+
+granted_level := max(granted_levels)
 
 deny contains msg if {
 	authenticated

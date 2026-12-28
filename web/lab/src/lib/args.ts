@@ -30,7 +30,7 @@ export interface Param {
   default?: unknown;
 }
 
-const schemaOf = (tool: Tool | undefined): Schema => (tool?.inputSchema ?? {}) as Schema;
+const schemaOf = (tool: Tool | undefined): Schema => tool?.inputSchema ?? {};
 
 function typesOf(s: Schema): string[] {
   if (s.type) return [s.type].flat();

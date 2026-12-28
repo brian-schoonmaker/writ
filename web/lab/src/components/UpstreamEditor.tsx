@@ -128,7 +128,7 @@ export function UpstreamEditor({ setup, onChange }: Props) {
   const offered = useQuery({ queryKey: ["upstreams"], queryFn: api.upstreams });
   const up = setup.upstream;
   const name = upstreamName(up);
-  const data = (setup.policy?.data ?? {}) as Data;
+  const data = setup.policy?.data ?? {};
   const mode = ["upstreams", name, "mode"];
   const writable = isReal(up) && getIn(data, mode) === "readwrite";
   const test = useMutation({ mutationFn: (u: Upstream) => api.connect(u) });
@@ -140,12 +140,12 @@ export function UpstreamEditor({ setup, onChange }: Props) {
     const to = upstreamName(next);
     const out: Setup = { ...setup, upstream: next };
     if (setup.agents) out.agents = moveScopes(setup.agents, name, to);
-    if (isReal(up) || isReal(next)) out.policy = { data: movePolicy(data, name, to, keepWrites) as never };
+    if (isReal(up) || isReal(next)) out.policy = { data: movePolicy(data, name, to, keepWrites) };
     onChange(out);
   };
   const allowWrites = (on: boolean) => {
     if (on && !confirm(`Let runs change things on ${name}? Calls that policy allows will really happen there.`)) return;
-    onChange({ ...setup, policy: { data: setMode(data, name, on ? "readwrite" : undefined) as never } });
+    onChange({ ...setup, policy: { data: setMode(data, name, on ? "readwrite" : undefined) } });
   };
 
   const servers = offered.data?.servers ?? [];
@@ -232,5 +232,5 @@ function setMode(data: Data, name: string, mode: string | undefined): Data {
   const cleared = movePolicy(data, name, name, false);
   if (!mode) return cleared;
   const ups = (cleared["upstreams"] as Data | undefined) ?? {};
-  return { ...cleared, upstreams: { ...ups, [name]: { ...((ups[name] as Data | undefined) ?? {}), mode } } };
+  return { ...cleared, upstreams: { ...ups, [name]: { ...(ups[name] as Data | undefined), mode } } };
 }

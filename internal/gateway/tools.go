@@ -251,7 +251,7 @@ func (g *Gateway) inspect(t *mcp.Tool, def json.RawMessage, profile policy.Profi
 	info := ToolInfo{Name: t.Name, Status: ToolAccepted, Class: profile.Classify(t), Digest: digest, Definition: def}
 	if err := usable(t); err != nil {
 		info.Status, info.Problem = ToolUnusable, err.Error()
-		return info, nil
+		return info, nil //nolint:nilerr // the status says why
 	}
 	was, ok := g.pins.Get(t.Name)
 	if !ok {

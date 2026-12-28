@@ -1,5 +1,6 @@
 GOLANGCI_LINT_VERSION := v2.14.0
 GOVULNCHECK_VERSION := v1.11.0
+ACTIONLINT_VERSION := v1.7.12
 # Build tools with the toolchain go.mod pins, not the tool's own minimum.
 GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' go.mod)
 COMPOSE := docker compose
@@ -20,7 +21,7 @@ READY_URLS := http://localhost:8181/status \
               http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
-.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint vuln start stop reset-data audit status logs policy-build render-catalog render-real kind-up kind-down kind-forward clean
+.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint lint-go lint-web lint-actions vuln start stop reset-data audit status logs policy-build render-catalog render-real kind-up kind-down kind-forward clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -52,8 +53,16 @@ ci-off: ## Stop GitHub Actions from running (then make ci is the only check)
 ci-on: ## Let GitHub Actions run again
 	gh workflow enable ci
 
-lint: ## Run golangci-lint (pinned version, no global install needed)
+lint: lint-go lint-web lint-actions ## Lint the Go code, the lab console (Node 22.12+), and the CI workflow
+
+lint-go: ## Run golangci-lint (pinned version, no global install needed)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+
+lint-web: ## Run oxlint on the lab console (after npm ci in web/lab)
+	cd web/lab && npm run lint
+
+lint-actions: ## Run actionlint on .github/workflows
+	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 vuln: ## Check for known vulnerabilities in the Go code and the console's dependencies
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

@@ -279,7 +279,10 @@ func rehash(t *testing.T, db *SQLite) {
 		r.Seq = seq
 		recs = append(recs, r)
 	}
-	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = rows.Close() //nolint:sqlclosecheck // the updates below need the only connection
 	prev := Genesis
 	for _, r := range recs {
 		h := chainHash(prev, r)

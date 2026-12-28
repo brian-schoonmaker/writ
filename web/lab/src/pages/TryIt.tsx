@@ -138,7 +138,7 @@ function Tried({ id, call, changed, onBusy }: { id: string; call: Try; changed: 
   useEffect(() => {
     onBusy(running);
     return () => onBusy(false);
-  }, [running]);
+  }, [running, onBusy]);
 
   // A tool with many parameters pushes this off the screen.
   const top = useRef<HTMLElement>(null);

@@ -75,10 +75,10 @@ func setup(t *testing.T) *env {
 	return e
 }
 
-func (e *env) pending(t *testing.T, obo string) approval.Request {
+func (e *env) pending(t *testing.T) approval.Request {
 	t.Helper()
 	r, err := e.store.Submit(context.Background(), approval.Request{
-		Upstream: "render", Tool: "trigger_deploy", Class: "destructive", Agent: "deploy-bot", OnBehalfOf: obo,
+		Upstream: "render", Tool: "trigger_deploy", Class: "destructive", Agent: "deploy-bot", OnBehalfOf: "alice",
 		Reasons: []string{`service srv-1 (api) is in protected environment "production"`},
 	}, time.Minute)
 	if err != nil {
@@ -112,7 +112,7 @@ func post(t *testing.T, c *http.Client, u string, form url.Values, origin string
 
 func TestSharedLinkSignInAndApprove(t *testing.T) {
 	e := setup(t)
-	r := e.pending(t, "alice")
+	r := e.pending(t)
 	c := e2e.NewClient()
 
 	// The shared link sends a signed-out approver through SSO and back.
@@ -136,7 +136,7 @@ func TestSharedLinkSignInAndApprove(t *testing.T) {
 
 func TestPolicyRefusesNonApprover(t *testing.T) {
 	e := setup(t)
-	r := e.pending(t, "alice")
+	r := e.pending(t)
 	c := e2e.NewClient()
 	_, html := e.signIn(t, c, "/", "mallory@example.net")
 	// Forging the form anyway (with mallory's own valid CSRF token).
@@ -154,7 +154,7 @@ func TestPolicyRefusesNonApprover(t *testing.T) {
 // Being able to sign in isn't enough to read what agents are doing.
 func TestOnlyApproversSeeRequests(t *testing.T) {
 	e := setup(t)
-	waiting, done := e.pending(t, "alice"), e.pending(t, "alice")
+	waiting, done := e.pending(t), e.pending(t)
 	if _, err := e.store.ResolveVia(done.ID, true, "bob@example.com", "", approval.ViaSSO); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func (brokenViewer) DecideViewer(context.Context, policy.ApproverInput) (policy.
 
 func TestCSRFAndOrigin(t *testing.T) {
 	e := setup(t)
-	r := e.pending(t, "alice")
+	r := e.pending(t)
 	c := e2e.NewClient()
 	_, html := e.signIn(t, c, "/r/"+r.ID, "bob@example.com")
 	token := e2e.CSRF(t, html)
@@ -228,7 +228,7 @@ func TestCSRFAndOrigin(t *testing.T) {
 
 func TestSignedOutCantSeeOrResolve(t *testing.T) {
 	e := setup(t)
-	r := e.pending(t, "alice")
+	r := e.pending(t)
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, path := range []string{"/", "/r/" + r.ID} {
 		resp, err := noRedirect.Get(e.site.URL + path)
@@ -355,7 +355,7 @@ func withDashboard(t *testing.T, e *env, pol approval.ApproverPolicy) {
 func TestDashboard(t *testing.T) {
 	e := setup(t)
 	withDashboard(t, e, viewerPolicy{onlyBob})
-	e.pending(t, "alice")
+	e.pending(t)
 	c := e2e.NewClient()
 	code, html := e.signIn(t, c, "/dashboard", "bob@example.com")
 	if code != 200 {
@@ -412,7 +412,7 @@ func TestDashboardFailsClosed(t *testing.T) {
 // carrying it (as a browser sends) must work.
 func TestBrowserFormPostWithOrigin(t *testing.T) {
 	e := setup(t)
-	r := e.pending(t, "alice")
+	r := e.pending(t)
 	c := e2e.NewClient()
 	_, html := e.signIn(t, c, "/r/"+r.ID, "bob@example.com")
 	resp, err := c.Get(e.site.URL + "/r/" + r.ID)
