@@ -21,13 +21,16 @@ READY_URLS := http://localhost:8181/status \
               http://localhost:16686/ http://localhost:8804/api/v1/health \
               http://localhost:8797/messages
 
-.PHONY: lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint lint-go lint-web lint-actions vuln start stop reset-data audit status logs policy-build render-catalog render-real kind-up kind-down kind-forward clean
+.PHONY: dist lab lab-ui lab-dev help build test test-web test-compose test-kind ci ci-off ci-on lint lint-go lint-web lint-actions vuln start stop reset-data audit status logs policy-build render-catalog render-real kind-up kind-down kind-forward clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
 
 build: ## Build all binaries into ./bin
 	go build -o bin/ ./cmd/...
+
+dist: lab-ui ## Build a release's downloads into dist/: make dist VERSION=0.1.0
+	scripts/dist.sh $(VERSION)
 
 test: ## Run the Go tests with the race detector: units, scenarios, and the writ program (no Docker)
 	go test -race ./...

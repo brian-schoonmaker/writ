@@ -3,6 +3,7 @@
 # Local state: the admin token, signing keys, a kubeconfig.
 .writ
 bin
+dist
 docs
 *.md
 !go.mod

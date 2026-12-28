@@ -9,9 +9,17 @@ you can see every call's path through Writ.
 
 ## Start it
 
+In the folder of an unpacked [release](https://github.com/brian-schoonmaker/writ/releases/latest):
+
+```sh
+./writ lab       # http://localhost:8799
+```
+
+Or from the repository:
+
 ```sh
 nvm use          # Node 22, to build the console
-make lab         # http://localhost:8799
+make lab
 ```
 
 New to Writ? Open **Tour**: seven stops, each runs something real in about

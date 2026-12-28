@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/version"
 )
 
 const usage = `usage: writ <command> [flags]
@@ -67,7 +67,7 @@ func main() {
 	case "admin-token":
 		err = adminTokenCmd(os.Args[2:])
 	case "version":
-		fmt.Println("writ", gateway.Version)
+		fmt.Println("writ", version.String())
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:

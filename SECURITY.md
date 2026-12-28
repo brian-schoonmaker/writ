@@ -15,7 +15,7 @@ channel.
 
 It helps to include:
 
-- the commit you tested (`git rev-parse HEAD`)
+- the version you tested (`writ version`), or the commit
 - the setup: policy settings, `writ serve` flags, Docker or Kubernetes
 - the steps to reproduce it. A [scenario file](scenarios/README.md) or a
   failing test is ideal.
@@ -30,8 +30,9 @@ you in the advisory unless you'd rather we didn't.
 
 ## Supported versions
 
-Writ has no stable release yet. Fixes go to `main`, and only the latest
-commit there is supported.
+Fixes go into a new release. Only the latest
+[release](https://github.com/brian-schoonmaker/writ/releases) and `main` are
+supported.
 
 ## What counts
 

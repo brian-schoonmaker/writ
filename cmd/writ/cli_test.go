@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/brian-schoonmaker/writ/internal/e2e"
+	"github.com/brian-schoonmaker/writ/internal/version"
 )
 
 func TestCommandLineMistakes(t *testing.T) {
@@ -62,7 +63,7 @@ func TestCommandLineMistakes(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	t.Parallel()
-	if out := writ(t, t.TempDir(), nil, "version"); out.code != 0 || !strings.HasPrefix(out.stdout, "writ 0.") {
+	if out := writ(t, t.TempDir(), nil, "version"); out.code != 0 || out.stdout != "writ "+version.String()+"\n" {
 		t.Fatalf("%+v", out)
 	}
 }

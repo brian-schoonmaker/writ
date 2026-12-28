@@ -84,7 +84,7 @@ type Queue interface {
 
 // Submit implements Queue.
 func (s *Store) Submit(_ context.Context, r Request, timeout time.Duration) (Request, error) {
-	return s.Create(r, timeout).copy(), nil
+	return s.Create(r, timeout), nil
 }
 
 // Store holds requests. Resolved requests are kept (up to keep) so approvers
@@ -102,7 +102,7 @@ func NewStore() *Store {
 }
 
 // Create registers a pending request that expires after timeout.
-func (s *Store) Create(r Request, timeout time.Duration) *Request {
+func (s *Store) Create(r Request, timeout time.Duration) Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -113,7 +113,7 @@ func (s *Store) Create(r Request, timeout time.Duration) *Request {
 	r.done = make(chan struct{})
 	s.reqs[r.ID] = &r
 	s.prune()
-	return &r
+	return r.copy() // under the lock: it can be resolved from now on
 }
 
 // Wait blocks until the request is resolved, expires, or ctx ends, and

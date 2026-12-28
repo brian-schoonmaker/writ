@@ -12,8 +12,8 @@ It works in front of any MCP server, and knows more about
 [Render's](https://render.com/docs/mcp-server): which environment a service is
 in, so agents can deploy to staging but not to production.
 
-> **Status:** early development. There is no release yet, and flags and file
-> formats may change.
+> **Status:** early development. Until 1.0, flags and file formats may change
+> from one release to the next; the [changelog](CHANGELOG.md) says how.
 
 ![The lab's guided tour](docs/images/lab-tour.png)
 
@@ -72,8 +72,11 @@ sign in as anyone. They listen on this machine only. Edit
 
 ## Use it with your own MCP server
 
-- **Try it first:** `make lab` (needs Node 22.12+) serves the lab without Docker,
-  at http://localhost:8799. Point a setup at your server and see how Writ would
+- **Get Writ:** download the archive for your system (macOS or Linux) from the
+  [latest release](https://github.com/brian-schoonmaker/writ/releases/latest).
+  It has the `writ` program and the policies and scenarios to start from.
+- **Try it first:** run `./writ lab` in the unpacked folder, and open
+  http://localhost:8799. Point a setup at your server and see how Writ would
   treat each of its tools. See [the lab](docs/lab.md#testing-your-own-mcp-servers).
 - **Run a gateway:** see [Running a gateway](docs/operations.md), which covers
   tokens, policy, approvals, the audit log, and Kubernetes.

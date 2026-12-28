@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/telemetry"
+	"github.com/brian-schoonmaker/writ/internal/version"
 )
 
 // Upstream opens client sessions to one MCP server.
@@ -33,7 +34,7 @@ type Upstream interface {
 }
 
 // clientImpl is how Writ identifies itself to upstream servers.
-var clientImpl = &mcp.Implementation{Name: "writ", Version: "0.1.0"}
+var clientImpl = &mcp.Implementation{Name: "writ", Version: version.String()}
 
 // Command is an upstream reached by spawning a process and speaking MCP over
 // its stdio. Each Connect starts a fresh process.

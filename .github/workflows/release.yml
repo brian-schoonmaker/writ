@@ -1,0 +1,161 @@
+# Pushing a tag such as v0.1.0 builds the release, pushes its image, and drafts
+# it on GitHub for someone to publish (CONTRIBUTING.md, "Making a release"). On
+# a pull request that touches any of this, everything is built and nothing is
+# published.
+#
+# Actions are pinned to a commit here, because this workflow can publish. It uses
+# no caches, which other workflows can write to.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .dockerignore
+      - CHANGELOG.md
+      - Dockerfile
+      - scripts/dist.sh
+      - tools/notices/**
+      - deploy/k8s/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # to see whether the checks passed
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the version from the changelog
+        id: version
+        run: |
+          version=$(sed -n 's/^## \([0-9].*\)$/\1/p' CHANGELOG.md | head -1)
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the newest version in CHANGELOG.md is $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Only release what is on main and passed the checks
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::This commit isn't on main"; exit 1; }
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow checks.yml --branch main \
+            --commit "$(git rev-parse HEAD)" --status success --json databaseId --jq length)
+          [[ $passed -gt 0 ]] || { echo "::error::The checks haven't passed on main for this commit"; exit 1; }
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: make dist VERSION="$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - name: Try the archive for this machine
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          tar -xzf "dist/writ_${VERSION}_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/writ_${VERSION}_linux_amd64"
+          [[ $(./writ version) == "writ $VERSION" ]]
+          ./writ policy test
+          ./writ scenario run scenarios/
+      - name: Take what's new from the changelog
+        run: |
+          awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: release
+          path: |
+            dist/
+            notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-latest
+    if: github.ref_type != 'tag'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=cacheonly
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release
+      packages: write # the image
+      id-token: write # sign the attestations
+      attestations: write
+    env:
+      IMAGE: ghcr.io/brian-schoonmaker/writ
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: release
+          path: release
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: image
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          build-args: VERSION=${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.title=Writ
+            org.opencontainers.image.description=A gateway between AI agents and MCP servers
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/dist/*
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          if [[ $VERSION == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Writ $VERSION" --notes-file release/notes.md "${prerelease[@]}" release/dist/*
