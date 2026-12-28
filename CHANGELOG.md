@@ -5,24 +5,38 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
-## Unreleased
+## 0.1.2
+
+Security fixes for the audit log and the approvals pages, and fixes for
+Kubernetes.
+
+**Before you upgrade:**
+
+- Let calls finish before you stop a gateway. One that 0.1.1 or older left
+  unfinished is marked `unverified`, and `writ audit verify` fails for that log from
+  then on.
+- If another user on the machine reads `audit.db`, use the admin API instead
+  (`writ audit tail -url`). Only the user the gateway runs as can read the file now.
+- On Kubernetes, apply the new `writ-controller.yaml`, not only the new image. It
+  lets the controller delete old `AccessRequest`s.
+
+**What changed:**
 
 - On Kubernetes, the approvals site lists every request, however many there are.
   It failed once they added up to 1 MB.
 - The controller deletes old `AccessRequest`s: after 7 days
-  (`-keep-access-requests`), or beyond the newest 200 of a gateway. Apply the new
-  `writ-controller.yaml`, which lets it.
+  (`-keep-access-requests`), or beyond the newest 200 of a gateway.
 - When the controller restarts, gateways keep the policy they have until it has
   read the `WritPolicy`. With several replicas, each one serves it.
 - The gateway no longer signs audit events that someone else added or changed while
   it was stopped. They're marked `unverified`, and `writ audit verify` fails and
-  names them. A call that 0.1.1 or older left unfinished is marked too.
+  names them.
 - A caller over its call limit gets one audit event a minute, with a count, not one
   for each refused call. New sessions are limited too, and idle ones close after an
   hour.
 - More secrets are redacted: passwords in URLs, connection strings, and JSON inside
   text, and tokens that are recognizable by their shape.
-- `audit.db` and `tokens.db` can be read only by the user the gateway runs as.
+- `audit.db` and `tokens.db` are created for the user the gateway runs as only.
   Existing files are changed when it starts.
 - When an upstream program exits during a call, the call is recorded as
   `unavailable`, not `protocol_error`, and the next one reconnects.
