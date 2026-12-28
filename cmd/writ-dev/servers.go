@@ -2,18 +2,18 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/devidp"
 	"github.com/brian-schoonmaker/writ/internal/fakeupstream"
+	"github.com/brian-schoonmaker/writ/internal/httpserve"
 	"github.com/brian-schoonmaker/writ/internal/rendersim"
 	"github.com/brian-schoonmaker/writ/internal/webui"
 )
@@ -95,16 +95,10 @@ func fromEnv(name string) (string, error) {
 
 // serve answers with h until ctx is done, then lets open requests finish.
 func serve(ctx context.Context, name, addr string, h http.Handler) error {
-	hs := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = hs.Shutdown(grace)
-	}()
-	fmt.Fprintf(os.Stderr, "writ-dev %s (DEVELOPMENT ONLY) on %s\n", name, addr)
-	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
 		return err
 	}
-	return nil
+	fmt.Fprintf(os.Stderr, "writ-dev %s (DEVELOPMENT ONLY) on %s\n", name, addr)
+	return httpserve.UntilDone(ctx, ln, h)
 }

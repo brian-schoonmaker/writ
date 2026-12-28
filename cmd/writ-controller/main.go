@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"net"
-	"net/http"
 	"os"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 
 	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
 	"github.com/brian-schoonmaker/writ/internal/controller"
+	"github.com/brian-schoonmaker/writ/internal/httpserve"
 )
 
 func main() {
@@ -103,15 +103,5 @@ func (b bundleServer) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	hs := &http.Server{Handler: b.store, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = hs.Shutdown(shutdownCtx)
-	}()
-	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+	return httpserve.UntilDone(ctx, ln, b.store)
 }

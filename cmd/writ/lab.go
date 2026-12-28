@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/brian-schoonmaker/writ/internal/httpserve"
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/lab"
 	"github.com/brian-schoonmaker/writ/internal/labapi"
@@ -134,7 +135,7 @@ func labCmd(args []string) error {
 		where, mode = api.Auth.BaseURL.String(), "sign-in with "+*oidcIssuer
 	}
 	log.Info("scenario lab", "url", where, "mode", mode, "api", where+"/api/v1/openapi.yaml", "workspace", abs)
-	return serveUntilDone(ctx, ln, mux)
+	return httpserve.UntilDone(ctx, ln, mux)
 }
 
 // loadServers reads a -servers file, if one is named.

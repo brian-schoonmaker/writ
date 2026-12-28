@@ -16,6 +16,7 @@ import (
 
 	"github.com/open-policy-agent/opa/v1/tester"
 
+	"github.com/brian-schoonmaker/writ/internal/httpserve"
 	"github.com/brian-schoonmaker/writ/internal/policy"
 )
 
@@ -122,7 +123,7 @@ func policyServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	return serveUntilDone(ctx, ln, &policy.BundleServer{Dir: *dir, Settings: *settings})
+	return httpserve.UntilDone(ctx, ln, &policy.BundleServer{Dir: *dir, Settings: *settings})
 }
 
 func policyEval(args []string) error {

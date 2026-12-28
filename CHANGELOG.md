@@ -7,6 +7,8 @@ unless a security fix needs it to; then it says what to do before you upgrade.
 
 ## Unreleased
 
+- A gateway that stops gives calls 5 seconds to finish. It used to exit right away,
+  which could leave an approval request on Kubernetes that nobody was waiting for.
 - Sign-in works with identity providers whose issuer ends in a slash, such as Auth0.
   It doesn't matter whether `-oidc-issuer` has the slash.
 - The audit log keeps its newest events when the machine loses power. Each is flushed

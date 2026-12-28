@@ -23,6 +23,7 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/audit"
 	"github.com/brian-schoonmaker/writ/internal/exchange"
 	"github.com/brian-schoonmaker/writ/internal/gateway"
+	"github.com/brian-schoonmaker/writ/internal/httpserve"
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/identity"
 	"github.com/brian-schoonmaker/writ/internal/k8sapi"
@@ -315,7 +316,7 @@ func serveHTTP(ctx context.Context, addr string, st *stack.Stack, tokenExchange 
 		return err
 	}
 	log.Info("serving MCP over streamable HTTP", "addr", addr, "path", "/mcp")
-	return serveUntilDone(ctx, ln, mux)
+	return httpserve.UntilDone(ctx, ln, mux)
 }
 
 // serveInBackground binds addr before returning, so a busy port fails
@@ -326,26 +327,10 @@ func serveInBackground(ctx context.Context, name, addr string, h http.Handler, l
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	go func() {
-		if err := serveUntilDone(ctx, ln, h); err != nil {
+		if err := httpserve.UntilDone(ctx, ln, h); err != nil {
 			log.Error(name+" stopped", "error", err)
 		}
 	}()
-	return nil
-}
-
-// serveUntilDone serves h on ln until ctx ends, then shuts down gracefully.
-func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
-	hs := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		// ctx is already canceled here; give in-flight requests a grace period.
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = hs.Shutdown(shutdownCtx)
-	}()
-	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
 	return nil
 }
 
