@@ -11,13 +11,11 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/e2e"
 )
 
-const trusted = `jsonpath={.data.ca\.crt}`
-
 // Replacing the controller's key, the way docs/operations.md says to. A
 // gateway that still trusts the old certificate gets no policy.
 func TestReplacingTheControllersKey(t *testing.T) {
 	settled(t, 1)
-	inGateway := func() string { return kubectl(t, "-n", demo, "get", "cm", "writ-gw-render", "-o", trusted) }
+	inGateway := func() string { return gatewayFile(t, "ca.crt") }
 	old := inGateway()
 	if !strings.Contains(old, "BEGIN CERTIFICATE") || strings.Contains(old, "PRIVATE KEY") {
 		t.Fatalf("the gateway trusts: %q", old)
@@ -37,7 +35,7 @@ func TestReplacingTheControllersKey(t *testing.T) {
 	kubectl(t, "-n", "writ-system", "rollout", "restart", "deploy/writ-controller")
 	kubectl(t, "-n", "writ-system", "rollout", "status", "deploy/writ-controller", "--timeout=100s")
 	e2e.Eventually(t, time.Minute, "the gateway to be given the new certificate", func() bool { return inGateway() != old })
-	if site := kubectl(t, "-n", "writ-system", "get", "cm", "writ-controller-ca", "-o", trusted); site != inGateway() {
+	if site := kubectl(t, "-n", "writ-system", "get", "cm", "writ-controller-ca", "-o", `jsonpath={.data.ca\.crt}`); site != inGateway() {
 		t.Error("the approvals site and the gateways are given different certificates")
 	}
 	settled(t, 1)
@@ -48,7 +46,7 @@ func TestReplacingTheControllersKey(t *testing.T) {
 	config, err := json.Marshal(map[string]any{
 		"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": map[string]string{"name": "test-old-trust", "namespace": demo},
-		"data":     map[string]string{"opa.yaml": kubectl(t, "-n", demo, "get", "cm", "writ-gw-render", "-o", `jsonpath={.data.opa\.yaml}`), "ca.crt": old},
+		"data":     map[string]string{"opa.yaml": gatewayFile(t, "opa.yaml"), "ca.crt": old},
 	})
 	if err != nil {
 		t.Fatal(err)

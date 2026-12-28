@@ -177,8 +177,8 @@ What Writ doesn't defend against today, roughly in order of importance:
    doesn't say which operator acted.
 6. **A malicious cluster admin** can change the ValidatingAdmissionPolicy
    or the controller. Kubernetes trusts cluster admins, and so does Writ.
-   Someone who can edit ConfigMaps or Deployments in a gateway's namespace can
-   point it at another policy, until the controller puts it back.
+   Someone who can edit Deployments in a gateway's namespace can point it at
+   another policy, until the controller puts it back.
 7. **Denial of service**: each agent's calls and waiting approvals are limited,
    but in memory for each replica. Nothing limits requests with bad tokens, or
    those that aren't calls, and callers without a token share one limit, so one

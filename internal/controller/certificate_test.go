@@ -142,7 +142,7 @@ func TestReplicasShareACertificate(t *testing.T) {
 }
 
 func TestPublishTrust(t *testing.T) {
-	c := newClient(t)
+	c := newClient(t, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: controller.TrustConfigMap, Namespace: controller.SystemNamespace}})
 	for _, trust := range []string{"first", "second"} {
 		if err := controller.PublishTrust(t.Context(), c, trust); err != nil {
 			t.Fatal(err)

@@ -19,8 +19,12 @@ or makes them an approver.
   start would make a new certificate and restart every gateway. The controller may read
   and update that Secret only. The manifest ships it empty, because RBAC can't limit
   `create` to a name.
-- **The certificate reaches gateways in the ConfigMap the controller already writes for
-  them,** and the approvals site in `writ-controller-ca`.
+- **A gateway's configuration, with the certificate, is part of its pod template.** It's
+  in annotations that the pod sees as files. It used to be a ConfigMap, but the kubelet
+  can give a new pod what a ConfigMap had before the last change. A gateway that starts
+  with the certificate from before gets no more policy updates, and doesn't stop.
+- **The approvals site gets the certificate from the ConfigMap `writ-controller-ca`,**
+  which ships empty too. It's the only ConfigMap the controller may read or write now.
 - **It lasts 10 years.** The controller replaces it when it starts with less than a year
   left. It can't sign other certificates.
 - **An `http://` `-bundle-url` is an error.** Otherwise an upgrade of only the image
@@ -37,7 +41,9 @@ slow for blocking an agent.
 - Whoever can read that Secret can pose as the controller, if they can also redirect
   traffic. Replacing it is described in
   [Running a gateway](../operations.md#kubernetes).
-- Someone who can edit a gateway's ConfigMap or Deployment can still point it at
-  another policy. The controller puts them back, but only after the change.
+- Someone who can edit a gateway's Deployment can still point it at another policy. The
+  controller puts it back, but only after the change.
+- Gateways' ConfigMaps from before an upgrade are no longer used. They go when their
+  `MCPUpstream` does.
 - The controller doesn't ask who's connecting, so any pod can read the policy,
   including approvers' email addresses.

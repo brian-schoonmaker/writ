@@ -8,7 +8,8 @@ Date: 2026-11-28 · Status: accepted
 > the gateway.
 
 > **Updated 2026-12-28:** the bundle is served over HTTPS, and the controller can read
-> one Secret, its own key ([ADR 0036](0036-policy-over-https.md)).
+> one Secret, its own key. A gateway's configuration is in its pod template, not in a
+> ConfigMap ([ADR 0036](0036-policy-over-https.md)).
 
 ## Context
 

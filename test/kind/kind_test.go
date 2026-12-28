@@ -157,6 +157,13 @@ func forwardGateway(t *testing.T) string {
 	return forward(t, demo, "deploy/writ-gw-render", "", "8080")
 }
 
+// gatewayFile is a file of the Render gateway's configuration, as its next pods
+// see it.
+func gatewayFile(t *testing.T, name string) string {
+	t.Helper()
+	return kubectl(t, "-n", demo, "get", "deploy", "writ-gw-render", "-o", `jsonpath={.spec.template.metadata.annotations.writ\.dev/`+strings.ReplaceAll(name, ".", `\.`)+`}`)
+}
+
 // cli runs writ against the gateway's admin API, which only its pod can
 // reach; the token comes from the pod too.
 func cli(t *testing.T, args ...string) string {

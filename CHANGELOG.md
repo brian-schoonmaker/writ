@@ -24,6 +24,11 @@ unless a security fix needs it to; then it says what to do before you upgrade.
   `writ-controller.yaml`, then `writ-approvals.yaml`: with only the new image the
   controller doesn't start. Gateways restart once. If you set `-bundle-url` yourself, it
   has to start with `https://`.
+- On Kubernetes, a gateway always starts with its current configuration. Before, one
+  that restarted because its `serviceAccountGrants` changed could, rarely, keep the old
+  ones. The configuration moved from the ConfigMap `writ-gw-<name>` to the Deployment,
+  and the controller can no longer change other ConfigMaps. You can delete the old
+  ones.
 
 ## 0.1.2
 

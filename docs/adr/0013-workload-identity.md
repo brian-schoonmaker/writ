@@ -2,6 +2,9 @@
 
 Date: 2026-11-29 · Status: accepted
 
+> **Updated 2026-12-28:** the grants are in the gateway's pod template, not in a
+> ConfigMap ([ADR 0036](0036-policy-over-https.md)).
+
 ## Context
 
 The tokens of [ADR 0010](0010-agent-identity.md) are issued by an operator through the admin API. An agent

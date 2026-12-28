@@ -26,7 +26,7 @@ rules:
     resources: [deployments]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [""]
-    resources: [services, configmaps, serviceaccounts]
+    resources: [services, serviceaccounts]
     verbs: [get, list, watch, create, update, patch, delete]
   # Gateway storage. No delete: audit logs outlive the gateway.
   - apiGroups: [""]
@@ -46,15 +46,22 @@ rules:
     resourceNames: [writ-gateway]
 ---
 # The certificate gateways recognize the controller by, and its key. The
-# controller fills this in when it starts. It ships empty, not absent, because
-# RBAC can limit "update" to one Secret but not "create". Applying it again
-# keeps what's in it.
+# controller fills in both of these when it starts. They ship empty, not absent,
+# because RBAC can limit "update" to one object but not "create". Applying them
+# again keeps what's in them.
 apiVersion: v1
 kind: Secret
 metadata:
   name: writ-controller-tls
   namespace: writ-system
 type: Opaque
+---
+# The certificate alone, for the approvals site.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: writ-controller-ca
+  namespace: writ-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -65,6 +72,10 @@ rules:
   - apiGroups: [""]
     resources: [secrets]
     resourceNames: [writ-controller-tls]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [writ-controller-ca]
     verbs: [get, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

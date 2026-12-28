@@ -15,24 +15,21 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // Where the controller keeps the certificate gateways recognize it by. The
-// manifests ship the Secret empty, so that the controller needs access to
-// that one only: RBAC can't limit "create" to a name.
+// manifests ship both objects empty, so that the controller needs access to
+// those two only: RBAC can't limit "create" to a name.
 const (
 	SystemNamespace   = "writ-system"
 	CertificateSecret = "writ-controller-tls" //nolint:gosec // a name, not a credential
 	// TrustConfigMap has the public certificate, for the approvals site.
 	TrustConfigMap = "writ-controller-ca"
-	// TrustKey is the certificate's key in TrustConfigMap and in each
-	// gateway's ConfigMap.
+	// TrustKey is the certificate's key in TrustConfigMap, and its file name in
+	// a gateway's pod.
 	TrustKey = "ca.crt"
 )
 
@@ -103,16 +100,21 @@ func EnsureCertificate(ctx context.Context, c client.Client, host string) (tls.C
 
 // PublishTrust writes the PEM from EnsureCertificate to TrustConfigMap.
 func PublishTrust(ctx context.Context, c client.Client, trust string) error {
-	// Another replica may be writing it too.
-	raced := func(err error) bool { return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) }
-	return retry.OnError(retry.DefaultRetry, raced, func() error {
-		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: TrustConfigMap, Namespace: SystemNamespace}}
-		_, err := controllerutil.CreateOrUpdate(ctx, c, cm, func() error {
-			cm.Data = map[string]string{TrustKey: trust}
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cm corev1.ConfigMap
+		if err := c.Get(ctx, types.NamespacedName{Namespace: SystemNamespace, Name: TrustConfigMap}, &cm); err != nil {
+			return err
+		}
+		if cm.Data[TrustKey] == trust {
 			return nil
-		})
-		return err
+		}
+		cm.Data = map[string]string{TrustKey: trust}
+		return c.Update(ctx, &cm)
 	})
+	if err != nil {
+		return fmt.Errorf("configmap %s/%s: %w", SystemNamespace, TrustConfigMap, err)
+	}
+	return nil
 }
 
 // newCertificate makes a self-signed certificate for host. It can't sign
