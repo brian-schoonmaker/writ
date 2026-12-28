@@ -42,6 +42,9 @@ func TestLeastPrivilege(t *testing.T) {
 		{controller, false, []string{"get", "secrets", "-n", demo}},
 		{controller, true, []string{"create", "persistentvolumeclaims", "-n", demo}},
 		{controller, false, []string{"delete", "persistentvolumeclaims", "-n", demo}},
+		{controller, true, []string{"delete", "accessrequests.writ.dev", "-n", demo}},
+		{controller, false, []string{"create", "accessrequests.writ.dev", "-n", demo}},
+		{controller, false, []string{"patch", "accessrequests.writ.dev", "--subresource=status", "-n", demo}},
 		{gateway, false, []string{"get", "secrets", "-n", demo}},
 		{gateway, false, []string{"create", "pods", "-n", demo}},
 		{gateway, true, []string{"create", "accessrequests.writ.dev", "-n", demo}},
@@ -186,4 +189,37 @@ func TestAcceptedToolsFromAConfigMap(t *testing.T) {
 	agent.MustFail(t, "list_services", "", "changed this tool's definition")
 	agent.MustCall(t, "get_service", `{"serviceId":"srv-sim-staging-api"}`)
 	agent.MustFail(t, "get_service", `{"serviceId":"srv-sim-staging-api"}`, "the limit is 2 a minute")
+}
+
+// Restarting the controller doesn't take the operator's policy away from
+// gateways, and it deletes requests that ended a while ago.
+func TestControllerRestart(t *testing.T) {
+	restoreDemo(t)
+	settled(t, 1)
+	kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":{"protectedAction":"approve","approvalTimeoutSeconds":1}}}}`)
+	agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
+	e2e.Eventually(t, time.Minute, "a request that times out", func() bool {
+		return strings.Contains(agent.Call("trigger_deploy", production).Text, "timed out")
+	})
+	requests := func() int {
+		return len(strings.Fields(kubectl(t, "-n", demo, "get", "accessrequests", "-o", "name")))
+	}
+	if requests() == 0 {
+		t.Fatal("no AccessRequest was made")
+	}
+
+	const controller = "deploy/writ-controller"
+	kubectl(t, "-n", "writ-system", "patch", controller, "--type", "json", "-p", `[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"-keep-access-requests=1s"}]`)
+	t.Cleanup(func() {
+		kubectl(t, "-n", "writ-system", "rollout", "undo", controller)
+		kubectl(t, "-n", "writ-system", "rollout", "status", controller, "--timeout=100s")
+	})
+	e2e.Eventually(t, time.Minute, "old requests to go", func() bool {
+		agent.MustCall(t, "list_services", "")
+		return requests() == 0
+	})
+	for range 60 { // past the gateways' next few polls
+		agent.MustCall(t, "list_services", "")
+		time.Sleep(100 * time.Millisecond)
+	}
 }

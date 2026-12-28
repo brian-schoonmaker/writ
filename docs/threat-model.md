@@ -121,6 +121,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 |---|---|
 | A compromised gateway pod | Non-root, read-only root filesystem, all capabilities dropped, RuntimeDefault seccomp, its own ServiceAccount ([ADR 0012](adr/0012-kubernetes-controller.md)). |
 | The controller granting too much | It can only bind the `writ-gateway` ClusterRole (`bind` limited by `resourceNames`), so it can't escalate. |
+| An agent that fills the cluster with approval requests | The controller keeps the newest 200 ended ones of each gateway. How many may wait at once is limited ([ADR 0029](adr/0029-agent-limits.md)). |
 | Bad custom resources | CEL validations, an immutable AccessRequest spec, and decisions that are final once made. |
 | The upstream Secret | Mounted read-only as a file (mode 0440) and never put in environment variables. |
 

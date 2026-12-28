@@ -106,7 +106,8 @@ func (r *redactor) walk(path string, v any) any {
 	}
 }
 
-// MaxReviewBytes is the most argument JSON an approver is asked to read.
+// MaxReviewBytes is the most argument JSON, with the paths of what it hides,
+// that an approver is asked to read.
 const MaxReviewBytes = 16 << 10
 
 // ErrTooLongToReview means a call's arguments can't be shown in full.
@@ -122,7 +123,11 @@ func Review(args map[string]any) (shown json.RawMessage, hidden []string, err er
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(b) > MaxReviewBytes {
+	size := len(b)
+	for _, path := range r.hidden {
+		size += len(path)
+	}
+	if size > MaxReviewBytes {
 		return nil, nil, ErrTooLongToReview
 	}
 	slices.Sort(r.hidden)

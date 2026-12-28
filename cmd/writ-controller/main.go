@@ -29,11 +29,16 @@ func main() {
 	bundleAddr := flag.String("bundle-listen", ":8181", "serve the policy bundle here")
 	probeAddr := flag.String("health-probe-listen", ":8081", "liveness/readiness probes")
 	leaderElect := flag.Bool("leader-elect", false, "enable leader election (for more than one replica)")
+	keepRequests := flag.Duration("keep-access-requests", 7*24*time.Hour, "delete AccessRequests this long after they were made, once nobody is waiting on them")
 	opts := zap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	log := ctrl.Log.WithName("writ-controller")
+	if *keepRequests <= 0 {
+		log.Error(errors.New("-keep-access-requests must be more than 0"), "bad flag")
+		os.Exit(2)
+	}
 
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -57,10 +62,6 @@ func main() {
 
 	store := &controller.BundleStore{}
 	policies := &controller.PolicyReconciler{Client: mgr.GetClient(), Store: store}
-	if err := policies.ServeDefault(); err != nil {
-		log.Error(err, "build default policy bundle")
-		os.Exit(1)
-	}
 	if err := policies.SetupWithManager(mgr); err != nil {
 		log.Error(err, "setup WritPolicy controller")
 		os.Exit(1)
@@ -68,6 +69,10 @@ func main() {
 	upstreams := &controller.UpstreamReconciler{Client: mgr.GetClient(), Image: *gatewayImage, BundleURL: *bundleURL}
 	if err := upstreams.SetupWithManager(mgr); err != nil {
 		log.Error(err, "setup MCPUpstream controller")
+		os.Exit(1)
+	}
+	if err := mgr.Add(&controller.RequestCleaner{Reader: mgr.GetAPIReader(), Client: mgr.GetClient(), Keep: *keepRequests}); err != nil {
+		log.Error(err, "add AccessRequest cleanup")
 		os.Exit(1)
 	}
 	if err := mgr.Add(bundleServer{addr: *bundleAddr, store: store}); err != nil {

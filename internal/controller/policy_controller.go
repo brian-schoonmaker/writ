@@ -3,12 +3,14 @@ package controller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlopts "sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
@@ -16,9 +18,9 @@ import (
 )
 
 // PolicyReconciler turns the WritPolicy named "default" into the bundle in
-// Store. Without one, gateways get the built-in default (identity required,
-// readwrite, nothing protected). A bundle that fails to build is reported in
-// status and the last good bundle keeps being served.
+// Store. Without one, gateways get the built-in default, which lists no
+// upstream, so every call is denied. A bundle that fails to build is reported
+// in status and the last good bundle keeps being served.
 type PolicyReconciler struct {
 	client.Client
 	Store *BundleStore
@@ -49,7 +51,7 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			fmt.Sprintf("not in effect: only the WritPolicy named %q is served", v1.DefaultPolicyName), "")
 	}
 
-	spec := v1.WritPolicySpec{} // built-in default when the policy is deleted
+	spec := v1.WritPolicySpec{} // built-in default when there is no policy: every call is denied
 	if !notFound {
 		spec = p.Spec
 	}
@@ -80,23 +82,42 @@ func (r *PolicyReconciler) setStatus(ctx context.Context, p *v1.WritPolicy, stat
 	return r.Status().Update(ctx, p)
 }
 
-// ServeDefault serves the built-in default bundle (identity required,
-// no upstream listed, so every call is denied) until a WritPolicy named "default" is
-// reconciled. Starting stricter than any policy is the safe direction.
-func (r *PolicyReconciler) ServeDefault() error {
-	tarball, rev, err := BuildBundle(v1.WritPolicySpec{})
-	if err != nil {
-		return err
+// serveFirst decides what to serve when the controller starts. Without a
+// WritPolicy nothing would trigger Reconcile, and gateways that are starting
+// would wait for a bundle forever. Until this is done the store has none, so
+// gateways that are already running keep the policy they have.
+type serveFirst struct{ r *PolicyReconciler }
+
+// NeedLeaderElection implements manager.LeaderElectionRunnable.
+func (serveFirst) NeedLeaderElection() bool { return false }
+
+// Start implements manager.Runnable.
+func (f serveFirst) Start(ctx context.Context) error {
+	for {
+		_, err := f.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: v1.DefaultPolicyName}})
+		if err == nil || ctx.Err() != nil || f.r.Store.Revision() != "" {
+			return nil //nolint:nilerr // stopping, or a policy is served
+		}
+		log.FromContext(ctx).Error(err, "could not read the WritPolicy; trying again")
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Second):
+		}
 	}
-	r.Store.Set(tarball, rev)
-	return nil
 }
 
 // SetupWithManager registers the reconciler. Only spec changes (generation)
-// trigger it, so its own status updates don't loop.
+// trigger it, so its own status updates don't loop. It runs on every replica,
+// not just the leader, since gateways fetch the bundle from any of them.
 func (r *PolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := mgr.Add(serveFirst{r}); err != nil {
+		return err
+	}
+	everyReplica := false
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1.WritPolicy{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("writpolicy").
+		WithOptions(ctrlopts.Options{NeedLeaderElection: &everyReplica}).
 		Complete(r)
 }

@@ -62,6 +62,13 @@ func InCluster() (*Client, error) {
 	}, nil
 }
 
+// maxResponse bounds a response. A page of the largest objects the API server
+// stores (1.5 MB each) fits, if it has no more than PageSize of them.
+const maxResponse = 32 << 20
+
+// PageSize is how many objects to ask for at a time.
+const PageSize = 20
+
 // StatusError is a non-2xx response.
 type StatusError struct {
 	Code    int
@@ -109,7 +116,13 @@ func (c *Client) Do(ctx context.Context, method, path, contentType string, in, o
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return fmt.Errorf("kubernetes API: read response: %w", err)
+	}
+	if len(b) > maxResponse {
+		return fmt.Errorf("kubernetes API: the response is over %d MB", maxResponse>>20)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var st struct {
 			Message string `json:"message"`

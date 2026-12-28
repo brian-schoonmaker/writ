@@ -459,3 +459,31 @@ func TestStorageOutlivesTheGateway(t *testing.T) {
 		}
 	}
 }
+
+// A restarted controller must not hand running gateways anything but the
+// operator's policy.
+func TestServesNothingUntilThePolicyIsRead(t *testing.T) {
+	def := &v1.WritPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Generation: 1}, Spec: v1.WritPolicySpec{Upstreams: map[string]v1.UpstreamPolicy{"render": {}}}}
+	_, own, _ := controller.BuildBundle(def.Spec)
+	_, builtin, _ := controller.BuildBundle(v1.WritPolicySpec{})
+	broken := func(v1.WritPolicySpec) ([]byte, string, error) { return nil, "", errors.New("boom") }
+	for name, tc := range map[string]struct {
+		client client.Client
+		build  func(v1.WritPolicySpec) ([]byte, string, error)
+		want   string
+	}{
+		"a policy":        {newClient(t, def.DeepCopy()), nil, own},
+		"no policy":       {newClient(t), nil, builtin},
+		"a broken policy": {newClient(t, def.DeepCopy()), broken, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &controller.BundleStore{}
+			if err := controller.ServeFirst(t.Context(), &controller.PolicyReconciler{Client: tc.client, Store: store, Build: tc.build}); err != nil {
+				t.Fatal(err)
+			}
+			if store.Revision() != tc.want {
+				t.Errorf("serving %q, want %q", store.Revision(), tc.want)
+			}
+		})
+	}
+}

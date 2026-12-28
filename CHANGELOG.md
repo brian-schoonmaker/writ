@@ -5,6 +5,16 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
+## Unreleased
+
+- On Kubernetes, the approvals site lists every request, however many there are.
+  It failed once they added up to 1 MB.
+- The controller deletes old `AccessRequest`s: after 7 days
+  (`-keep-access-requests`), or beyond the newest 200 of a gateway. Apply the new
+  `writ-controller.yaml`, which lets it.
+- When the controller restarts, gateways keep the policy they have until it has
+  read the `WritPolicy`. With several replicas, each one serves it.
+
 ## 0.1.1
 
 Security fixes. Upgrade if you run 0.1.0.
