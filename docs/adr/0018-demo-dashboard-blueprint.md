@@ -30,7 +30,7 @@ and a public URL helps people try it without installing anything.
   It's server-rendered, with no scripts, under the site's existing CSP. It
   exists only on a site the gateway serves itself, which has the audit log
   and tokens. The cluster approvals site (ADR 0015) doesn't, and
-  multi-gateway views are the commercial edition's (ADR 0004).
+  there is no view across several gateways.
 - **A Render Blueprint** (`render.yaml`) deploys the offline demo on one free
   web service. The gateway starts the Render simulator as a stdio child
   process (`-upstream-preset=render -upstream-cmd=rendersim`, with

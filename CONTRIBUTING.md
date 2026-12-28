@@ -1,11 +1,21 @@
 # Contributing to Writ
 
-Thanks for your interest. **Writ isn't taking outside contributions yet**, so
-please don't open a pull request for now. Bug reports and ideas are welcome as
-issues. Report security problems privately instead, as
-[SECURITY.md](SECURITY.md) describes.
+Thanks for your interest. Bug reports, ideas, and pull requests are welcome.
+Report security problems privately instead, as [SECURITY.md](SECURITY.md)
+describes.
 
-The rest of this page is for working on the code. Start with
+- **Open an issue first** for anything bigger than a small fix, so nobody spends a
+  weekend on something that doesn't fit. Writ is a small project, and a reply can
+  take a while.
+- **Add a test** that fails without your change.
+- **Record a decision** in [docs/adr/](docs/adr/) if a later reader would ask why.
+- **Contributions are under [Apache-2.0](LICENSE)**, like the rest of Writ (section
+  5 of the license). There is no agreement to sign, and you keep your copyright.
+  Only send what you have the right to.
+
+## Working on the code
+
+Start with
 [the architecture](docs/architecture.md). Run `make test` and `make lint` before
 pushing, and `make vuln` too if you changed dependencies. `make ci` runs
 everything. `make lint` checks the console too, so run `npm ci` in `web/lab`

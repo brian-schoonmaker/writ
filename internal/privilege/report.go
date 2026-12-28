@@ -2,8 +2,7 @@
 // actually did, from one gateway's audit log and tokens, and suggests the
 // narrowest scopes and policy that would still have allowed every call.
 //
-// It looks at a single gateway; analysis across many gateways and teams is
-// the commercial edition's (ADR 0004).
+// It looks at a single gateway, not across several.
 package privilege
 
 import (
