@@ -54,7 +54,7 @@ jobs:
           passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow checks.yml --branch main \
             --commit "$(git rev-parse HEAD)" --status success --json databaseId --jq length)
           [[ $passed -gt 0 ]] || { echo "::error::The checks haven't passed on main for this commit"; exit 1; }
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
