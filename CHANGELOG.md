@@ -2,9 +2,10 @@
 
 What changed for people who run Writ. Versions follow
 [semantic versioning](https://semver.org). Until 1.0, a new minor version (0.2)
-may change flags and file formats, and says so here; a patch (0.1.1) doesn't.
+may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
+unless a security fix needs it to; then it says what to do before you upgrade.
 
-## Unreleased
+## 0.1.1
 
 Security fixes. Upgrade if you run 0.1.0.
 
