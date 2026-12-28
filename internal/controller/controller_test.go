@@ -207,6 +207,26 @@ func TestBundleStoreHTTP(t *testing.T) {
 	}
 }
 
+// configFiles is what a gateway's pod sees in /etc/writ. All of it comes from
+// the pod itself.
+func configFiles(t *testing.T, dep *appsv1.Deployment) map[string]string {
+	t.Helper()
+	files, pod := map[string]string{}, dep.Spec.Template
+	for _, v := range pod.Spec.Volumes {
+		if v.Name != "config" {
+			continue
+		}
+		for _, item := range v.DownwardAPI.Items {
+			name := strings.TrimSuffix(strings.TrimPrefix(item.FieldRef.FieldPath, "metadata.annotations['"), "']")
+			files[item.Path] = pod.Annotations[name]
+		}
+	}
+	if !slices.ContainsFunc(pod.Spec.Containers[0].VolumeMounts, func(m corev1.VolumeMount) bool { return m.Name == "config" && m.MountPath == "/etc/writ" }) {
+		t.Error("the configuration isn't mounted")
+	}
+	return files
+}
+
 func TestUpstreamReconciler(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u1", Generation: 1},
@@ -216,7 +236,7 @@ func TestUpstreamReconciler(t *testing.T) {
 		},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://writ-controller.writ-system.svc:8181"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://writ-controller.writ-system.svc:8181", Trust: "the certificate"}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
 	if _, err := r.Reconcile(context.Background(), req); err != nil {
 		t.Fatal(err)
@@ -224,13 +244,12 @@ func TestUpstreamReconciler(t *testing.T) {
 	ctx := context.Background()
 	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
 
-	var cm corev1.ConfigMap
-	if err := c.Get(ctx, key, &cm); err != nil || !strings.Contains(cm.Data["opa.yaml"], "url: http://writ-controller.writ-system.svc:8181") {
-		t.Fatalf("configmap: %v %q", err, cm.Data["opa.yaml"])
-	}
 	var dep appsv1.Deployment
 	if err := c.Get(ctx, key, &dep); err != nil {
 		t.Fatal(err)
+	}
+	if files := configFiles(t, &dep); !strings.Contains(files["opa.yaml"], "url: https://writ-controller.writ-system.svc:8181") || files["ca.crt"] != "the certificate" {
+		t.Fatalf("configuration: %q", files)
 	}
 	ctr := dep.Spec.Template.Spec.Containers[0]
 	for _, want := range []string{"-upstream-name=render", "-upstream-preset=render", "-upstream-url=http://rendersim.demo.svc:8091/mcp",
@@ -301,7 +320,7 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 			AgentLimits: &v1.AgentLimits{CallsPerMinute: ptr(int32(0))}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "fake", Namespace: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +352,7 @@ func TestUpstreamIdentityAndGrants(t *testing.T) {
 		}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -343,15 +362,14 @@ func TestUpstreamIdentityAndGrants(t *testing.T) {
 	if err := c.Get(ctx, key, &sa); err != nil || sa.OwnerReferences[0].Name != "render" {
 		t.Fatalf("serviceaccount: %v %+v", err, sa.OwnerReferences)
 	}
-	var cm corev1.ConfigMap
-	_ = c.Get(ctx, key, &cm)
-	var grants []map[string]any
-	if err := json.Unmarshal([]byte(cm.Data["grants.json"]), &grants); err != nil || len(grants) != 2 ||
-		grants[0]["namespace"] != "demo" || grants[1]["namespace"] != "ci" {
-		t.Fatalf("grants: %v %s", err, cm.Data["grants.json"])
-	}
 	var dep appsv1.Deployment
 	_ = c.Get(ctx, key, &dep)
+	var grants []map[string]any
+	file := configFiles(t, &dep)["grants.json"]
+	if err := json.Unmarshal([]byte(file), &grants); err != nil || len(grants) != 2 ||
+		grants[0]["namespace"] != "demo" || grants[1]["namespace"] != "ci" {
+		t.Fatalf("grants: %v %s", err, file)
+	}
 	spec := dep.Spec.Template.Spec
 	if spec.ServiceAccountName != "writ-gw-render" || !slices.Contains(spec.Containers[0].Args, "-k8s-token-exchange=/etc/writ/grants.json") ||
 		!slices.Contains(spec.Containers[0].Args, "-k8s-approvals") {
@@ -372,19 +390,23 @@ func TestConfigChangeRollsGateway(t *testing.T) {
 		Spec:       v1.MCPUpstreamSpec{Preset: "render", URL: "http://sim:8091/mcp", ServiceAccountGrants: []v1.ServiceAccountGrant{{ServiceAccount: "a", Scopes: []string{"render:read"}}}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	ctx, req := context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
-	hash := func() string {
+	template := func() string {
 		if _, err := r.Reconcile(ctx, req); err != nil {
 			t.Fatal(err)
 		}
 		var dep appsv1.Deployment
 		_ = c.Get(ctx, types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}, &dep)
-		return dep.Spec.Template.Annotations[controller.ConfigHashAnnotation]
+		b, err := json.Marshal(dep.Spec.Template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	h1 := hash()
-	if h1 == "" || hash() != h1 {
-		t.Fatalf("hash missing or unstable: %q", h1)
+	before := template()
+	if template() != before {
+		t.Fatal("the pod template changes by itself")
 	}
 	var got v1.MCPUpstream
 	_ = c.Get(ctx, req.NamespacedName, &got)
@@ -392,8 +414,8 @@ func TestConfigChangeRollsGateway(t *testing.T) {
 	if err := c.Update(ctx, &got); err != nil {
 		t.Fatal(err)
 	}
-	if h2 := hash(); h2 == h1 {
-		t.Fatal("changing grants must change the pod template hash")
+	if template() == before {
+		t.Fatal("changing grants must change the pod template")
 	}
 
 	// kubectl rollout restart's annotation survives the next reconcile.
@@ -404,7 +426,7 @@ func TestConfigChangeRollsGateway(t *testing.T) {
 	if err := c.Update(ctx, &dep); err != nil {
 		t.Fatal(err)
 	}
-	hash()
+	template()
 	_ = c.Get(ctx, key, &dep)
 	if dep.Spec.Template.Annotations["kubectl.kubernetes.io/restartedAt"] == "" {
 		t.Fatal("reconcile undid kubectl rollout restart")
@@ -419,7 +441,7 @@ func TestStorageOutlivesTheGateway(t *testing.T) {
 		Spec:       v1.MCPUpstreamSpec{Preset: "render", Storage: &v1.GatewayStorage{Size: "1Gi", StorageClassName: "fast"}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	ctx, req := context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
 	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
 	claimWith := func(size string) corev1.PersistentVolumeClaim {

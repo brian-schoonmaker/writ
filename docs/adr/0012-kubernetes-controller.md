@@ -7,6 +7,10 @@ Date: 2026-11-28 · Status: accepted
 > claim has no owner and the controller can't delete claims, so records outlive
 > the gateway.
 
+> **Updated 2026-12-28:** the bundle is served over HTTPS, and the controller can read
+> one Secret, its own key. A gateway's configuration is in its pod template, not in a
+> ConfigMap ([ADR 0036](0036-policy-over-https.md)).
+
 ## Context
 
 Platform teams manage access policy as Kubernetes resources, reviewed in Git

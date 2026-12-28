@@ -91,11 +91,9 @@ func TestTokenExchange(t *testing.T) {
 	// Taking a grant away with kubectl ends the exchange.
 	kubectl(t, "-n", demo, "patch", "mcpupstream", "render", "--type", "json", "-p", `[{"op":"remove","path":"/spec/serviceAccountGrants/1"}]`)
 	e2e.Eventually(t, time.Minute, "the grants to change", func() bool {
-		out, _ := try("-n", demo, "get", "cm", "writ-gw-render", "-o", `jsonpath={.data.grants\.json}`)
 		var grants []any
-		return json.Unmarshal([]byte(out), &grants) == nil && len(grants) == 1
+		return json.Unmarshal([]byte(gatewayFile(t, "grants.json")), &grants) == nil && len(grants) == 1
 	})
-	time.Sleep(2 * time.Second) // the controller updates the Deployment next
 	settled(t, 1)
 	gw = forwardGateway(t)
 	if got := exchange(t, gw, reader, ""); got.Error != "unauthorized_client" {

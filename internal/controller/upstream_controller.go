@@ -2,13 +2,10 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -33,7 +30,7 @@ const (
 	gatewayAdminPort = 9090
 )
 
-// UpstreamReconciler runs a Writ gateway (ConfigMap, Deployment, Service) for
+// UpstreamReconciler runs a Writ gateway (Deployment, Service) for
 // each MCPUpstream. The objects are owned by the MCPUpstream, so deleting it
 // deletes them.
 type UpstreamReconciler struct {
@@ -41,8 +38,10 @@ type UpstreamReconciler struct {
 	// Image is the gateway image, e.g. writ:dev.
 	Image string
 	// BundleURL is where gateways fetch the policy bundle (this controller's
-	// bundle service), e.g. http://writ-controller.writ-system.svc:8181.
+	// bundle service), e.g. https://writ-controller.writ-system.svc:8181.
 	BundleURL string
+	// Trust is the certificate (PEM) gateways recognize that service by.
+	Trust string
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -56,14 +55,6 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	grants, err := Grants(&up)
 	if err != nil {
 		return ctrl.Result{}, err
-	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
-	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
-		cm.Labels = labels(up.Name)
-		cm.Data = map[string]string{"opa.yaml": OPAConfig(r.BundleURL), "grants.json": grants}
-		return controllerutil.SetControllerReference(&up, cm, r.Scheme())
-	}); err != nil {
-		return ctrl.Result{}, fmt.Errorf("configmap: %w", err)
 	}
 
 	// The gateway's own identity rather than the namespace's default
@@ -98,14 +89,7 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
 		r.mutateDeployment(&up, dep)
-		// The gateway reads its config at startup: a new hash rolls the pods
-		// when grants or the OPA config change.
-		// Set, don't replace: other annotations (e.g. kubectl rollout
-		// restart's restartedAt) must survive reconciles.
-		if dep.Spec.Template.Annotations == nil {
-			dep.Spec.Template.Annotations = map[string]string{}
-		}
-		dep.Spec.Template.Annotations[ConfigHashAnnotation] = configHash(cm.Data)
+		setConfig(&dep.Spec.Template, map[string]string{"opa.yaml": OPAConfig(r.BundleURL), TrustKey: r.Trust, "grants.json": grants})
 		return controllerutil.SetControllerReference(&up, dep, r.Scheme())
 	}); err != nil {
 		return ctrl.Result{}, fmt.Errorf("deployment: %w", err)
@@ -183,21 +167,33 @@ const toolsDir = "/etc/writ-tools"
 // (deploy/k8s/controller/rbac.yaml).
 const GatewayClusterRole = "writ-gateway"
 
-// ConfigHashAnnotation on the gateway pod template changes whenever the
-// generated configuration does.
-const ConfigHashAnnotation = "writ.dev/config-hash"
+// A gateway's configuration is in annotations on its pod template, and the pod
+// sees each as a file. A ConfigMap could reach a new pod with what it had
+// before the change, and the gateway reads its configuration only once.
+const (
+	configDir        = "/etc/writ"
+	configAnnotation = "writ.dev/" // and the file's name
+)
 
-func configHash(data map[string]string) string {
-	keys := make([]string, 0, len(data))
-	for k := range data {
-		keys = append(keys, k)
+// setConfig sets the files a gateway's pods start with. Changing one replaces
+// the pods.
+func setConfig(pod *corev1.PodTemplateSpec, files map[string]string) {
+	// Set, don't replace: other annotations (e.g. kubectl rollout restart's
+	// restartedAt) must survive reconciles.
+	if pod.Annotations == nil {
+		pod.Annotations = map[string]string{}
 	}
-	sort.Strings(keys)
-	h := sha256.New()
-	for _, k := range keys {
-		h.Write([]byte(k + "\x00" + data[k] + "\x00"))
+	delete(pod.Annotations, "writ.dev/config-hash") // from 0.1.2 and before
+	volume := &corev1.DownwardAPIVolumeSource{}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		pod.Annotations[configAnnotation+name] = files[name]
+		volume.Items = append(volume.Items, corev1.DownwardAPIVolumeFile{Path: name, FieldRef: &corev1.ObjectFieldSelector{
+			APIVersion: "v1", FieldPath: "metadata.annotations['" + configAnnotation + name + "']",
+		}})
 	}
-	return hex.EncodeToString(h.Sum(nil))[:16]
+	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: "config", VolumeSource: corev1.VolumeSource{DownwardAPI: volume}})
+	c := &pod.Spec.Containers[0]
+	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: "config", MountPath: configDir, ReadOnly: true})
 }
 
 // GatewayName is the name of the objects the controller creates for an
@@ -220,11 +216,13 @@ func Grants(up *v1.MCPUpstream) (string, error) {
 }
 
 // OPAConfig is the gateways' OPA configuration: the same format as
-// deploy/opa/docker.yaml, pointing at the controller's bundle service.
+// deploy/opa/docker.yaml, pointing at the controller's bundle service and
+// trusting its certificate only.
 func OPAConfig(bundleURL string) string {
 	return fmt.Sprintf(`services:
   policy:
     url: %s
+    tls: {ca_cert: `+configDir+`/`+TrustKey+`}
 bundles:
   writ:
     service: policy
@@ -259,11 +257,11 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 		fmt.Sprintf("-admin-listen=127.0.0.1:%d", gatewayAdminPort),
 		"-audit-db=/data/audit.db",
 		"-identity-dir=/data",
-		"-policy-config=/etc/writ/opa.yaml",
+		"-policy-config=" + configDir + "/opa.yaml",
 		"-k8s-approvals",
 	}
 	if len(up.Spec.ServiceAccountGrants) > 0 {
-		args = append(args, "-k8s-token-exchange=/etc/writ/grants.json")
+		args = append(args, "-k8s-token-exchange="+configDir+"/grants.json")
 	}
 	if up.Spec.Preset != "" {
 		args = append(args, "-upstream-preset="+up.Spec.Preset)
@@ -289,7 +287,6 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	// without restarting the gateway.
 	mounts := []corev1.VolumeMount{
 		{Name: "data", MountPath: "/data"},
-		{Name: "config", MountPath: "/etc/writ", ReadOnly: true},
 	}
 	data := corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
 	strategy := appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType}
@@ -300,9 +297,6 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 	}
 	volumes := []corev1.Volume{
 		{Name: "data", VolumeSource: data},
-		{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
-			LocalObjectReference: corev1.LocalObjectReference{Name: GatewayName(up.Name)},
-		}}},
 	}
 	if ref := up.Spec.CredentialsSecretRef; ref != nil {
 		args = append(args, "-upstream-token-file="+upstreamCredentialDir+"/token")
@@ -370,7 +364,6 @@ func (r *UpstreamReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1.MCPUpstream{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
-		Owns(&corev1.ConfigMap{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&rbacv1.RoleBinding{}).
 		Named("mcpupstream").

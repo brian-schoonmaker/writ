@@ -26,7 +26,7 @@ spec:
           command: [writ-controller]
           args:
             - -gateway-image=writ:dev
-            - -bundle-url=http://writ-controller.writ-system.svc:8181
+            - -bundle-url=https://writ-controller.writ-system.svc:8181
           ports:
             - {name: bundle, containerPort: 8181}
             - {name: probes, containerPort: 8081}
@@ -43,7 +43,7 @@ spec:
             requests: {cpu: 50m, memory: 64Mi}
 ---
 # The policy bundle service gateways poll (same role as the `policy`
-# service in docker-compose.yml).
+# service in docker-compose.yml), over HTTPS.
 apiVersion: v1
 kind: Service
 metadata:

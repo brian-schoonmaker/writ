@@ -40,6 +40,12 @@ func TestLeastPrivilege(t *testing.T) {
 		what []string
 	}{
 		{controller, false, []string{"get", "secrets", "-n", demo}},
+		{controller, true, []string{"get", "secrets/writ-controller-tls", "-n", "writ-system"}},
+		{controller, false, []string{"get", "secrets/writ-approvals", "-n", "writ-system"}},
+		{controller, false, []string{"list", "secrets", "-n", "writ-system"}},
+		{controller, false, []string{"create", "secrets", "-n", "writ-system"}},
+		{controller, false, []string{"get", "secrets/writ-controller-tls", "-n", demo}},
+		{controller, false, []string{"get", "configmaps", "-n", demo}},
 		{controller, true, []string{"create", "persistentvolumeclaims", "-n", demo}},
 		{controller, false, []string{"delete", "persistentvolumeclaims", "-n", demo}},
 		{controller, true, []string{"delete", "accessrequests.writ.dev", "-n", demo}},
@@ -102,14 +108,14 @@ func TestDeletingAnUpstreamRemovesItsGateway(t *testing.T) {
 	kubectl(t, "apply", "-f", manifest)
 	t.Cleanup(func() { kubectl(t, "delete", "-f", manifest, "--ignore-not-found") })
 	e2e.Eventually(t, time.Minute, "its gateway", func() bool {
-		_, err := try("-n", demo, "get", "deploy,svc,cm", "writ-gw-scratch")
+		_, err := try("-n", demo, "get", "deploy,svc", "writ-gw-scratch")
 		return err == nil
 	})
 	kubectl(t, "-n", demo, "rollout", "status", "deploy/writ-gw-scratch", "--timeout=100s")
 
 	kubectl(t, "-n", demo, "delete", "mcpupstream", "scratch")
 	e2e.Eventually(t, time.Minute, "its gateway to go", func() bool {
-		out, err := try("-n", demo, "get", "deploy,svc,cm", "writ-gw-scratch", "--ignore-not-found", "-o", "name")
+		out, err := try("-n", demo, "get", "deploy,svc", "writ-gw-scratch", "--ignore-not-found", "-o", "name")
 		return err == nil && out == ""
 	})
 }
@@ -216,6 +222,8 @@ func TestControllerRestart(t *testing.T) {
 		t.Fatal("no AccessRequest was made")
 	}
 
+	certificate := func() string { return gatewayFile(t, "ca.crt") }
+	before := certificate()
 	const controller = "deploy/writ-controller"
 	kubectl(t, "-n", "writ-system", "patch", controller, "--type", "json", "-p", `[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"-keep-access-requests=1s"}]`)
 	t.Cleanup(func() {
@@ -228,6 +236,9 @@ func TestControllerRestart(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 		return requests() == 0
 	})
+	if certificate() != before {
+		t.Error("the controller has a new certificate, which restarts every gateway")
+	}
 	for range 24 { // past the gateways' next few polls
 		agent.MustCall(t, "list_services", "")
 		time.Sleep(250 * time.Millisecond)

@@ -5,8 +5,8 @@ metadata:
   namespace: writ-system
 ---
 # Least privilege: Writ's own resources, and the gateway objects it owns.
-# No access to Secrets: gateway pods reference them, the controller never
-# reads them.
+# No access to Secrets, except its own certificate (below): gateway pods
+# reference upstream credentials, the controller never reads them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -26,7 +26,7 @@ rules:
     resources: [deployments]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [""]
-    resources: [services, configmaps, serviceaccounts]
+    resources: [services, serviceaccounts]
     verbs: [get, list, watch, create, update, patch, delete]
   # Gateway storage. No delete: audit logs outlive the gateway.
   - apiGroups: [""]
@@ -44,6 +44,53 @@ rules:
     resources: [clusterroles]
     verbs: [bind]
     resourceNames: [writ-gateway]
+---
+# The certificate gateways recognize the controller by, and its key. The
+# controller fills in both of these when it starts. They ship empty, not absent,
+# because RBAC can limit "update" to one object but not "create". Applying them
+# again keeps what's in them.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: writ-controller-tls
+  namespace: writ-system
+type: Opaque
+---
+# The certificate alone, for the approvals site.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: writ-controller-ca
+  namespace: writ-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: writ-controller-tls
+  namespace: writ-system
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [writ-controller-tls]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [writ-controller-ca]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: writ-controller-tls
+  namespace: writ-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: writ-controller-tls
+subjects:
+  - kind: ServiceAccount
+    name: writ-controller
+    namespace: writ-system
 ---
 # What a gateway may do in its own namespace (bound per gateway by the
 # controller): create AccessRequests for calls that need approval, read

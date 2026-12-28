@@ -8,7 +8,8 @@ data:
   opa.yaml: |
     services:
       controller:
-        url: http://writ-controller.writ-system.svc:8181
+        url: https://writ-controller.writ-system.svc:8181
+        tls: {ca_cert: /etc/writ-controller/ca.crt}
     bundles:
       writ:
         service: controller
@@ -57,6 +58,7 @@ spec:
             httpGet: {path: /healthz, port: http}
           volumeMounts:
             - {name: opa, mountPath: /etc/writ, readOnly: true}
+            - {name: controller-ca, mountPath: /etc/writ-controller, readOnly: true}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -64,6 +66,9 @@ spec:
       volumes:
         - name: opa
           configMap: {name: writ-approvals-opa}
+        # The controller's certificate. The controller fills in this ConfigMap.
+        - name: controller-ca
+          configMap: {name: writ-controller-ca}
 ---
 apiVersion: v1
 kind: Service

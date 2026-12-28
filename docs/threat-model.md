@@ -125,6 +125,8 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Threat | Mitigation |
 |---|---|
 | A compromised gateway pod | Non-root, read-only root filesystem, all capabilities dropped, RuntimeDefault seccomp, its own ServiceAccount ([ADR 0012](adr/0012-kubernetes-controller.md)). |
+| Changing the policy on its way to a gateway, or posing as the controller | Gateways and the approvals site fetch it over HTTPS and trust the controller's own certificate only ([ADR 0036](adr/0036-policy-over-https.md)). |
+| The controller reading Secrets | It can read one, by name: its own key. |
 | The controller granting too much | It can only bind the `writ-gateway` ClusterRole (`bind` limited by `resourceNames`), so it can't escalate. |
 | An agent that fills the cluster with approval requests | The controller keeps the newest 200 ended ones of each gateway. How many may wait at once is limited ([ADR 0029](adr/0029-agent-limits.md)). |
 | Bad custom resources | CEL validations, an immutable AccessRequest spec, and decisions that are final once made. |
@@ -175,6 +177,8 @@ What Writ doesn't defend against today, roughly in order of importance:
    doesn't say which operator acted.
 6. **A malicious cluster admin** can change the ValidatingAdmissionPolicy
    or the controller. Kubernetes trusts cluster admins, and so does Writ.
+   Someone who can edit Deployments in a gateway's namespace can point it at
+   another policy, until the controller puts it back.
 7. **Denial of service**: each agent's calls and waiting approvals are limited,
    but in memory for each replica. Nothing limits requests with bad tokens, or
    those that aren't calls, and callers without a token share one limit, so one
