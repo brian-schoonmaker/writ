@@ -194,6 +194,14 @@ func TestAcceptedToolsFromAConfigMap(t *testing.T) {
 // Restarting the controller doesn't take the operator's policy away from
 // gateways, and it deletes requests that ended a while ago.
 func TestControllerRestart(t *testing.T) {
+	// Last of all: later tests need the gateway to have the demo's policy. It can
+	// take 30 seconds, if it was still connecting to the controller that's gone.
+	t.Cleanup(func() {
+		agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
+		e2e.Eventually(t, 2*time.Minute, "the gateway to have the demo's policy again", func() bool {
+			return strings.Contains(agent.Call("trigger_deploy", production).Text, `protected environment "production"`)
+		})
+	})
 	restoreDemo(t)
 	settled(t, 1)
 	kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":{"protectedAction":"approve","approvalTimeoutSeconds":1}}}}`)
