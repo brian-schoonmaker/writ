@@ -86,7 +86,7 @@ func TestPolicyEditsReachTheGateway(t *testing.T) {
 	becomes("list_services", "", "requires a Writ agent token")
 	kubectl(t, "apply", "-f", "deploy/k8s/demo/writpolicy.yaml")
 	becomes("list_services", "", "srv-sim-prod-api")
-	e2e.Contains(t, cli(t, "audit", "tail"), "render", "requires a Writ agent token")
+	e2e.Contains(t, cli(t, "audit", "tail"), "render", `don't list upstream "render"`)
 }
 
 func TestDeletingAnUpstreamRemovesItsGateway(t *testing.T) {
@@ -121,6 +121,7 @@ func TestStorageKeepsTheAuditLog(t *testing.T) {
 	refused(t, "a gateway with storage has one replica", "apply", "-f", tempFile(t, "two.yaml", []byte(durable+"  replicas: 2\n")))
 	manifest := tempFile(t, "durable.yaml", []byte(durable))
 	const gateway = "deploy/writ-gw-durable"
+	listInPolicy(t, "durable")
 	start := func() {
 		t.Helper()
 		kubectl(t, "apply", "-f", manifest)
@@ -176,6 +177,7 @@ func TestAcceptedToolsFromAConfigMap(t *testing.T) {
 		kubectl(t, "delete", "-f", manifest, "--ignore-not-found")
 		kubectl(t, "-n", demo, "delete", "configmap", "pinned-tools")
 	})
+	listInPolicy(t, "pinned")
 	kubectl(t, "apply", "-f", manifest)
 	const gateway = "deploy/writ-gw-pinned"
 	e2e.Eventually(t, time.Minute, "its gateway", func() bool { _, err := try("-n", demo, "get", gateway); return err == nil })

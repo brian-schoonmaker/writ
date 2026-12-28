@@ -3,6 +3,7 @@ package render_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -141,5 +142,39 @@ func TestDestructiveCallsAlwaysHaveATarget(t *testing.T) {
 				t.Errorf("%s %v: want one unresolved target, got %+v", e.Name, args, got)
 			}
 		}
+	}
+}
+
+// An argument the tool doesn't take says nothing about what the call changes.
+func TestServiceOnlyCountsForToolsThatTakeOne(t *testing.T) {
+	c, err := render.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeCall{services: map[string]string{"srv-1": `{"id":"srv-1","environmentId":"evm-staging"}`}}
+	var others []string
+	for _, e := range c.Tools {
+		if render.Profile().Classify(e.Tool()) != policy.Destructive || slices.Contains(e.Required(), "serviceId") {
+			continue
+		}
+		others = append(others, e.Name)
+		for _, args := range []map[string]any{{"serviceId": "srv-1"}, {"serviceId": "srv-1", "blueprintId": "exs-1"}} {
+			got := render.NewResolver(time.Minute).Resolve(t.Context(), lookup(t, e.Name, args, f))
+			if len(got) != 1 || got[0].Resolved || got[0].Error == "" {
+				t.Errorf("%s %v: want one unresolved target, got %+v", e.Name, args, got)
+			}
+		}
+	}
+	if !slices.Contains(others, "approve_blueprint") || !slices.Contains(others, "cancel_flow_run") {
+		t.Errorf("only checked %v", others)
+	}
+
+	// Nor for a tool the catalog doesn't have.
+	l := policy.Lookup{Tool: policy.ToolInput{Name: "brand_new", Class: policy.Destructive}, Args: map[string]any{"serviceId": "srv-1"}, Call: f.call}
+	if got := render.NewResolver(time.Minute).Resolve(t.Context(), l); len(got) != 1 || got[0].Resolved {
+		t.Errorf("unknown tool: %+v", got)
+	}
+	if f.calls != 0 {
+		t.Errorf("%d lookups", f.calls)
 	}
 }

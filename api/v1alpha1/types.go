@@ -43,7 +43,8 @@ type WritPolicySpec struct {
 	// AllowAnonymous allows calls without a Writ agent token. Defaults to
 	// false: clusters should require identity.
 	AllowAnonymous bool `json:"allowAnonymous,omitempty"`
-	// DefaultMode applies to upstreams not listed in Upstreams.
+	// DefaultMode applies to upstreams listed without a mode. Calls to
+	// upstreams that aren't listed are denied.
 	DefaultMode string `json:"defaultMode,omitempty"`
 	// Upstreams holds settings per upstream, keyed by MCPUpstream name.
 	Upstreams map[string]UpstreamPolicy `json:"upstreams,omitempty"`

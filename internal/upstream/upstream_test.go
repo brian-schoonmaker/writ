@@ -94,3 +94,41 @@ func TestHTTPRejectedCredentialsAreErrUnauthorized(t *testing.T) {
 		t.Fatalf("error leaks the token: %v", err)
 	}
 }
+
+func TestRedirectsStayWithTheUpstream(t *testing.T) {
+	t.Setenv("WRIT_TEST_TOKEN", "s3cret")
+	var elsewhere, seen []string
+	other := fakeServer(t, "", &elsewhere)
+	ts := fakeServer(t, "Bearer s3cret", &seen)
+	serve := ts.Config.Handler
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/moved":
+			http.Redirect(w, r, "/mcp", http.StatusTemporaryRedirect)
+		case "/away":
+			http.Redirect(w, r, other.URL+"/mcp?key=hunter2", http.StatusTemporaryRedirect)
+		default:
+			serve.ServeHTTP(w, r)
+		}
+	})
+
+	for name, creds := range map[string]upstream.CredentialSource{"with a credential": upstream.EnvToken{Var: "WRIT_TEST_TOKEN"}, "without": nil} {
+		_, err := (&upstream.HTTP{ID: "fake", Endpoint: ts.URL + "/away", Credentials: creds}).Connect(t.Context())
+		if !errors.Is(err, upstream.ErrRedirected) || upstream.Cause(err) != upstream.ErrRedirected.Error() {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(elsewhere) != 0 {
+		t.Errorf("the other server got %d requests, with %q", len(elsewhere), elsewhere)
+	}
+
+	// Many servers redirect /mcp to /mcp/ or back.
+	cs, err := (&upstream.HTTP{ID: "fake", Endpoint: ts.URL + "/moved", Credentials: upstream.EnvToken{Var: "WRIT_TEST_TOKEN"}}).Connect(t.Context())
+	if err != nil {
+		t.Fatalf("a redirect within the server: %v", err)
+	}
+	defer func() { _ = cs.Close() }()
+	if _, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_items"}); err != nil {
+		t.Error(err)
+	}
+}

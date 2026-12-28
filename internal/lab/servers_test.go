@@ -165,7 +165,7 @@ func TestTokensGoOnlyToTheirURL(t *testing.T) {
 	if err := s.SetToken(redirect.URL, "s3cret"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := catalog(t.Context(), s, lab.UpstreamSpec{Kind: lab.UpstreamURL, URL: redirect.URL}); err == nil || !strings.Contains(err.Error(), "redirects elsewhere") {
+	if _, err := catalog(t.Context(), s, lab.UpstreamSpec{Kind: lab.UpstreamURL, URL: redirect.URL}); err == nil || !strings.Contains(err.Error(), "redirects to another address") {
 		t.Errorf("redirect: %v", err)
 	}
 	for _, a := range otherSeen() {

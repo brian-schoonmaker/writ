@@ -81,7 +81,7 @@ func (r *PolicyReconciler) setStatus(ctx context.Context, p *v1.WritPolicy, stat
 }
 
 // ServeDefault serves the built-in default bundle (identity required,
-// readwrite, nothing protected) until a WritPolicy named "default" is
+// no upstream listed, so every call is denied) until a WritPolicy named "default" is
 // reconciled. Starting stricter than any policy is the safe direction.
 func (r *PolicyReconciler) ServeDefault() error {
 	tarball, rev, err := BuildBundle(v1.WritPolicySpec{})

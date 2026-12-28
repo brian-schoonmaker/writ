@@ -62,7 +62,8 @@ tokens, and an audit log:
 
 ```sh
 mkdir -p data
-writ policy build -out data/policy.tar.gz
+echo '{"upstreams": {"tickets": {"mode": "readwrite"}}}' > data/settings.json
+writ policy build -settings data/settings.json -out data/policy.tar.gz
 
 cat > data/opa.yaml <<EOF
 bundles:
@@ -86,8 +87,8 @@ writ token issue -agent triage-bot -for alice@example.com -scope tickets:read
 ```
 
 The agent connects to `http://localhost:8790/mcp` and sends the token as
-`Authorization: Bearer …`. The name in the scope is the gateway's
-`-upstream-name`.
+`Authorization: Bearer …`. The name in the scope and in the settings is the
+gateway's `-upstream-name`. Calls to a server the settings don't list are denied.
 
 **Before other machines can reach it**, put a reverse proxy with TLS in front
 of `-listen` (and `-approvals-listen`). Writ serves plain HTTP, and tokens are
@@ -109,10 +110,10 @@ tools. `-ready-timeout` is how long it waits for that at startup (1 minute).
 
 | Flag | Meaning |
 |---|---|
-| `-upstream-url` | The MCP server's streamable HTTP endpoint. |
+| `-upstream-url` | The MCP server's streamable HTTP endpoint. If it redirects to another host, use that URL: the gateway only follows redirects within the same one. |
 | `-upstream-cmd` | Or a command to run, speaking MCP over stdio. It runs as the gateway's user, so run a server you don't trust in its own container instead. |
 | `-upstream-env` | Variables to pass to that command, by name. It gets only `PATH`, `HOME`, and the like otherwise. |
-| `-upstream-name` | The name used in scopes, policy, and the audit log. |
+| `-upstream-name` | The name used in scopes, policy, and the audit log. The policy settings have to list it. |
 | `-upstream-preset render` | For [Render's MCP server](https://render.com/docs/mcp-server): its URL, its tools' classes, and looking up which environment a service is in. The key comes from `$RENDER_API_KEY`. |
 | `-upstream-tool-class` | What a tool does, as `NAME=read`, `write`, or `destructive`; repeat for more. It overrides the server's own label. Tools nobody describes are denied. |
 
@@ -174,8 +175,9 @@ The rules are in `policies/writ/*.rego` and the settings in
 | Setting | Meaning |
 |---|---|
 | `allow_anonymous` | Whether calls without a Writ token are allowed. Keep it `false`. |
-| `default_mode` | `readwrite` or `readonly`, for upstreams without a `mode`. |
-| `upstreams.<name>.mode` | The same, for one upstream. |
+| `default_mode` | `readwrite` or `readonly`, for upstreams listed without a `mode`. |
+| `upstreams.<name>` | An upstream agents may use. Calls to one that isn't here are denied, and its gateway says so when it starts. |
+| `upstreams.<name>.mode` | Like `default_mode`, for one upstream. |
 | `upstreams.<name>.protected_environments` | Environments where destructive calls are stopped. |
 | `upstreams.<name>.protected_action` | What happens to those calls: `deny`, or `approve` to ask a person. |
 | `upstreams.<name>.environments` | Names for environment IDs, such as Render's `evm-…`. |
@@ -190,7 +192,7 @@ Change the settings, or put only what differs in a file and pass it with
 ```sh
 writ policy test
 writ policy build -settings production.json -out bundle.tar.gz
-writ policy eval -upstream tickets -tool close_ticket -class destructive   # what would happen?
+writ policy eval -settings production.json -upstream tickets -tool close_ticket -class destructive   # what would happen?
 ```
 
 Before you publish, see what it would have done to the calls agents really made:
@@ -362,8 +364,9 @@ Two gateways can't share these files.
 ## Kubernetes
 
 The controller runs a gateway for each `MCPUpstream` and gives them all the
-policy in the `WritPolicy` named `default`. To try it on a local cluster, with a
-simulated Render:
+policy in the `WritPolicy` named `default`. List each `MCPUpstream` under its
+`upstreams`: calls to one that isn't there are denied. To try it on a local
+cluster, with a simulated Render:
 
 ```sh
 make kind-up         # a kind cluster with the controller and the demo

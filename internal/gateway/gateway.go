@@ -293,17 +293,57 @@ func (g *Gateway) authorize(ctx context.Context, in policy.Input, digest string)
 // decide looks up the resources a call acts on and asks policy about it. It
 // returns the input with those resources. Callers must treat an error as a
 // denial. fresh skips cached resource facts.
+//
+// If policy denies the call whatever it acts on, for example because the caller
+// has no token, nothing is looked up: the caller has no business learning about
+// the target, or having the gateway's credential used.
 func (g *Gateway) decide(ctx context.Context, in policy.Input, fresh bool) (policy.Input, policy.Decision, error) {
 	if g.resolver != nil {
+		if g.hopeless(ctx, in) {
+			in.Resources = []policy.Resource{}
+			d, err := g.ask(ctx, in)
+			if err != nil || (!d.Allow && !d.RequireApproval) {
+				if in.Tool.Class != policy.Read {
+					setResources(ctx, []policy.Resource{policy.NotLookedUp})
+				}
+				return in, d, err
+			}
+		}
 		rctx, span := telemetry.Tracer().Start(ctx, "writ.resolve")
 		in.Resources = g.resolver.Resolve(rctx, policy.Lookup{Tool: in.Tool, Args: in.Args, Fresh: fresh, Call: g.internalCall})
 		span.SetAttributes(attribute.Int("writ.resources", len(in.Resources)))
 		span.End()
-		if b, err := json.Marshal(in.Resources); err == nil && len(in.Resources) > 0 {
-			audit.SetResources(ctx, b)
-		}
+		setResources(ctx, in.Resources)
 	}
+	d, err := g.ask(ctx, in)
+	return in, d, err
+}
 
+func setResources(ctx context.Context, rs []policy.Resource) {
+	if b, err := json.Marshal(rs); err == nil && len(rs) > 0 {
+		audit.SetResources(ctx, b)
+	}
+}
+
+// hopeless reports whether policy would deny every call the caller could make
+// to the tool. If policy can't say, the call is looked up and decided as usual.
+func (g *Gateway) hopeless(ctx context.Context, in policy.Input) bool {
+	if g.filter == nil {
+		return false
+	}
+	hidden, err := g.filter.HiddenTools(ctx, policy.ListInput{
+		Upstream: in.Upstream, Tools: []policy.ToolInput{in.Tool}, Agent: in.Agent, Client: in.Client, Session: in.Session,
+	})
+	if err != nil {
+		g.log.Warn("could not tell whether the caller may use the tool; looking up its target", "tool", in.Tool.Name, "error", err)
+		return false
+	}
+	_, ok := hidden[in.Tool.Name]
+	return ok
+}
+
+// ask has policy decide a call.
+func (g *Gateway) ask(ctx context.Context, in policy.Input) (policy.Decision, error) {
 	pctx, span := telemetry.Tracer().Start(ctx, "writ.policy")
 	defer span.End()
 	d, err := g.engine.Decide(pctx, in)
@@ -318,7 +358,7 @@ func (g *Gateway) decide(ctx context.Context, in policy.Input, fresh bool) (poli
 		span.SetStatus(codes.Error, "policy evaluation failed")
 		g.log.Error("policy evaluation failed; denying", "tool", in.Tool.Name, "error", err)
 	}
-	return in, d, err
+	return d, err
 }
 
 func denialReasons(d policy.Decision) string {

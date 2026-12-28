@@ -29,6 +29,21 @@ known_classes := {"read", "write", "destructive"}
 # Settings for the called upstream (data.json), or {} if it has none.
 upstream := object.get(data.writ.upstreams, input.upstream, {})
 
+# Whether the settings name the called upstream. One they don't may be a typo,
+# and then the protections meant for it would silently not apply. The gateway
+# also asks for this when it starts, to say so in its log.
+default listed := false
+
+listed if {
+	some name, _ in data.writ.upstreams
+	name == input.upstream
+}
+
+deny contains msg if {
+	not listed
+	msg := sprintf("the policy settings don't list upstream %q; an operator needs to add it", [object.get(input, "upstream", "")])
+}
+
 # The upstream's mode: "readwrite" (default) or "readonly".
 mode := object.get(upstream, "mode", data.writ.default_mode)
 

@@ -101,6 +101,21 @@ func restoreDemo(t *testing.T) {
 	})
 }
 
+// listInPolicy lets agents use an upstream of the test's own, which policy
+// denies otherwise, and waits until the controller serves that.
+func listInPolicy(t *testing.T, name string) {
+	t.Helper()
+	patch := func(settings string) {
+		kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"`+name+`":`+settings+`}}}`)
+	}
+	patch(`{"mode":"readwrite"}`)
+	t.Cleanup(func() { patch("null") })
+	e2e.Eventually(t, time.Minute, "the policy to list "+name, func() bool {
+		generations := strings.Fields(kubectl(t, "get", "writpolicy", "default", "-o", "jsonpath={.metadata.generation} {.status.observedGeneration}"))
+		return len(generations) == 2 && generations[0] == generations[1]
+	})
+}
+
 // settled waits until the Render gateway has exactly n pods, all ready. MCP
 // sessions live in one pod, so tests don't start during a rollout.
 func settled(t *testing.T, n int) {

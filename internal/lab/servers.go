@@ -262,22 +262,15 @@ func (s *Servers) open(spec UpstreamSpec) (upstream.Upstream, bool, error) {
 	return h, sv.Preset == "render", nil
 }
 
-// serverClient doesn't follow redirects: the credential is added to every
-// request, so following one would hand it to whoever is redirected to.
+// serverClient says so when a server without a token wants one.
 func serverClient(hasToken bool) *http.Client {
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return errRedirect
-	}}
-	if !hasToken {
-		c.Transport = wantsToken{http.DefaultTransport}
+	if hasToken {
+		return nil
 	}
-	return c
+	return &http.Client{Transport: wantsToken{http.DefaultTransport}}
 }
 
-var (
-	errRedirect   = errors.New("the server redirects elsewhere; use the final URL")
-	errWantsToken = errors.New("the server wants a token")
-)
+var errWantsToken = errors.New("the server wants a token")
 
 // wantsToken turns a 401 or 403 into an error that says what's missing.
 type wantsToken struct{ next http.RoundTripper }
@@ -299,8 +292,8 @@ func connectError(ctx context.Context, name string, err error) error {
 	switch {
 	case errors.Is(err, errWantsToken):
 		why = errWantsToken.Error()
-	case errors.Is(err, errRedirect):
-		why = errRedirect.Error()
+	case errors.Is(err, upstream.ErrRedirected):
+		why = upstream.ErrRedirected.Error()
 	case errors.Is(err, upstream.ErrUnauthorized):
 		why = "the server refused the token"
 	case errors.As(err, &notFound):
