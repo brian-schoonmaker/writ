@@ -3,7 +3,7 @@
 # devtools is writ-dev, which has no place in production.
 
 # The scenario lab's web console (web/lab), embedded in the writ binary.
-FROM --platform=$BUILDPLATFORM node:22.23.4-alpine AS web
+FROM --platform=$BUILDPLATFORM node:22.24.0-alpine AS web
 WORKDIR /src/web/lab
 COPY web/lab/package.json web/lab/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -54,7 +54,7 @@ RUN go run ./tools/notices -platforms linux/amd64,linux/arm64 > /THIRD_PARTY_LIC
 # filesystem server (@modelcontextprotocol/server-filesystem, pinned in
 # package-lock.json). Writ spawns it as a child process (generic stdio
 # adapter); nothing Writ-specific is configured for it.
-FROM node:22.23.4-alpine AS fs-gateway
+FROM node:22.24.0-alpine AS fs-gateway
 WORKDIR /opt/fsmcp
 COPY deploy/fs-gateway/package.json deploy/fs-gateway/package-lock.json ./
 # Exact versions from the lockfile; no install scripts run.
