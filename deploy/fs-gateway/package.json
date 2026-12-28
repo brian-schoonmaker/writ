@@ -4,6 +4,6 @@
   "license": "Apache-2.0",
   "description": "Pins the third-party MCP server the filesystem gateway runs behind Writ.",
   "dependencies": {
-    "@modelcontextprotocol/server-filesystem": "2.3.0"
+    "@modelcontextprotocol/server-filesystem": "2.5.0"
   }
 }
