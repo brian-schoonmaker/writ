@@ -47,3 +47,17 @@ Every pull request, and every push to `main`, runs all of these checks
 machine, one after another. It needs Docker, kind, and Node 22.
 
 On a pull request from outside the project, a maintainer starts the checks.
+
+## Making a release
+
+1. In a pull request, add the version and what changed to
+   [CHANGELOG.md](CHANGELOG.md), and update the version in
+   [Installing](docs/operations.md#installing) and
+   [Kubernetes](docs/operations.md#kubernetes). To see what would be released,
+   run `make dist VERSION=0.2.0` and look in `dist/`.
+2. When it is merged and the checks on `main` have passed, tag that commit:
+   `git tag v0.2.0 && git push origin v0.2.0`.
+3. [release.yml](.github/workflows/release.yml) pushes the image and drafts the
+   release on GitHub. Read the draft, then publish it.
+
+Released versions don't change. To fix one, release the next.

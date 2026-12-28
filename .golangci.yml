@@ -36,6 +36,10 @@ linters:
       - path: cmd/writ-dev/
         text: "G204"
         linters: [gosec]
+      # A build tool that reads the license files of the dependencies it finds.
+      - path: tools/notices/
+        text: "G304"
+        linters: [gosec]
 
 formatters:
   enable:

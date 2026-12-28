@@ -18,13 +18,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brian-schoonmaker/writ/internal/gateway"
 	"github.com/brian-schoonmaker/writ/internal/httpx"
 	"github.com/brian-schoonmaker/writ/internal/lab"
 	"github.com/brian-schoonmaker/writ/internal/labapi"
 	"github.com/brian-schoonmaker/writ/internal/labui"
 	"github.com/brian-schoonmaker/writ/internal/oidc"
 	"github.com/brian-schoonmaker/writ/internal/policy"
+	"github.com/brian-schoonmaker/writ/internal/version"
 	"github.com/brian-schoonmaker/writ/internal/webui"
 	"github.com/brian-schoonmaker/writ/policies"
 )
@@ -100,7 +100,7 @@ func labCmd(args []string) error {
 
 	spans := lab.NewSpanRecorder(500)
 	spans.Install()
-	api := &labapi.Server{WS: &lab.Workspace{Dir: abs}, Servers: servers, Sites: sites, Spans: spans, Log: log, Version: gateway.Version}
+	api := &labapi.Server{WS: &lab.Workspace{Dir: abs}, Servers: servers, Sites: sites, Spans: spans, Log: log, Version: version.String()}
 	if *oidcIssuer != "" {
 		auth, closeAuth, err := labAuth(ctx, labAuthFlags{
 			publicURL: *publicURL, issuer: *oidcIssuer, clientID: *oidcClientID, secretEnv: *oidcSecretEnv,

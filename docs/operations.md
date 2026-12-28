@@ -8,14 +8,47 @@ protects against and what it doesn't, read the
 One gateway stands in front of one MCP server. Run one for each server your
 agents use.
 
-There are no published images or releases yet. Build from source:
+## Installing
+
+Each [release](https://github.com/brian-schoonmaker/writ/releases) has:
+
+- **An archive** for macOS and Linux, on Intel and ARM: the `writ` program, and
+  the policies and scenarios to start from.
+- **An image**, `ghcr.io/brian-schoonmaker/writ:<version>`, with `writ` and
+  `writ-controller`.
+- **Kubernetes manifests** that use the image. See [Kubernetes](#kubernetes).
+
+For example, on a Mac with Apple silicon:
 
 ```sh
-make build                    # ./bin/writ
-docker build -t writ:dev .    # an image with writ and writ-controller
+version=0.1.0
+curl -fLO https://github.com/brian-schoonmaker/writ/releases/download/v$version/writ_${version}_darwin_arm64.tar.gz
+tar -xzf writ_${version}_darwin_arm64.tar.gz
+cd writ_${version}_darwin_arm64 && ./writ version
 ```
 
-The commands below are run from the repository, with `bin` on your `PATH`.
+`SHA256SUMS` has the checksums. To check that GitHub Actions built a file or
+image from this repository, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify writ_${version}_darwin_arm64.tar.gz --repo brian-schoonmaker/writ
+gh attestation verify oci://ghcr.io/brian-schoonmaker/writ:$version --repo brian-schoonmaker/writ
+```
+
+A download made with a browser is quarantined on a Mac, which then refuses to
+run it, because it isn't signed with an Apple certificate. Use `curl`, or clear
+it with `xattr -d com.apple.quarantine writ`.
+
+Before upgrading, read the [changelog](../CHANGELOG.md): until 1.0, flags and
+file formats may change. To build from source instead:
+
+```sh
+make lab-ui build             # ./bin/writ, with the lab's console (needs Node 22.12+)
+docker build -t writ:dev .    # the image
+```
+
+The commands below are run from the unpacked archive or the repository, with
+`writ` on your `PATH`.
 
 ## A minimal gateway
 
@@ -333,14 +366,17 @@ make kind-forward    # gateway :8794, admin :9794, approvals :8795, sign-in :879
 make kind-down
 ```
 
-For your own cluster, push the image to your registry, set it in
-`deploy/k8s/controller/deployment.yaml` (the image, and `-gateway-image`) and
-`deploy/k8s/approvals/deployment.yaml`, then:
+For your own cluster, use the manifests from a release:
 
 ```sh
-kubectl apply -k deploy/k8s
-kubectl apply -k deploy/k8s/approvals     # after the ConfigMap and Secret below
+release=https://github.com/brian-schoonmaker/writ/releases/download/v0.1.0
+kubectl apply -f $release/writ-controller.yaml
+kubectl apply -f $release/writ-approvals.yaml     # after the ConfigMap and Secret below
 ```
+
+To use an image from your own registry, replace
+`ghcr.io/brian-schoonmaker/writ` in both files. The controller's has it twice:
+its own image, and `-gateway-image` for the gateways it starts.
 
 - **An upstream**: see
   [`mcpupstream-render.yaml`](../deploy/k8s/demo/mcpupstream-render.yaml). Its

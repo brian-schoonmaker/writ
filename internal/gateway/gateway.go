@@ -30,10 +30,8 @@ import (
 	"github.com/brian-schoonmaker/writ/internal/telemetry"
 	"github.com/brian-schoonmaker/writ/internal/toolpin"
 	"github.com/brian-schoonmaker/writ/internal/upstream"
+	"github.com/brian-schoonmaker/writ/internal/version"
 )
-
-// Version is reported to downstream clients during initialization.
-const Version = "0.1.0"
 
 // Gateway mirrors one upstream's tools and forwards calls to it.
 type Gateway struct {
@@ -77,7 +75,7 @@ func New(up upstream.Upstream, log *slog.Logger) *Gateway {
 	g := &Gateway{
 		up:      up,
 		log:     log.With("upstream", up.Name()),
-		server:  mcp.NewServer(&mcp.Implementation{Name: "writ", Version: Version}, nil),
+		server:  mcp.NewServer(&mcp.Implementation{Name: "writ", Version: version.String()}, nil),
 		profile: policy.AnnotationProfile{},
 		pins:    &toolpin.Store{},
 	}
