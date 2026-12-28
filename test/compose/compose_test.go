@@ -131,7 +131,7 @@ func TestThirdPartyServerOverStdio(t *testing.T) {
 		}
 		tools[tool.Name] = tool.Annotations
 	}
-	if len(tools) != 16 || !tools["read_text_file"].ReadOnlyHint || !*tools["write_file"].DestructiveHint || *tools["append_file"].DestructiveHint {
+	if len(tools) != 18 || !tools["read_text_file"].ReadOnlyHint || !*tools["write_file"].DestructiveHint || *tools["append_file"].DestructiveHint {
 		t.Errorf("tools: %v", tools)
 	}
 	e2e.Contains(t, anon.MustCall(t, "read_text_file", `{"path":"/sandbox/README.md"}`), "filesystem MCP server")
@@ -143,6 +143,9 @@ func TestThirdPartyServerOverStdio(t *testing.T) {
 	writer.MustFail(t, "write_file", note, "(it grants: files:write)")
 	e2e.Connect(t, files, issue(t, filesAdmin, "-agent", "notes-bot", "-scope", "files:destructive")).MustCall(t, "write_file", note)
 	writer.MustCall(t, "append_file", `{"path":"/sandbox/e2e.txt","content":"appended\n"}`)
+	for tool, path := range map[string]string{"delete_file": "/sandbox/e2e.txt", "delete_directory": "/sandbox"} {
+		writer.MustFail(t, tool, `{"path":"`+path+`"}`, "(it grants: files:write)")
+	}
 
 	// New containers, same volumes: files, the audit log, and token keys stay.
 	token := issue(t, filesAdmin, "-agent", "later-bot", "-scope", "files:read")
