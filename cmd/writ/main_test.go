@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -155,15 +157,26 @@ func startWrit(t *testing.T, dir string, env []string, ready string, args ...str
 	return log
 }
 
-// freeAddr is a loopback address nothing listens on.
+// nextPort is where freeAddr looks next. Each run of the tests starts somewhere
+// else, in case two are running.
+var nextPort atomic.Int32
+
+func init() { nextPort.Store(20_000 + int32(os.Getpid()%100)*100) } //nolint:gosec // it fits
+
+// freeAddr is a loopback address nothing listens on. It's below the ports the
+// system hands out, and never the same twice: otherwise the server of a test
+// running at the same time could take it before writ does, and answer for it.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		addr := fmt.Sprintf("127.0.0.1:%d", nextPort.Add(1))
+		if ln, err := net.Listen("tcp", addr); err == nil {
+			_ = ln.Close()
+			return addr
+		}
 	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().String()
+	t.Fatal("no free port")
+	return ""
 }
 
 // testServer is an HTTP server in this process, closed with its connections.
