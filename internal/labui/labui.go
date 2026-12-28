@@ -20,9 +20,17 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
+// console is the build, or an empty directory.
+func console() fs.FS {
+	sub, _ := fs.Sub(dist, "dist")
+	return sub
+}
+
 // Built reports whether the console was built into this binary.
-func Built() bool {
-	_, err := fs.Stat(dist, "dist/index.html")
+func Built() bool { return built(console()) }
+
+func built(console fs.FS) bool {
+	_, err := fs.Stat(console, "index.html")
 	return err == nil
 }
 
@@ -31,8 +39,9 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 
 // Handler serves the console. Paths without a file (client-side routes like
 // /scenarios/sso-approval) get index.html.
-func Handler() http.Handler {
-	sub, _ := fs.Sub(dist, "dist")
+func Handler() http.Handler { return handler(console()) }
+
+func handler(sub fs.FS) http.Handler {
 	files := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -43,7 +52,7 @@ func Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !Built() {
+		if !built(sub) {
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			h.Set("Cache-Control", "no-store")
 			// This page's styles are inline; the console's are files.
