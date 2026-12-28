@@ -47,15 +47,16 @@ func (i *Issuer) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// challengeWriter adds the RFC 6750 WWW-Authenticate challenge to a 401 that
-// lacks one, so clients learn a (valid) bearer token is required.
+// challengeWriter puts the RFC 6750 WWW-Authenticate challenge on a 401, so
+// clients learn a (valid) bearer token is required. It replaces the SDK's, which
+// doesn't name the realm.
 type challengeWriter struct {
 	http.ResponseWriter
 	realm string
 }
 
 func (c *challengeWriter) WriteHeader(code int) {
-	if code == http.StatusUnauthorized && c.Header().Get("WWW-Authenticate") == "" {
+	if code == http.StatusUnauthorized {
 		c.Header().Set("WWW-Authenticate", `Bearer realm="`+c.realm+`", error="invalid_token"`)
 	}
 	c.ResponseWriter.WriteHeader(code)
