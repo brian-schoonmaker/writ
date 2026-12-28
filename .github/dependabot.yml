@@ -1,32 +1,41 @@
-# Updates to dependencies: one pull request a week for each kind, a week after
-# they're released, since a malicious release is usually gone within days.
-# Security fixes come sooner, in pull requests of their own, if they're turned on
-# in the repository's settings.
+# Updates to dependencies, once a week and a week after they're released, since a
+# malicious release is usually gone within days. Small ones of a kind come in one
+# pull request, and each new major version in its own. Security fixes come sooner,
+# if they're turned on in the repository's settings.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
-    groups: {all: {patterns: ["*"]}}
+    groups: {small: {update-types: [minor, patch]}}
+    ignore:
+      # A minor version of these is a new Kubernetes. controller-runtime works with
+      # one at a time, and its own updates bring the right one.
+      - {dependency-name: "k8s.io/*", update-types: ["version-update:semver-minor"]}
 
   - package-ecosystem: npm
     directories: [/web/lab, /deploy/fs-gateway]
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
-    groups: {all: {patterns: ["*"]}}
+    groups: {small: {update-types: [minor, patch]}}
+    ignore:
+      # Until openapi-typescript works with a newer one.
+      - {dependency-name: typescript, update-types: ["version-update:semver-major"]}
+      # These describe the Node version in .nvmrc.
+      - {dependency-name: "@types/node", update-types: ["version-update:semver-major"]}
 
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/setup-go]
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
-    groups: {all: {patterns: ["*"]}}
+    groups: {small: {update-types: [minor, patch]}}
 
   # The base images. Node stays on the major version in .nvmrc.
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
-    groups: {all: {patterns: ["*"]}}
+    groups: {small: {update-types: [minor, patch]}}
     ignore:
       - {dependency-name: node, update-types: ["version-update:semver-major"]}
