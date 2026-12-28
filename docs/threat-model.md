@@ -97,6 +97,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | An agent that fills the disk with refused calls | One event a minute with a count. Names that callers choose are cut at 200 characters ([ADR 0034](adr/0034-only-its-own-records.md)). |
 | Text that acts on the reader's terminal, or looks like something else | The `writ` commands and the approvals pages show control and invisible characters as escapes. |
 | Another user on the machine reading it | The gateway creates its database files for its own user only. |
+| Losing the newest events in a power cut, which would look like deleted ones | Each event is flushed to the disk before its call is forwarded, and before the head is logged. |
 | Tampering: deleting the newest events | The gateway logs its head (seq and hash) every minute. Kept elsewhere, it lets `writ audit verify -head` catch truncation. |
 | Information disclosure | Arguments are redacted before they're stored (secret-looking names, environment variable values, passwords in URLs and connection strings, tokens with a known shape), long values are truncated, and results are never stored. Neither is what an upstream said in an error ([ADR 0024](adr/0024-secrets-stay-put.md)). |
 

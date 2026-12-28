@@ -32,7 +32,9 @@ unlogged access) and protection of the log itself.
   but not finished). For an error, what kind it was is kept, but not what the
   upstream said ([ADR 0024](0024-secrets-stay-put.md)).
 - **Storage:** SQLite (pure Go, WAL mode) in a file per gateway; in Docker, a
-  named volume that survives restarts.
+  named volume that survives restarts. (Later: each event is flushed to the disk
+  before its call is forwarded, so a power cut doesn't lose it. That takes about
+  half a millisecond a call on an SSD.)
 - **Access:** a separate admin listener (`-admin-listen`) serves
   `GET /audit/events`, published on the host's loopback only. It gains
   authentication with agent identity ([ADR 0010](0010-agent-identity.md)). `writ audit tail` reads it,

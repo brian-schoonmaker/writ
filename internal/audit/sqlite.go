@@ -77,7 +77,10 @@ func Open(path string) (*SQLite, error) {
 	if err := identity.PrivateFile(path); err != nil {
 		return nil, fmt.Errorf("open audit db: %w", err)
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	// FULL: an event is on the disk before its call is forwarded, and before the
+	// chain's head is published. With NORMAL, a power cut could lose the newest
+	// ones, and the log would then look as if someone had deleted them.
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(FULL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open audit db: %w", err)

@@ -242,6 +242,16 @@ func TestFinishIgnoresChangesToTheFile(t *testing.T) {
 	}
 }
 
+// Nothing here can cut the power, so this only checks that SQLite is told to
+// wait for the disk: 2 is FULL.
+func TestEventsAreOnTheDisk(t *testing.T) {
+	db, _ := chainOf(t, 0, nil)
+	var level int
+	if err := db.db.QueryRow(`PRAGMA synchronous`).Scan(&level); err != nil || level != 2 {
+		t.Errorf("synchronous is %d, want 2: %v", level, err)
+	}
+}
+
 // If the unfinished events can't all be read, startup has to fail: sealing only
 // those read so far would leave the rest out of the chain, and tell nobody.
 func TestSealOpenReportsAFailedRead(t *testing.T) {
