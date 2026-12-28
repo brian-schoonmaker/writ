@@ -32,7 +32,8 @@ receive policy the same way everywhere.
   A `kubectl apply` reaches gateways at their next poll (about 1–2s).
 - **Fail safe in both directions.** Before any `WritPolicy` exists, or after
   `default` is deleted, the controller serves a built-in default that
-  requires identity. A bundle that fails to build sets `Ready=False,
+  denies every call. When it restarts it serves nothing until it has read the
+  `WritPolicy`, so gateways keep the policy they have. A bundle that fails to build sets `Ready=False,
   CompileFailed` and the last good bundle stays in force. Invalid values are
   rejected by the API server's schema validation before the controller sees
   them.

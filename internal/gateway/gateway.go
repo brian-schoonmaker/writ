@@ -257,9 +257,20 @@ func agentFrom(extra *mcp.RequestExtra) *policy.Agent {
 	return &policy.Agent{ID: id.Agent, OnBehalfOf: id.OnBehalfOf, Task: id.Task, TokenID: id.TokenID, Scopes: id.Scopes}
 }
 
+// maxClient is the most of a client's name, which it chooses itself, that is
+// kept in approval requests.
+const maxClient = 200
+
+func shorten(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
 func describeSession(ss *mcp.ServerSession) (id, client string) {
 	if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
-		client = strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/")
+		client = shorten(strings.Trim(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"), maxClient)
 	}
 	return ss.ID(), client
 }

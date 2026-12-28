@@ -400,7 +400,9 @@ its own image, and `-gateway-image` for the gateways it starts.
   site for the cluster, `writ approvals-site`. Its address, identity provider,
   and webhook are in a ConfigMap and a Secret:
   [`approvals-config.yaml`](../deploy/k8s/demo/approvals-config.yaml). The API
-  server lets nothing else approve a request.
+  server lets nothing else approve a request. The controller deletes requests
+  that ended after 7 days (`-keep-access-requests`), or sooner beyond the newest
+  200 of a gateway. The audit log keeps who approved what.
 
 **To keep a gateway's records, give it storage:**
 

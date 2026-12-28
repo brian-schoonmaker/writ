@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,10 +39,16 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/apis/writ.dev/v1alpha1/accessrequests" && r.Method == http.MethodGet {
 		l := v1.AccessRequestList{Items: []v1.AccessRequest{}}
 		want, _ := strings.CutPrefix(r.URL.Query().Get("fieldSelector"), "metadata.name=")
-		for _, o := range f.objs {
-			if want == "" || o.Name == want {
-				l.Items = append(l.Items, *o)
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		for _, name := range slices.Sorted(maps.Keys(f.objs)) {
+			if (want != "" && name != want) || name <= r.URL.Query().Get("continue") {
+				continue
 			}
+			if limit > 0 && len(l.Items) == limit {
+				l.Continue = l.Items[limit-1].Name
+				break
+			}
+			l.Items = append(l.Items, *f.objs[name])
 		}
 		_ = json.NewEncoder(w).Encode(l)
 		return
@@ -229,5 +238,29 @@ func TestCloseCancelsWaitingCalls(t *testing.T) {
 	final, _ := q.Wait(context.Background(), r.ID)
 	if final.Status != approval.Canceled || f.get(r.ID).Status.Phase != v1.PhaseCanceled {
 		t.Fatalf("%+v / %+v", final, f.get(r.ID).Status)
+	}
+}
+
+// However many there are, and however long their arguments.
+func TestSiteListsEveryRequest(t *testing.T) {
+	q, site, _ := setup(t)
+	args, _ := json.Marshal(map[string]string{"text": strings.Repeat("x", 16000)})
+	made := map[string]bool{}
+	for range 130 { // about 2 MB
+		r, err := q.Submit(t.Context(), approval.Request{Upstream: "render", Tool: "t", Args: args}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made[r.ID] = true
+	}
+	l, err := site.List(t.Context())
+	if err != nil || len(l) != len(made) {
+		t.Fatalf("listed %d of %d: %v", len(l), len(made), err)
+	}
+	for _, r := range l {
+		if !made[r.ID] || len(r.Args) != len(args) {
+			t.Errorf("%s: %d bytes of arguments", r.ID, len(r.Args))
+		}
+		delete(made, r.ID)
 	}
 }

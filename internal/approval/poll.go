@@ -49,12 +49,10 @@ func (p *Poller) Tick(ctx context.Context) {
 		}
 		return
 	}
-	first := p.seen == nil
-	if first {
-		p.seen = map[string]Status{}
-	}
+	first, before := p.seen == nil, p.seen
+	p.seen = make(map[string]Status, len(reqs)) // forgets deleted ones
 	for _, r := range reqs {
-		prev, known := p.seen[r.ID]
+		prev, known := before[r.ID]
 		p.seen[r.ID] = r.Status
 		if first || (known && prev == r.Status) {
 			continue

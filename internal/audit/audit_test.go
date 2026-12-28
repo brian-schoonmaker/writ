@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -226,6 +227,14 @@ func TestReviewShowsEverythingOrSaysSo(t *testing.T) {
 	}
 	if _, _, err := audit.Review(map[string]any{"id": strings.Repeat("a", audit.MaxReviewBytes)}); !errors.Is(err, audit.ErrTooLongToReview) {
 		t.Errorf("arguments nobody can read in full must be refused, got %v", err)
+	}
+	// The paths of hidden values count too: one long key repeats in each.
+	secrets := map[string]any{}
+	for i := range 20 {
+		secrets[fmt.Sprintf("token%d", i)] = "x"
+	}
+	if _, _, err := audit.Review(map[string]any{strings.Repeat("k", 2000): secrets}); !errors.Is(err, audit.ErrTooLongToReview) {
+		t.Errorf("a list of hidden values nobody can read, got %v", err)
 	}
 }
 

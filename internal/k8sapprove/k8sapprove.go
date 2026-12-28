@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -180,17 +181,23 @@ func (s *Store) List(ctx context.Context) ([]approval.Request, error) {
 }
 
 func (s *Store) list(ctx context.Context, fieldSelector string) ([]approval.Request, error) {
-	p := base + "/accessrequests"
+	q := url.Values{"limit": {strconv.Itoa(k8sapi.PageSize)}}
 	if fieldSelector != "" {
-		p += "?fieldSelector=" + url.QueryEscape(fieldSelector)
+		q.Set("fieldSelector", fieldSelector)
 	}
-	var l v1.AccessRequestList
-	if err := s.API.Do(ctx, http.MethodGet, p, "", nil, &l); err != nil {
-		return nil, fmt.Errorf("list AccessRequests: %w", err)
-	}
-	out := make([]approval.Request, 0, len(l.Items))
-	for _, o := range l.Items {
-		out = append(out, s.toRequest(o))
+	out := []approval.Request{}
+	for {
+		var l v1.AccessRequestList
+		if err := s.API.Do(ctx, http.MethodGet, base+"/accessrequests?"+q.Encode(), "", nil, &l); err != nil {
+			return nil, fmt.Errorf("list AccessRequests: %w", err)
+		}
+		for _, o := range l.Items {
+			out = append(out, s.toRequest(o))
+		}
+		if l.Continue == "" {
+			break
+		}
+		q.Set("continue", l.Continue)
 	}
 	// creationTimestamp has one-second precision; the nanosecond expiry
 	// (creation + timeout) breaks ties.

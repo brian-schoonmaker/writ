@@ -56,7 +56,11 @@ every gateway would need its own site, OIDC client, and webhook secret.
   across the cluster); a watch can replace it if volume grows.
 - Request IDs are names, unique across namespaces in practice (random); the
   site finds a request with a cluster-wide field selector.
-- AccessRequests accumulate; a TTL or cleanup controller is future work.
+- AccessRequests would accumulate, so the controller deletes ended ones after 7
+  days, and all but the newest 200 of each gateway (added 2026-12-28). An agent
+  can cause thousands a day, and the site reads them all. The controller can list
+  and delete requests, but not create, change, or decide them. Deleting one that a
+  call waits on only makes that call time out.
 - Found during validation: the controller replaced the gateway pod
   template's annotations with its config hash, silently undoing
   `kubectl rollout restart` (including `make kind-up`'s restart that picks up

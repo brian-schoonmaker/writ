@@ -18,6 +18,10 @@ rules:
   - apiGroups: [writ.dev]
     resources: [writpolicies/status, mcpupstreams/status]
     verbs: [get, update, patch]
+  # Cleaning up old requests. It can't create, change, or decide them.
+  - apiGroups: [writ.dev]
+    resources: [accessrequests]
+    verbs: [list, delete]
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [get, list, watch, create, update, patch, delete]
