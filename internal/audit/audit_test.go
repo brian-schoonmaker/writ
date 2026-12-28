@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +27,18 @@ func TestRedact(t *testing.T) {
 		{"env var values but not keys", `{"envVars":[{"key":"DB_PASSWORD","value":"hunter2"}]}`,
 			`{"envVars":[{"key":"DB_PASSWORD","value":"[REDACTED]"}]}`},
 		{"nested tokens", `{"auth":{"token":"t","user":"u"}}`, `{"auth":{"token":"[REDACTED]","user":"u"}}`},
+		{"more names", `{"connectionString":"x","cookie":"c","auth":"Basic x","pwd":"p","dsn":"d"}`,
+			`{"auth":"[REDACTED]","connectionString":"[REDACTED]","cookie":"[REDACTED]","dsn":"[REDACTED]","pwd":"[REDACTED]"}`},
+		{"password in a URL", `{"url":"postgres://u:hunter2@db/x"}`, `{"url":"postgres://u:[REDACTED]@db/x"}`},
+		{"password in a query", `{"q":"host=db password='a b' user=u&token=abc"}`, `{"q":"host=db password=[REDACTED] user=u\u0026token=[REDACTED]"}`},
+		{"a header", `{"headers":["X-Auth: Bearer abc123def456"]}`, `{"headers":["X-Auth: Bearer [REDACTED]"]}`},
+		{"known tokens", `{"a":["ghp_0123456789abcdefghij","AKIAABCDEFGHIJKLMNOP","eyJhbGciOiJF.eyJzdWIiOiJh.c2ln","-----BEGIN PRIVATE KEY-----\nMC4\n-----END PRIVATE KEY-----\n"]}`,
+			`{"a":["[REDACTED]","[REDACTED]","[REDACTED]","[REDACTED]\n"]}`},
+		{"JSON in a string", `{"body":"{\"user\": \"u\", \"password\": \"hunter2\", \"n\": [{\"key\":\"K\",\"value\": {\"a\":1}}]}"}`,
+			`{"body":"{\"user\": \"u\", \"password\": \"[REDACTED]\", \"n\": [{\"key\":\"K\",\"value\": \"[REDACTED]\"}]}"}`},
+		{"JSON cut short", `{"body":"{\"password\": \"hunter2"}`, `{"body":"{\"password\": \"[REDACTED]\""}`},
+		{"not secret", `{"a":"a basic understanding of bearer responsibilities","b":"https://example.com:8080/x@y","c":"[1, {x}]","d":"task-management-dashboard-page"}`,
+			`{"a":"a basic understanding of bearer responsibilities","b":"https://example.com:8080/x@y","c":"[1, {x}]","d":"task-management-dashboard-page"}`},
 		{"empty", ``, `{}`},
 		{"invalid json not stored", `{"password":`, `{"_bytes":12,"_invalid":true}`},
 	}
@@ -52,6 +65,53 @@ func TestRedactBounds(t *testing.T) {
 	got = string(audit.Redact(json.RawMessage(`{"items":[` + strings.Join(items, ",") + `]}`)))
 	if !strings.Contains(got, `"_truncated":true`) {
 		t.Errorf("oversized args not summarized: %.80s…", got)
+	}
+}
+
+// An agent chooses how much there is to search.
+func TestRedactIsQuick(t *testing.T) {
+	small := strings.Repeat(`"password=x https://a:b@c {",`, 100_000)
+	for name, args := range map[string]string{
+		"many strings":  `{"items":[` + small[:len(small)-1] + `]}`,
+		"a long string": `{"text":"` + strings.Repeat("a://b:", 500_000) + `"}`,
+		"deep JSON":     `{"text":"` + strings.Repeat("[", 3_000_000) + `"}`,
+	} {
+		start := time.Now()
+		audit.Redact(json.RawMessage(args))
+		var v map[string]any
+		if err := json.Unmarshal([]byte(args), &v); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := audit.Review(v); !errors.Is(err, audit.ErrTooLongToReview) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("%s took %s", name, took)
+		}
+	}
+}
+
+func TestFilesAreTheOwnersOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.db")
+	for _, existing := range []bool{false, true} {
+		if existing { // as an earlier version left it
+			if err := os.Chmod(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db, err := audit.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Begin(context.Background(), &audit.Event{Tool: "t"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{path, path + "-wal", path + "-shm"} {
+			if st, err := os.Stat(f); err != nil || st.Mode().Perm() != 0o600 {
+				t.Errorf("existing=%t %s: %v, %v", existing, filepath.Base(f), st.Mode(), err)
+			}
+		}
+		_ = db.Close()
 	}
 }
 
@@ -214,15 +274,16 @@ func TestEachPagesFromTheStart(t *testing.T) {
 func TestReviewShowsEverythingOrSaysSo(t *testing.T) {
 	shown, hidden, err := audit.Review(map[string]any{
 		"id":      strings.Repeat("a", 2000) + "TAIL",
+		"url":     "https://u:hunter2@example.com and [REDACTED]",
 		"envVars": []any{map[string]any{"key": "DB", "value": "s3cret"}, map[string]any{"key": "X", "value": "y"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(shown), "aTAIL") || strings.Contains(string(shown), "s3cret") {
+	if !strings.Contains(string(shown), "aTAIL") || strings.Contains(string(shown), "s3cret") || strings.Contains(string(shown), "hunter2") {
 		t.Errorf("want long values whole and secrets out: %s", shown)
 	}
-	if got := strings.Join(hidden, " "); got != "envVars[0].value envVars[1].value" {
+	if got := strings.Join(hidden, " "); got != "envVars[0].value envVars[1].value url" {
 		t.Errorf("hidden = %q", got)
 	}
 	if _, _, err := audit.Review(map[string]any{"id": strings.Repeat("a", audit.MaxReviewBytes)}); !errors.Is(err, audit.ErrTooLongToReview) {
@@ -272,6 +333,7 @@ func TestComplete(t *testing.T) {
 		`{"id":"srv-1","n":1,"list":["a",{"b":null}]}`:     true,
 		`{"note":"cut…"}`:                                  true, // the agent's own ellipsis
 		`{"envVars":[{"key":"A","value":"s"}]}`:            false,
+		`{"url":"https://u:p@example.com"}`:                false,
 		`{"note":"` + strings.Repeat("x", 600) + `"}`:      false,
 		`{"list":["` + strings.Repeat("é ", 9<<10) + `"]}`: false,
 		`not json`: false,

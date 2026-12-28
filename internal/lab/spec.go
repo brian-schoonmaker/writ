@@ -287,7 +287,7 @@ type Expect struct {
 
 	// For verifyAudit: AuditOK is whether verification passes, and
 	// Problem is a problem kind it should report (changed, missing,
-	// signature, truncated).
+	// signature, truncated, unverified).
 	AuditOK *bool  `json:"auditOk,omitempty"`
 	Problem string `json:"problem,omitempty"`
 }

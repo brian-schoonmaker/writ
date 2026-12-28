@@ -93,8 +93,12 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Repudiation: "the agent never did that" | Every call is recorded before it's forwarded. If the record can't be written, the call isn't forwarded ([ADR 0006](adr/0006-audit-log.md)). Events name the agent, the person it acted for, the token, the policy decision and revision, and the approver. |
 | Tampering: editing or deleting events | A hash chain plus Ed25519 signatures. `writ audit verify` names the event that changed or the place where events are missing ([ADR 0019](adr/0019-hardening.md)). |
 | Tampering: rewriting the whole chain | Needs the audit signing key, which belongs on a different volume from the log (`-audit-key`). |
+| Tampering: adding events, or changing unfinished ones, while the gateway is stopped, for it to sign when it starts | An event is signed as soon as the call starts. One without that signature is marked `unverified`, and `writ audit verify` fails ([ADR 0034](adr/0034-only-its-own-records.md)). |
+| An agent that fills the disk with refused calls | One event a minute with a count. Names that callers choose are cut at 200 characters ([ADR 0034](adr/0034-only-its-own-records.md)). |
+| Text that acts on the reader's terminal, or looks like something else | The `writ` commands and the approvals pages show control and invisible characters as escapes. |
+| Another user on the machine reading it | The gateway creates its database files for its own user only. |
 | Tampering: deleting the newest events | The gateway logs its head (seq and hash) every minute. Kept elsewhere, it lets `writ audit verify -head` catch truncation. |
-| Information disclosure | Arguments are redacted before they're stored (secret-looking keys, environment variable values), long values are truncated, and results are never stored. Neither is what an upstream said in an error ([ADR 0024](adr/0024-secrets-stay-put.md)). |
+| Information disclosure | Arguments are redacted before they're stored (secret-looking names, environment variable values, passwords in URLs and connection strings, tokens with a known shape), long values are truncated, and results are never stored. Neither is what an upstream said in an error ([ADR 0024](adr/0024-secrets-stay-put.md)). |
 
 ### Upstream credential
 
@@ -170,9 +174,10 @@ What Writ doesn't defend against today, roughly in order of importance:
 6. **A malicious cluster admin** can change the ValidatingAdmissionPolicy
    or the controller. Kubernetes trusts cluster admins, and so does Writ.
 7. **Denial of service**: each agent's calls and waiting approvals are limited,
-   but in memory for each replica. Refused calls still grow the audit log,
-   nothing limits new sessions or requests with bad tokens, and callers without
-   a token share one limit, so one of them can use it up for the rest.
+   but in memory for each replica. Nothing limits requests with bad tokens, or
+   those that aren't calls, and callers without a token share one limit, so one
+   of them can use it up for the rest. Put a proxy with its own limits in front
+   of a gateway that others can reach.
 8. **Dependency vulnerabilities**: dependencies are pinned and CI runs
    golangci-lint (including gosec), govulncheck, and `npm audit`. They only
    know published vulnerabilities, and nothing runs them between pushes.

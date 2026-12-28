@@ -437,15 +437,15 @@ func TestBrowserFormPostWithOrigin(t *testing.T) {
 func TestRequestPageHidesNothingSilently(t *testing.T) {
 	e := setup(t)
 	r, err := e.store.Submit(context.Background(), approval.Request{
-		Upstream: "render", Tool: "trigger_deploy", Reasons: []string{"production"},
+		Upstream: "render", Tool: "trigger_deploy\u202e", Reasons: []string{"production\u3164"},
 		Args:   json.RawMessage("{\"serviceId\":\"srv-\u202egnigats\",\"envVars\":[{\"value\":\"[REDACTED]\"}]}"),
-		Hidden: []string{"envVars[0].value"},
+		Hidden: []string{"envVars[0].value", "a\u200b.token"},
 	}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, html := e.signIn(t, e2e.NewClient(), "/r/"+r.ID, "bob@example.com")
-	for _, want := range []string{`srv-\u202egnigats`, "Not shown", "<code>envVars[0].value</code>"} {
+	for _, want := range []string{`srv-\u202egnigats`, "Not shown", "<code>envVars[0].value</code>", `<code>a\u200b.token</code>`, `trigger_deploy\u202e on`, `production\u3164`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page doesn't contain %q:\n%s", want, html)
 		}

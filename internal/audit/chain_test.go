@@ -162,9 +162,9 @@ func TestSealOpenAndReopen(t *testing.T) {
 	if db.Head().Seq != 2 {
 		t.Fatalf("head after reopen: %v", db.Head())
 	}
-	n, err := db.SealOpen(ctx)
-	if err != nil || n != 1 {
-		t.Fatalf("SealOpen: %d, %v", n, err)
+	n, unverified, err := db.SealOpen(ctx)
+	if err != nil || n != 1 || unverified != 0 {
+		t.Fatalf("SealOpen: %d (%d unverified), %v", n, unverified, err)
 	}
 	ev := &Event{Upstream: "render", Tool: "list_services", Args: json.RawMessage(`{}`)}
 	_ = db.Begin(ctx, ev)
@@ -181,6 +181,67 @@ func TestSealOpenAndReopen(t *testing.T) {
 	}
 }
 
+// Someone who can write the file but not sign mustn't get the gateway to sign
+// for them, by leaving events for it to seal when it starts.
+func TestSealOpenDoesNotVouchForOthersEvents(t *testing.T) {
+	forged := `INSERT INTO events (time, upstream, session, client, tool, args, outcome, approver) VALUES ('2026-11-01T00:00:00Z', 'render', '', '', 'delete_service', '{}', 'ok', 'bob@example.com')`
+	for name, tamper := range map[string]string{
+		"added":                        forged,
+		"added, with a signature":      forged + `; UPDATE events SET sig = (SELECT sig FROM events WHERE id = 3) WHERE id = 4`,
+		"unfinished and changed":       `UPDATE events SET tool = 'delete_service' WHERE id = 3`,
+		"unfinished and given an end":  `UPDATE events SET outcome = 'denied' WHERE id = 3`,
+		"newest unsealed and changed":  `UPDATE events SET seq = NULL, approver = 'mallory@example.net' WHERE id = 2`,
+		"newest unsealed, not changed": `UPDATE events SET seq = NULL WHERE id = 2`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			key := newKey(t)
+			pub := key.Public().(ed25519.PublicKey)
+			db, _ := chainOf(t, 2, key)
+			ctx := context.Background()
+			if err := db.Begin(ctx, &Event{Upstream: "render", Tool: "list_services", Args: json.RawMessage(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, db, tamper)
+			if rep := verify(t, db, VerifyOptions{PublicKey: pub}); rep.OK || !strings.Contains(kinds(rep), ProblemUnverified) {
+				t.Errorf("before sealing: %+v", rep)
+			}
+			// As a restart would read it.
+			_ = db.db.QueryRow(`SELECT coalesce(max(seq), 0) FROM events`).Scan(&db.head.Seq)
+			_ = db.db.QueryRow(`SELECT hash FROM events WHERE seq = ?`, db.head.Seq).Scan(&db.head.Hash)
+			if _, unverified, err := db.SealOpen(ctx); err != nil || unverified != 1 {
+				t.Fatalf("SealOpen: %d unverified, %v", unverified, err)
+			}
+			rep := verify(t, db, VerifyOptions{PublicKey: pub})
+			if rep.OK || rep.Open != 0 || kinds(rep) != ProblemUnverified {
+				t.Errorf("after sealing: %+v", rep)
+			}
+			evs, err := db.List(ctx, Query{Outcome: Unverified})
+			if err != nil || len(evs) != 1 || !strings.Contains(evs[0].Error, "not the record this gateway wrote") {
+				t.Errorf("listed: %+v, %v", evs, err)
+			}
+		})
+	}
+}
+
+// What's sealed is what the gateway knows, not what the file says by then.
+func TestFinishIgnoresChangesToTheFile(t *testing.T) {
+	db, _ := chainOf(t, 0, newKey(t))
+	ctx := context.Background()
+	ev := &Event{Upstream: "render", Tool: "delete_service", Agent: "bot", Args: json.RawMessage(`{"id":"srv-1"}`)}
+	if err := db.Begin(ctx, ev); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, `UPDATE events SET tool = 'list_services', agent = 'other', args = '{}'`)
+	ev.Outcome = OK
+	if err := db.Finish(ctx, ev); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, Query{})
+	if err != nil || got[0].Tool != "delete_service" || got[0].Agent != "bot" || string(got[0].Args) != `{"id":"srv-1"}` {
+		t.Errorf("sealed: %+v, %v", got, err)
+	}
+}
+
 // If the unfinished events can't all be read, startup has to fail: sealing only
 // those read so far would leave the rest out of the chain, and tell nobody.
 func TestSealOpenReportsAFailedRead(t *testing.T) {
@@ -193,7 +254,7 @@ func TestSealOpenReportsAFailedRead(t *testing.T) {
 	} {
 		exec(t, db, q)
 	}
-	if _, err := db.SealOpen(context.Background()); err == nil || !strings.Contains(err.Error(), "integer overflow") {
+	if _, _, err := db.SealOpen(context.Background()); err == nil || !strings.Contains(err.Error(), "integer overflow") {
 		t.Fatalf("SealOpen: %v, want the read's error", err)
 	}
 }

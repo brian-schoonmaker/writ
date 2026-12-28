@@ -11,6 +11,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver; no cgo needed
+
+	"github.com/brian-schoonmaker/writ/internal/identity"
 )
 
 const schema = `
@@ -36,6 +38,7 @@ CREATE TABLE IF NOT EXISTS events (
 	approver        TEXT    NOT NULL DEFAULT '',
 	trace_id        TEXT    NOT NULL DEFAULT '',
 	-- The hash chain. seq is NULL until the event is sealed.
+	-- sig is over the record as the call started until then, and over hash after.
 	seq             INTEGER,
 	prev_hash       TEXT    NOT NULL DEFAULT '',
 	hash            TEXT    NOT NULL DEFAULT '',
@@ -60,7 +63,7 @@ type SQLite struct {
 	head Head
 }
 
-// SetSigningKey signs every event sealed from now on with key; call it before
+// SetSigningKey signs every event from now on with key; call it before
 // SealOpen and serving. Keep the key apart from the audit file (another volume
 // or Secret), or someone who can rewrite the file can re-sign it too.
 func (s *SQLite) SetSigningKey(key ed25519.PrivateKey) {
@@ -71,6 +74,9 @@ func (s *SQLite) SetSigningKey(key ed25519.PrivateKey) {
 
 // Open opens (creating if needed) the audit database at path.
 func Open(path string) (*SQLite, error) {
+	if err := identity.PrivateFile(path); err != nil {
+		return nil, fmt.Errorf("open audit db: %w", err)
+	}
 	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -111,22 +117,36 @@ func OpenReadOnly(path string) (*SQLite, error) {
 
 // SealOpen seals events left unfinished by a gateway that stopped mid-call
 // (outcome "started"). Call it once at startup, before serving.
-func (s *SQLite) SealOpen(ctx context.Context) (int, error) {
+//
+// Sealing signs an event, so one the gateway didn't write, or that was changed
+// since, is sealed as Unverified, which Verify reports. unverified counts them.
+func (s *SQLite) SealOpen(ctx context.Context) (sealed, unverified int, err error) {
 	if s.readOnly {
-		return 0, ErrReadOnly
+		return 0, 0, ErrReadOnly
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ids, err := s.openIDs(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, id := range ids {
-		if err := s.sealTx(ctx, id, nil); err != nil {
-			return 0, err
+		err := s.sealTx(ctx, id, func(tx *sql.Tx) error {
+			var sig string
+			r, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+sealedColumns+`, sig FROM events WHERE id = ?`, id), &sig)
+			if err != nil || s.key == nil || startValid(s.PublicKey(), r, sig) {
+				return err
+			}
+			unverified++
+			_, err = tx.ExecContext(ctx, `UPDATE events SET outcome = ?, error = ? WHERE id = ?`, string(Unverified),
+				truncate(fmt.Sprintf("not the record this gateway wrote when a call started; it said the outcome was %q", r.Outcome), maxErrorLen), id)
+			return err
+		})
+		if err != nil {
+			return 0, 0, err
 		}
 	}
-	return len(ids), nil
+	return len(ids), unverified, nil
 }
 
 // openIDs lists the events not sealed yet, oldest first.
@@ -205,7 +225,12 @@ func (s *SQLite) Begin(ctx context.Context, ev *Event) error {
 	if ev.Outcome == "" {
 		ev.Outcome = Started
 	}
-	res, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("record audit event: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
 		`INSERT INTO events (time, upstream, session, client, tool, class, args, outcome, error, duration_ms, decision_id, policy_revision, resources, approval_id, approver, agent, on_behalf_of, token_id, trace_id)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ev.Time.UTC().Format(time.RFC3339Nano), ev.Upstream, ev.Session, ev.Client, ev.Tool, ev.Class,
@@ -213,12 +238,30 @@ func (s *SQLite) Begin(ctx context.Context, ev *Event) error {
 	if err != nil {
 		return fmt.Errorf("record audit event: %w", err)
 	}
-	ev.ID, err = res.LastInsertId()
-	return err
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("record audit event: %w", err)
+	}
+	if s.key != nil {
+		r, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+sealedColumns+` FROM events WHERE id = ?`, id))
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `UPDATE events SET sig = ? WHERE id = ?`, signStart(s.key, r), id)
+		}
+		if err != nil {
+			return fmt.Errorf("sign audit event: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("record audit event: %w", err)
+	}
+	ev.ID = id
+	return nil
 }
 
 // Finish implements Log. It records the outcome and seals the event into
 // the hash chain, in one transaction: a sealed event is never changed again.
+// Every field is written again, so what's signed is what the gateway knows and
+// not what the file says by now.
 func (s *SQLite) Finish(ctx context.Context, ev *Event) error {
 	if s.readOnly {
 		return ErrReadOnly
@@ -227,7 +270,8 @@ func (s *SQLite) Finish(ctx context.Context, ev *Event) error {
 	defer s.mu.Unlock()
 	err := s.sealTx(ctx, ev.ID, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`UPDATE events SET class = ?, outcome = ?, error = ?, duration_ms = ?, decision_id = ?, policy_revision = ?, resources = ?, approval_id = ?, approver = ? WHERE id = ? AND seq IS NULL`,
+			`UPDATE events SET time = ?, upstream = ?, session = ?, client = ?, agent = ?, on_behalf_of = ?, token_id = ?, tool = ?, args = ?, trace_id = ?, class = ?, outcome = ?, error = ?, duration_ms = ?, decision_id = ?, policy_revision = ?, resources = ?, approval_id = ?, approver = ? WHERE id = ? AND seq IS NULL`,
+			ev.Time.UTC().Format(time.RFC3339Nano), ev.Upstream, ev.Session, ev.Client, ev.Agent, ev.OnBehalfOf, ev.TokenID, ev.Tool, string(ev.Args), ev.TraceID,
 			ev.Class, string(ev.Outcome), ev.Error, ev.DurationMS, ev.DecisionID, ev.PolicyRevision, string(ev.Resources), ev.ApprovalID, ev.Approver, ev.ID)
 		if err != nil {
 			return err

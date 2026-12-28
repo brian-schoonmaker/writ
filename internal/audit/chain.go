@@ -25,11 +25,18 @@ import (
 // deleting the newest events goes unnoticed by the chain alone, which is why
 // the gateway publishes its head (seq and hash) for safekeeping elsewhere,
 // and Verify can check the chain still reaches it.
+//
+// Until then, the event is signed as it was when the call started. A gateway
+// that starts again seals what an earlier run left open, and without that
+// signature it would vouch for anything put in the file while it was stopped.
 
 // Genesis is the previous hash of the first sealed event.
 const Genesis = "0000000000000000000000000000000000000000000000000000000000000000"
 
-const sigDomain = "writ-audit-v1\n"
+const (
+	sigDomain   = "writ-audit-v1\n"
+	startDomain = "writ-audit-start-v1\n"
+)
 
 // Head is the newest sealed event: enough to prove later that the log
 // hasn't been cut short.
@@ -116,6 +123,18 @@ func signatureValid(pub ed25519.PublicKey, hash, sig string) bool {
 	return err == nil && ed25519.Verify(pub, []byte(sigDomain+hash), b)
 }
 
+// signStart signs r, an event whose call has just started.
+func signStart(key ed25519.PrivateKey, r record) string {
+	return base64.RawStdEncoding.EncodeToString(ed25519.Sign(key, []byte(startDomain+chainHash("", r))))
+}
+
+// startValid reports whether r is what signStart signed. Its ID is part of
+// that, so a signature can't be moved to another event.
+func startValid(pub ed25519.PublicKey, r record, sig string) bool {
+	b, err := base64.RawStdEncoding.DecodeString(sig)
+	return err == nil && ed25519.Verify(pub, []byte(startDomain+chainHash("", r)), b)
+}
+
 // sealLocked seals event id on top of s.head, inside tx. The caller holds s.mu.
 func (s *SQLite) sealLocked(ctx context.Context, tx *sql.Tx, id int64) (Head, error) {
 	r, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+sealedColumns+` FROM events WHERE id = ?`, id))
@@ -149,6 +168,9 @@ const (
 	ProblemMissing   = "missing"   // the chain skips: events were removed or reordered
 	ProblemSignature = "signature" // the signature doesn't match the hash (the chain was rewritten)
 	ProblemTruncated = "truncated" // the chain no longer reaches a head recorded earlier
+	// ProblemUnverified is an event that wasn't sealed and isn't what the
+	// gateway wrote when a call started: added or changed by someone else.
+	ProblemUnverified = "unverified"
 )
 
 // Report is the result of Verify.
@@ -193,6 +215,11 @@ func Verify(ctx context.Context, db *sql.DB, opts VerifyOptions) (Report, error)
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE seq IS NULL`).Scan(&rep.Open); err != nil {
 		return rep, fmt.Errorf("verify audit log: %w", err)
 	}
+	if opts.PublicKey != nil {
+		if err := verifyOpen(ctx, db, opts.PublicKey, &rep); err != nil {
+			return rep, fmt.Errorf("verify audit log: %w", err)
+		}
+	}
 	rows, err := db.QueryContext(ctx, `SELECT `+sealedColumns+`, seq, prev_hash, hash, sig FROM events WHERE seq IS NOT NULL ORDER BY seq`)
 	if err != nil {
 		return rep, fmt.Errorf("verify audit log: %w", err)
@@ -225,6 +252,10 @@ func Verify(ctx context.Context, db *sql.DB, opts VerifyOptions) (Report, error)
 			rep.add(Problem{Seq: r.Seq, ID: r.ID, Kind: ProblemSignature,
 				Detail: "signature doesn't match: the hash was rewritten without the audit signing key"})
 		}
+		if r.Outcome == string(Unverified) {
+			rep.add(Problem{Seq: r.Seq, ID: r.ID, Kind: ProblemUnverified,
+				Detail: "added or changed outside the gateway before it was sealed"})
+		}
 		if opts.Expect != nil && r.Seq == opts.Expect.Seq && hash != opts.Expect.Hash {
 			rep.add(Problem{Seq: r.Seq, ID: r.ID, Kind: ProblemChanged,
 				Detail: "hash differs from the head recorded earlier (" + opts.Expect.String() + ")"})
@@ -240,6 +271,27 @@ func Verify(ctx context.Context, db *sql.DB, opts VerifyOptions) (Report, error)
 			Detail: fmt.Sprintf("the chain ends at seq %d but reached seq %d earlier: newer events were deleted", prev.Seq, opts.Expect.Seq)})
 	}
 	return rep, nil
+}
+
+// verifyOpen checks the events that aren't sealed yet.
+func verifyOpen(ctx context.Context, db *sql.DB, pub ed25519.PublicKey, rep *Report) error {
+	rows, err := db.QueryContext(ctx, `SELECT `+sealedColumns+`, sig FROM events WHERE seq IS NULL ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var sig string
+		r, err := scanRecord(rows, &sig)
+		if err != nil {
+			return err
+		}
+		if !startValid(pub, r, sig) {
+			rep.add(Problem{ID: r.ID, Kind: ProblemUnverified,
+				Detail: "not sealed, and not what the gateway wrote when a call started"})
+		}
+	}
+	return rows.Err()
 }
 
 // MarshalPublicKey encodes pub as PKIX PEM.

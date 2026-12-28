@@ -404,8 +404,8 @@ The targets are places to start a conversation with real usage, not results.
   other companies' MCP servers, which the customer doesn't control. I'd expect
   both, sharing one policy and one audit log.
 - **How much should an approver see?** Enough to decide, without exposing secrets
-  to more people. Today arguments are redacted by field name, which misses
-  secrets in unexpected places.
+  to more people. Arguments are redacted by name and by what secrets look like,
+  which misses a plain password in unexpected places.
 - **When does asking stop working?** People who are asked too often approve
   without reading. The number of requests for each approver should be watched, and
   repeated approvals turned into a rule.

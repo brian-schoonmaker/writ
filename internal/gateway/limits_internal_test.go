@@ -9,28 +9,38 @@ func TestCallsRefillOverTime(t *testing.T) {
 	l := limiter{Limits: Limits{CallsPerMinute: 60}}
 	bot, now := caller{agent: "bot"}, time.Now()
 	for i := range 60 {
-		if wait, _ := l.allow(bot, now); wait != 0 {
-			t.Fatalf("call %d has to wait %s", i+1, wait)
+		if r := l.allowCall(bot, now); r.wait != 0 {
+			t.Fatalf("call %d has to wait %s", i+1, r.wait)
 		}
 	}
-	// Refused calls don't add to the wait, and are logged once a minute.
+	// Refused calls don't add to the wait, and are recorded once a minute.
 	for i := range 100 {
-		if wait, log := l.allow(bot, now); wait != time.Second || log != (i == 0) {
-			t.Fatalf("refusal %d: wait %s, log %v", i+1, wait, log)
+		if r := l.allowCall(bot, now); r.wait != time.Second || r.record != (i == 0) {
+			t.Fatalf("refusal %d: %+v", i+1, r)
 		}
 	}
 	now = now.Add(time.Second)
-	if wait, _ := l.allow(bot, now); wait != 0 {
-		t.Errorf("after a second: wait %s", wait)
+	if r := l.allowCall(bot, now); r.wait != 0 {
+		t.Errorf("after a second: wait %s", r.wait)
 	}
-	if wait, _ := l.allow(bot, now); wait == 0 {
+	if r := l.allowCall(bot, now); r.wait == 0 {
 		t.Error("one second refilled more than one call")
 	}
 
+	// The next one recorded has the count, however much later that is.
+	now = now.Add(time.Hour)
+	l.allowCall(caller{agent: "other"}, now)
+	for range 60 {
+		l.allowCall(bot, now)
+	}
+	if r := l.allowCall(bot, now); !r.record || r.untold != 100 {
+		t.Errorf("an hour later: %+v, want 100 untold", r)
+	}
+
 	// Callers who are back to a full allowance are forgotten.
-	l.allow(caller{agent: "other"}, now.Add(2*time.Minute))
-	if len(l.rates) != 1 {
-		t.Errorf("%d callers remembered", len(l.rates))
+	l.allowCall(caller{agent: "third"}, now.Add(2*time.Minute))
+	if len(l.calls) != 1 {
+		t.Errorf("%d callers remembered", len(l.calls))
 	}
 }
 

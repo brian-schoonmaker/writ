@@ -30,7 +30,7 @@ func TestServeFailsClosedAtStartup(t *testing.T) {
 		args []string
 		want string
 	}{
-		"audit log can't be opened":     {[]string{key}, []string{"-policy-config", p.config, "-audit-db", "/nonexistent/audit.db"}, "init audit db /nonexistent/audit.db"},
+		"audit log can't be opened":     {[]string{key}, []string{"-policy-config", p.config, "-audit-db", "/nonexistent/audit.db"}, "open audit db: open /nonexistent/audit.db"},
 		"policy can't be loaded":        {[]string{key}, []string{"-policy-config", noPolicy}, "waiting for policy bundle"},
 		"production config, no secrets": {[]string{key}, []string{"-policy-config", production}, "environment variables not set: WRIT_BUNDLE_TOKEN, WRIT_DECISION_LOG_TOKEN"},
 		"production config is valid":    {[]string{key, "WRIT_BUNDLE_TOKEN=x", "WRIT_DECISION_LOG_TOKEN=y"}, []string{"-policy-config", production}, "waiting for policy bundle"},

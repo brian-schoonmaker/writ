@@ -36,4 +36,5 @@ Turned down:
   gateway of its own.
 - An agent whose client gives up sooner than people decide can use up its places
   by retrying. The fix is a longer timeout in the client.
-- A refused call still writes to the audit log, so a flood still grows it.
+- A refused call still writes to the audit log, so a flood still grows it. (Later:
+  one a minute with a count, [ADR 0034](0034-only-its-own-records.md).)

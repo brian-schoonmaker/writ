@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/identity"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 )
 
 const tokenUsage = `usage: writ token <command> [flags]` + //nolint:gosec // help text, not a credential
@@ -81,7 +82,7 @@ func tokenIssue(args []string) error {
 		return nil
 	}
 	r := out.Record
-	fmt.Fprintf(os.Stderr, "issued %s for agent %s", r.ID, r.Agent)
+	fmt.Fprintf(os.Stderr, "issued %s for agent %s", r.ID, visible.Line(r.Agent))
 	if r.OnBehalfOf != "" {
 		fmt.Fprintf(os.Stderr, " acting for %s", r.OnBehalfOf)
 	}
@@ -123,8 +124,8 @@ func tokenList(args []string) error {
 		case time.Now().After(r.Expires):
 			status = "expired"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Agent, dash(r.OnBehalfOf),
-			strings.Join(r.Scopes, ","), r.Expires.Local().Format("15:04:05"), status, short(r.Task, 40))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, visible.Line(r.Agent), dash(visible.Line(r.OnBehalfOf)),
+			strings.Join(r.Scopes, ","), r.Expires.Local().Format("15:04:05"), status, short(visible.Line(r.Task), 40))
 	}
 	return tw.Flush()
 }
@@ -151,7 +152,7 @@ func tokenRevoke(args []string) error {
 		if err := c.post(context.Background(), "/tokens/"+url.PathEscape(id)+"/revoke", nil, &r); err != nil {
 			return fmt.Errorf("%s: %w", id, err)
 		}
-		fmt.Printf("revoked %s (agent %s)\n", r.ID, r.Agent)
+		fmt.Printf("revoked %s (agent %s)\n", r.ID, visible.Line(r.Agent))
 	}
 	return nil
 }

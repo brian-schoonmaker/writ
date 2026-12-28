@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/brian-schoonmaker/writ/internal/privilege"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 )
 
 const reportUsage = `usage: writ report [flags]
@@ -66,7 +67,7 @@ func printReport(w io.Writer, rep privilege.Report) {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(tw, "AGENT\tCAN\tUSED\tCALLS\tDENIED\tVERDICT")
 		for _, a := range rep.Agents {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\n", a.Agent, a.Granted, a.Used, a.Calls, a.Denied, a.Verdict)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\n", visible.Line(a.Agent), a.Granted, a.Used, a.Calls, a.Denied, a.Verdict)
 		}
 		_ = tw.Flush()
 	}
@@ -90,11 +91,11 @@ func printSuggestion(w io.Writer, n int, s privilege.Suggestion) {
 	if n == 1 {
 		fmt.Fprintln(w, "\nSuggestions:")
 	}
-	fmt.Fprintf(w, "\n%d. %s\n", n, s.Summary)
+	fmt.Fprintf(w, "\n%d. %s\n", n, visible.Line(s.Summary))
 	if s.Command != "" {
-		fmt.Fprintf(w, "   $ %s\n", strings.ReplaceAll(s.Command, "\n", "\n   $ "))
+		fmt.Fprintf(w, "   $ %s\n", strings.ReplaceAll(visible.Block(s.Command), "\n", "\n   $ "))
 	}
-	for _, line := range strings.Split(s.Patch, "\n") {
+	for _, line := range strings.Split(visible.Block(s.Patch), "\n") {
 		if line != "" {
 			fmt.Fprintf(w, "   %s\n", line)
 		}

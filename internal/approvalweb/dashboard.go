@@ -42,6 +42,9 @@ type Counts struct {
 func CountEvents(ctx context.Context, l audit.Lister, since time.Time) (Counts, error) {
 	var c Counts
 	err := audit.Each(ctx, l, since, func(ev audit.Event) error {
+		if ev.Outcome == audit.Unverified {
+			return nil
+		}
 		c.Calls++
 		if ev.Outcome == audit.Denied {
 			c.Denied++
@@ -142,11 +145,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if s.Dashboard.Credential != nil {
 		data.Credential = s.Dashboard.Credential()
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := pages.ExecuteTemplate(w, "dashboard", struct {
+	s.render(w, http.StatusOK, "dashboard", struct {
 		P pageData
 		D dashboardData
-	}{s.frame(pageData{Title: "Dashboard", Session: sess, Refresh: true}, "/dashboard"), data}); err != nil {
-		s.Log.Error("render dashboard", "error", err)
-	}
+	}{s.frame(pageData{Title: "Dashboard", Session: sess, Refresh: true}, "/dashboard"), data})
 }

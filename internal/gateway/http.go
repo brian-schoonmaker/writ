@@ -2,11 +2,16 @@ package gateway
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brian-schoonmaker/writ/internal/identity"
 )
+
+// sessionTimeout closes sessions their agent left behind. A call that's waiting
+// for a person keeps its session open.
+const sessionTimeout = time.Hour
 
 // HTTPHandler serves the gateway as streamable HTTP MCP. With an issuer,
 // bearer tokens are verified (and sessions bound to them); without one, any
@@ -18,7 +23,7 @@ func (g *Gateway) HTTPHandler(issuer *identity.Issuer) http.Handler {
 	// JSONResponse keeps responses readable with curl (no SSE framing).
 	var h http.Handler = mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return g.server },
-		&mcp.StreamableHTTPOptions{JSONResponse: true},
+		&mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: sessionTimeout},
 	)
 	if issuer != nil {
 		g.tokens = issuer

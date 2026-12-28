@@ -109,5 +109,5 @@ export function cleanStep(s: Step): Step {
 
 export const outcomes = ["ok", "denied", "tool_error", "protocol_error", "unavailable", "unauthorized", "rejected"] as const;
 export const decisions = ["allow", "deny", "approve"] as const;
-export const problems = ["changed", "missing", "signature", "truncated"] as const;
+export const problems = ["changed", "missing", "signature", "truncated", "unverified"] as const;
 export const tamperColumns = ["agent", "on_behalf_of", "tool", "args", "outcome", "error", "approver", "approval_id", "decision_id"];

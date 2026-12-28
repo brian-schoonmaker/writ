@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/brian-schoonmaker/writ/internal/audit"
+	"github.com/brian-schoonmaker/writ/internal/visible"
 )
 
 const auditUsage = `usage: writ audit tail|verify [flags]
@@ -46,7 +47,7 @@ func auditCmd(args []string) error {
 	follow := fs.Bool("f", false, "keep printing new events")
 	interval := fs.Duration("interval", time.Second, "poll interval with -f")
 	tool := fs.String("tool", "", "only this tool")
-	outcome := fs.String("outcome", "", "only this outcome (ok, denied, tool_error, protocol_error, unavailable, unauthorized, started)")
+	outcome := fs.String("outcome", "", "only this outcome (ok, denied, tool_error, protocol_error, unavailable, unauthorized, started, unverified)")
 	asJSON := fs.Bool("json", false, "print one JSON event per line")
 	_ = fs.Parse(args[1:])
 	gw, err := admin()
@@ -164,7 +165,7 @@ func (p *printer) print(events []audit.Event) {
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			ev.ID, ev.Time.Local().Format("15:04:05.000"), ev.Upstream, who(ev.Agent, ev.OnBehalfOf, ev.Client),
-			dash(short(ev.Session, 8)), ev.Tool, ev.Outcome, dash(ev.Class), ev.DurationMS, short(detail, 70))
+			dash(short(ev.Session, 8)), short(visible.Line(ev.Tool), 60), ev.Outcome, dash(ev.Class), ev.DurationMS, short(visible.Line(detail), 70))
 	}
 	_ = tw.Flush()
 }
@@ -184,15 +185,16 @@ func dash(s string) string {
 }
 
 // who names the caller: the verified agent (and principal) if there is one,
-// else the client's self-reported name.
+// else the client's self-reported name, which it may have made up to look like
+// something else.
 func who(agent, onBehalfOf, client string) string {
 	switch {
 	case agent != "" && onBehalfOf != "":
-		return agent + " for " + onBehalfOf
+		return visible.Line(agent + " for " + onBehalfOf)
 	case agent != "":
-		return agent
+		return visible.Line(agent)
 	default:
-		return dash(client)
+		return dash(short(visible.Line(client), 60))
 	}
 }
 

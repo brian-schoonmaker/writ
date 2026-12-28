@@ -112,10 +112,15 @@ func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
 			return nil, fmt.Errorf("audit signing key: %w", err)
 		}
 		s.Audit.SetSigningKey(key)
-		if n, err := s.Audit.SealOpen(ctx); err != nil {
+		n, unverified, err := s.Audit.SealOpen(ctx)
+		if err != nil {
 			return nil, fmt.Errorf("seal unfinished audit events: %w", err)
-		} else if n > 0 {
+		}
+		if n > 0 {
 			cfg.Log.Warn("sealed audit events left unfinished by an earlier run", "count", n)
+		}
+		if unverified > 0 {
+			cfg.Log.Error("some audit events were added or changed outside the gateway while it was stopped; they're marked unverified", "count", unverified)
 		}
 		s.Gateway.EnableAudit(s.Audit)
 		cfg.Log.Info("audit log enabled", "path", cfg.AuditDB, "head", s.Audit.Head().String(), "signing_key", keyPath)

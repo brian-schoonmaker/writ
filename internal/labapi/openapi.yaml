@@ -379,7 +379,7 @@ components:
             refused: {type: boolean}
             refusedContains: {type: string}
             auditOk: {type: boolean}
-            problem: {type: string, enum: [changed, missing, signature, truncated]}
+            problem: {type: string, enum: [changed, missing, signature, truncated, unverified]}
     Decide:
       type: object
       required: [by]
