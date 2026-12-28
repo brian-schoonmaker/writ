@@ -5,30 +5,43 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
-## Unreleased
+## 0.1.3
 
+Two security fixes for Kubernetes, and fixes for sign-in and the audit log. Upgrade
+if you run Writ on Kubernetes.
+
+**Before you upgrade**, on Kubernetes:
+
+- Apply the new `writ-controller.yaml`, then `writ-approvals.yaml`. With only the new
+  image, the controller doesn't start. If you set `-bundle-url` yourself, it has to
+  start with `https://` now.
+- Gateways restart once. One without `storage` loses its audit log then, as with any
+  restart, so save what you need first. This gets the newest 1,000 calls:
+  `kubectl exec deploy/writ-gw-<name> -- writ audit tail -db /data/audit.db -json -n 1000 > audit.jsonl`.
+- Whoever creates an `MCPUpstream` with a Secret, or changes where the Secret is sent,
+  needs `get` or `use` on that Secret. With GitOps, that's the tool. Existing ones keep
+  working.
+- The ConfigMaps called `writ-gw-<name>` are no longer used. You can delete them after
+  the upgrade.
+
+**What changed:**
+
+- On Kubernetes, naming a Secret in an `MCPUpstream` needs access to that Secret.
+  Before, anyone who could write an `MCPUpstream` could have a Secret of its namespace
+  sent to a server of their own.
+- On Kubernetes, gateways and the approvals site fetch the policy over HTTPS and trust
+  only the controller's certificate, which it makes itself. Before, someone who could
+  change traffic in the cluster could change the policy.
+- On Kubernetes, a gateway always starts with its current configuration. Before, one
+  that restarted because its `serviceAccountGrants` changed could, rarely, keep the old
+  ones. The controller also has less access: it can no longer change ConfigMaps, except
+  the one with its certificate.
 - A gateway that stops gives calls 5 seconds to finish. It used to exit right away,
   which could leave an approval request on Kubernetes that nobody was waiting for.
 - Sign-in works with identity providers whose issuer ends in a slash, such as Auth0.
   It doesn't matter whether `-oidc-issuer` has the slash.
 - The audit log keeps its newest events when the machine loses power. Each is flushed
   to the disk before its call goes on, so a slow disk now slows down calls.
-- On Kubernetes, naming a Secret in an `MCPUpstream` needs access to that Secret.
-  Before, anyone who could write an `MCPUpstream` could have a Secret of its namespace
-  sent to a server of their own. Apply the new `writ-controller.yaml`. Whoever then
-  creates one with a Secret, or changes where it's sent, needs `get` or `use` on the
-  Secret. Existing ones keep working.
-- On Kubernetes, gateways and the approvals site fetch the policy over HTTPS and trust
-  only the controller's certificate, which it makes itself. Before, someone who could
-  change traffic in the cluster could change the policy. Apply the new
-  `writ-controller.yaml`, then `writ-approvals.yaml`: with only the new image the
-  controller doesn't start. Gateways restart once. If you set `-bundle-url` yourself, it
-  has to start with `https://`.
-- On Kubernetes, a gateway always starts with its current configuration. Before, one
-  that restarted because its `serviceAccountGrants` changed could, rarely, keep the old
-  ones. The configuration moved from the ConfigMap `writ-gw-<name>` to the Deployment,
-  and the controller can no longer change other ConfigMaps. You can delete the old
-  ones.
 
 ## 0.1.2
 
