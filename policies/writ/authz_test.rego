@@ -62,11 +62,33 @@ test_readonly_allows_reads if {
 
 test_readonly_is_per_upstream if {
 	authz.decision.allow with input as call("fake", "create_item", "write")
-		with data.writ.upstreams as readonly_render
+		with data.writ.upstreams as object.union(readonly_render, {"fake": {}})
 }
 
-test_unconfigured_upstream_uses_default if {
-	authz.decision.allow with input as call("other", "create_item", "write")
+test_upstream_without_a_mode_uses_default if {
+	settings := {"other": {}}
+	authz.decision.allow with input as call("other", "create_item", "write") with data.writ.upstreams as settings
+	not authz.decision.allow with input as call("other", "create_item", "write") with data.writ.upstreams as settings
+		with data.writ.default_mode as "readonly"
+}
+
+test_unlisted_upstream_denied if {
+	d := authz.decision with input as call("render-prod", "list_services", "read")
+	not d.allow
+	not d.require_approval
+	d.reasons == [`the policy settings don't list upstream "render-prod"; an operator needs to add it`]
+}
+
+test_no_upstreams_listed_denied if {
+	every upstreams in [{}, null, [], "render"] {
+		not authz.decision.allow with input as call("render", "list_services", "read") with data.writ.upstreams as upstreams
+	}
+}
+
+test_listed if {
+	authz.listed with input as {"upstream": "render"}
+	not authz.listed with input as {"upstream": "render-prod"}
+	not authz.listed with input as {}
 }
 
 test_unknown_mode_denied if {

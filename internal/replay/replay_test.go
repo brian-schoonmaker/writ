@@ -107,6 +107,11 @@ func TestInputIsTheCalls(t *testing.T) {
 		t.Errorf("hidden arguments: %+v", rep)
 	}
 
+	rep = run(t, e, nil, event(1, "x", func(ev *audit.Event) { ev.Resources, _ = json.Marshal([]policy.Resource{policy.NotLookedUp}) }))
+	if rep.Incomplete != 1 || len(in.Resources) != 1 || in.Resources[0].Resolved {
+		t.Errorf("a target that wasn't looked up: %+v, resources %+v", rep, in.Resources)
+	}
+
 	rep = run(t, e, tokens, event(1, "x", func(ev *audit.Event) { ev.Agent, ev.TokenID = "bot", "tok_gone" }))
 	if rep.NoToken != 1 || rep.Replayed != 0 {
 		t.Errorf("a token that isn't on record: %+v", rep)
@@ -158,7 +163,7 @@ func TestRulesSeeTheCallsTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := filepath.Join(t.TempDir(), "s.json")
-	if err := os.WriteFile(settings, []byte(`{"allow_anonymous": true}`), 0o600); err != nil {
+	if err := os.WriteFile(settings, []byte(`{"allow_anonymous": true, "upstreams": {"u": {}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	opa, _, err := policy.NewOPAFromDir(t.Context(), dir, settings, "test")

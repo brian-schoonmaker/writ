@@ -100,6 +100,23 @@ type CredentialSource interface {
 // (HTTP 401 or 403). Retrying with the same credentials won't help.
 var ErrUnauthorized = errors.New("upstream rejected the gateway's credentials")
 
+// ErrRedirected means the upstream answered with a redirect to another origin.
+// Following it would hand that origin the agent's arguments and the gateway's
+// credential, which is added to every request.
+var ErrRedirected = errors.New("the server redirects to another address; use that one if you trust it")
+
+// sameOrigin follows redirects within the upstream (e.g. /mcp to /mcp/) only.
+func sameOrigin(req *http.Request, via []*http.Request) error {
+	from := via[0].URL
+	if req.URL.Scheme != from.Scheme || !strings.EqualFold(req.URL.Host, from.Host) {
+		return ErrRedirected
+	}
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	return nil
+}
+
 // EnvToken reads a bearer token from an environment variable.
 type EnvToken struct{ Var string }
 
@@ -119,7 +136,8 @@ type HTTP struct {
 	// Credentials, if set, is sent as "Authorization: Bearer <token>" on
 	// every request to the upstream.
 	Credentials CredentialSource
-	// Client is optional; defaults to http.DefaultClient.
+	// Client is optional; defaults to http.DefaultClient. Redirects to another
+	// origin aren't followed, whatever it says.
 	Client *http.Client
 }
 
@@ -151,6 +169,7 @@ func (h *HTTP) httpClient() *http.Client {
 		next = bearer{creds: h.Credentials, next: next}
 	}
 	c := *base
+	c.CheckRedirect = sameOrigin
 	// Outermost, so a credential retry stays inside one traced request and
 	// the upstream receives the traceparent header.
 	c.Transport = telemetry.Transport(next)
@@ -221,6 +240,8 @@ func Cause(err error) string {
 	switch {
 	case errors.Is(err, ErrUnauthorized):
 		return ErrUnauthorized.Error()
+	case errors.Is(err, ErrRedirected):
+		return ErrRedirected.Error()
 	case errors.As(err, &netErr):
 		return netErr.Error() // e.g. dial tcp 127.0.0.1:80: connect: connection refused
 	case errors.Is(err, mcp.ErrSessionMissing):

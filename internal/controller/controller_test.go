@@ -109,7 +109,8 @@ func TestBundleFromPolicyIsEnforced(t *testing.T) {
 	}
 }
 
-func TestDefaultBundleRequiresIdentity(t *testing.T) {
+// Whatever the operator's policy protects, the default mustn't be laxer.
+func TestDefaultBundleDeniesEverything(t *testing.T) {
 	tarball, _, err := controller.BuildBundle(v1.WritPolicySpec{})
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +119,11 @@ func TestDefaultBundleRequiresIdentity(t *testing.T) {
 	d, _ := engine.Decide(t.Context(), policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}})
 	if d.Allow {
 		t.Fatal("the built-in default must deny anonymous calls")
+	}
+	agent := &policy.Agent{ID: "bot", TokenID: "tok_1", Scopes: []string{"*"}}
+	d, _ = engine.Decide(t.Context(), policy.Input{Upstream: "render", Agent: agent, Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}})
+	if d.Allow || d.RequireApproval || !strings.Contains(strings.Join(d.Reasons, " "), `don't list upstream "render"`) {
+		t.Fatalf("with a token: %+v", d)
 	}
 }
 

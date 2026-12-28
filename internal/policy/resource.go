@@ -20,6 +20,10 @@ type Resource struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// NotLookedUp stands in for a call's targets in the audit log when the caller
+// couldn't use the tool whatever they are, so the gateway didn't look.
+var NotLookedUp = Resource{Type: "target", ID: "(not looked up)", Error: "the call was denied before its target was looked up"}
+
 // CallFunc calls an upstream tool on the gateway's own behalf (not the
 // agent's): it bypasses policy and isn't recorded as an agent call.
 type CallFunc func(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error)

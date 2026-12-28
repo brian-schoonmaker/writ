@@ -109,6 +109,16 @@ func (e CatalogEntry) Required() []string {
 	return s.Required
 }
 
+// takes reports whether the entry declares a parameter.
+func (e CatalogEntry) takes(param string) bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	_ = json.Unmarshal(e.InputSchema, &s)
+	_, ok := s.Properties[param]
+	return ok
+}
+
 // Tool converts the entry to an MCP tool definition.
 func (e CatalogEntry) Tool() *mcp.Tool {
 	t := &mcp.Tool{

@@ -2,6 +2,10 @@
 
 Date: 2026-11-28 · Status: accepted
 
+> **Updated by [ADR 0033](0033-ask-before-looking.md):** nothing is looked up for
+> a caller that could never use the tool, and `serviceId` counts only for tools
+> that take one.
+
 ## Context
 
 Policy needs rules like "agents may deploy to staging but not production."

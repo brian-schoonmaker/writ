@@ -18,6 +18,9 @@ import (
 // DecisionPath is the Rego rule every Writ policy bundle must define.
 const DecisionPath = "/writ/authz/decision"
 
+// ListedPath is the Rego rule that says whether the settings name an upstream.
+const ListedPath = "/writ/authz/listed"
+
 // Input is what a policy sees for one tool call.
 type Input struct {
 	Upstream  string         `json:"upstream"`
@@ -187,6 +190,20 @@ func decisionFrom(res *sdk.DecisionResult) (Decision, error) {
 		}
 	}
 	return d, nil
+}
+
+// Lists reports whether the policy's settings name an upstream. The default
+// policy denies every call to one they don't. A policy without the rule is
+// taken to.
+func (o *OPA) Lists(ctx context.Context, upstream string) (bool, error) {
+	res, err := o.opa.Decision(ctx, sdk.DecisionOptions{Now: time.Now(), Path: ListedPath, Input: map[string]any{"upstream": upstream}})
+	if sdk.IsUndefinedErr(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("evaluate policy: %w", err)
+	}
+	return res.Result != false, nil
 }
 
 // Close implements Engine.

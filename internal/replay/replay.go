@@ -62,8 +62,9 @@ type Report struct {
 	// NoToken calls were made with a token that is no longer on record, so
 	// what it granted isn't known.
 	NoToken int `json:"noToken"`
-	// Incomplete counts replayed calls whose arguments the audit log hides or
-	// shortens. A rule that reads those may decide them differently.
+	// Incomplete counts replayed calls that the audit log doesn't have all of:
+	// arguments it hides or shortens, or a target that wasn't looked up. A
+	// rule that reads those may decide them differently.
 	Incomplete int `json:"incomplete"`
 }
 
@@ -100,7 +101,7 @@ func Run(ctx context.Context, engine Engine, l audit.Lister, tokens []identity.R
 			in.Agent = &policy.Agent{ID: t.Agent, OnBehalfOf: t.OnBehalfOf, Task: t.Task, TokenID: t.ID, Scopes: t.Scopes}
 		}
 		rep.Replayed++
-		if !audit.Complete(ev.Args) {
+		if !audit.Complete(ev.Args) || slices.Contains(in.Resources, policy.NotLookedUp) {
 			rep.Incomplete++
 		}
 		d, err := engine.DecideAt(ctx, in, ev.Time)

@@ -137,6 +137,14 @@ func Open(ctx context.Context, cfg Config) (_ *Stack, err error) {
 		s.Gateway.EnablePolicy(s.Policy)
 		s.Gateway.FilterTools(s.Policy)
 		cfg.Log.Info("policy enabled")
+		// Not fatal: on Kubernetes the gateway may start before its policy
+		// arrives, and it picks up a corrected one without a restart.
+		name := cfg.Upstream.Name()
+		if listed, err := s.Policy.Lists(ctx, name); err != nil {
+			cfg.Log.Warn("could not tell whether the policy lists the upstream", "error", err)
+		} else if !listed {
+			cfg.Log.Error("the policy settings don't list this upstream, so every call will be denied; add it under upstreams, or correct -upstream-name", "missing", "upstreams."+name)
+		}
 	}
 	return s, nil
 }

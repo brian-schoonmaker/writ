@@ -117,7 +117,7 @@ func printReplay(w io.Writer, dir string, rep replay.Report) {
 		fmt.Fprintf(w, "\nLeft out: %s made with a token that is no longer on record.\n", count(rep.NoToken, "call"))
 	}
 	if rep.Incomplete > 0 {
-		fmt.Fprintf(w, "\nThe audit log hides or shortens arguments of %s. Rules that read those may decide differently.\n", count(rep.Incomplete, "call"))
+		fmt.Fprintf(w, "\nThe audit log doesn't have all of %s: arguments it hides or shortens, or a target that wasn't looked up. Rules that read those may decide differently.\n", count(rep.Incomplete, "call"))
 	}
 }
 

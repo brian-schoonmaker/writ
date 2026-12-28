@@ -53,7 +53,7 @@ func repoPolicy(t *testing.T, data string) policy.Engine {
 func TestPolicyDeniesUnclassifiedTools(t *testing.T) {
 	db := openAudit(t)
 	store := fakeupstream.NewStore()
-	cs := policyGateway(t, inMemory{fakeupstream.NewServer(store)}, repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{}}`), db)
+	cs := policyGateway(t, inMemory{fakeupstream.NewServer(store)}, repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readwrite","upstreams":{"mem":{}}}`), db)
 
 	if res := call(t, cs, "create_item", map[string]any{"name": "gamma"}); res.IsError {
 		t.Fatalf("write should be allowed in readwrite mode: %s", text(res))
@@ -164,7 +164,7 @@ func TestToolClassesReplaceTheUpstreams(t *testing.T) {
 	gw.SetToolClasses(map[string]policy.Class{"reset_store": policy.Read, "list_items": policy.Destructive})
 	gw.SetResolver(seen)
 	gw.EnableAudit(db)
-	gw.EnablePolicy(repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readonly","upstreams":{}}`))
+	gw.EnablePolicy(repoPolicy(t, `{"allow_anonymous":true,"default_mode":"readonly","upstreams":{"mem":{}}}`))
 	cs := agentOf(t, gw)
 
 	for tool, want := range map[string]struct {
@@ -189,5 +189,59 @@ func TestToolClassesReplaceTheUpstreams(t *testing.T) {
 		if i < 0 || events[i].Class != string(want.class) {
 			t.Errorf("%s: audited as %+v", tool, events)
 		}
+	}
+}
+
+// production finds every call's target in a protected environment.
+type production struct{ lookups int }
+
+func (p *production) Resolve(context.Context, policy.Lookup) []policy.Resource {
+	p.lookups++
+	return []policy.Resource{{Type: "item", ID: "item-1", Name: "ledger", EnvironmentID: "production", Resolved: true}}
+}
+
+// A caller that could never use a tool doesn't learn what the call would have
+// acted on, and doesn't make the gateway look.
+func TestNoLookupForCallersWithoutAccess(t *testing.T) {
+	settings := `{"allow_anonymous":%s,"default_mode":"readwrite","upstreams":{"mem":{"protected_environments":["production"]}}}`
+	for name, tc := range map[string]struct {
+		anonymous string
+		filter    gateway.ToolFilter // default: the policy
+		reason    string
+		lookups   int
+		audited   string
+	}{
+		"no access":               {"false", nil, "requires a Writ agent token", 0, policy.NotLookedUp.ID},
+		"access":                  {"true", nil, `(ledger) is in protected environment "production"`, 1, "ledger"},
+		"the policy can't say":    {"true", &hiding{err: errors.New("no such rule")}, "(ledger)", 1, "ledger"},
+		"hidden, but not refused": {"true", &hiding{hidden: map[string][]string{"delete_item": {}}}, "(ledger)", 1, "ledger"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, target := openAudit(t), &production{}
+			engine := repoPolicy(t, strings.Replace(settings, "%s", tc.anonymous, 1))
+			if tc.filter == nil {
+				tc.filter = engine.(*policy.OPA)
+			}
+			gw := gateway.New(inMemory{fakeupstream.NewServer(fakeupstream.NewStore())}, quiet)
+			gw.SetResolver(target)
+			gw.EnableAudit(db)
+			gw.EnablePolicy(engine)
+			gw.FilterTools(tc.filter)
+
+			res := call(t, agentOf(t, gw), "delete_item", map[string]any{"id": "item-1"})
+			if !res.IsError || !strings.Contains(text(res), tc.reason) {
+				t.Errorf("IsError=%v %q", res.IsError, text(res))
+			}
+			if tc.lookups == 0 && strings.Contains(text(res), "ledger") {
+				t.Errorf("the denial describes the target: %q", text(res))
+			}
+			if target.lookups != tc.lookups {
+				t.Errorf("%d lookups, want %d", target.lookups, tc.lookups)
+			}
+			events, _ := db.List(t.Context(), audit.Query{})
+			if len(events) != 1 || events[0].Outcome != audit.Denied || events[0].DecisionID == "" || !strings.Contains(string(events[0].Resources), tc.audited) {
+				t.Errorf("audited as %+v", events)
+			}
+		})
 	}
 }

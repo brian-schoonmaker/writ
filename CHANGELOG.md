@@ -2,7 +2,25 @@
 
 What changed for people who run Writ. Versions follow
 [semantic versioning](https://semver.org). Until 1.0, a new minor version (0.2)
-may change flags and file formats, and says so here; a patch (0.1.1) doesn't.
+may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
+unless a security fix needs it to; then it says what to do before you upgrade.
+
+## 0.1.1
+
+Security fixes. Upgrade if you run 0.1.0.
+
+**Before you upgrade:** each gateway's `-upstream-name` (on Kubernetes, the
+`MCPUpstream`'s name) has to be listed under `upstreams` in the policy settings.
+Calls to one that isn't are now denied, where they used to go ahead without its
+protections. An empty entry is enough: `{"upstreams": {"tickets": {}}}`.
+
+- Protected environments hold for every destructive Render tool, whatever other
+  arguments the call has.
+- A caller without access to a tool is refused before the gateway looks up what the
+  call would act on, and isn't told about it.
+- The gateway follows a server's redirects only within the same scheme, host, and
+  port. If yours redirects elsewhere, set `-upstream-url` to the final address.
+- On Kubernetes, gateways deny every call until there is a `WritPolicy`.
 
 ## 0.1.0
 

@@ -21,7 +21,9 @@ import (
 // Some of Render's destructive tools don't name a service: approve_blueprint
 // and update_blueprint change every service in a blueprint, cancel_flow_run
 // and create_workflow_version act on workflows. Render offers no lookup from
-// those to an environment, so they get an unresolved resource too.
+// those to an environment, so they get an unresolved resource too. A serviceId
+// the agent adds to such a call says nothing about what the call changes, so it
+// only counts for tools that the catalog says take one.
 type Resolver struct {
 	TTL time.Duration
 
@@ -43,7 +45,7 @@ func NewResolver(ttl time.Duration) *Resolver {
 // Resolve implements policy.Resolver.
 func (r *Resolver) Resolve(ctx context.Context, l policy.Lookup) []policy.Resource {
 	id, ok := l.Args["serviceId"].(string)
-	if !ok || id == "" {
+	if !ok || id == "" || !takesService(l.Tool.Name) {
 		return untargeted(l)
 	}
 	if !l.Fresh {
@@ -77,6 +79,20 @@ func (r *Resolver) Resolve(ctx context.Context, l policy.Lookup) []policy.Resour
 	return []policy.Resource{res}
 }
 
+// takesService reports whether a tool acts on the service its serviceId names.
+func takesService(tool string) bool {
+	c, err := LoadCatalog()
+	if err != nil {
+		return false
+	}
+	for _, e := range c.Tools {
+		if e.Name == tool {
+			return e.takes("serviceId")
+		}
+	}
+	return false
+}
+
 // untargeted describes a call that names no service: nothing for reads and
 // for tools that only add something new, an unknown target for the rest.
 func untargeted(l policy.Lookup) []policy.Resource {
@@ -84,6 +100,9 @@ func untargeted(l policy.Lookup) []policy.Resource {
 		return []policy.Resource{}
 	}
 	res := policy.Resource{Type: "service", ID: "(none)", Error: "the call names no serviceId"}
+	if _, ok := l.Args["serviceId"]; ok && !takesService(l.Tool.Name) {
+		res.Error = "Writ doesn't know this tool to act on the service that serviceId names"
+	}
 	if id, ok := l.Args["blueprintId"].(string); ok && id != "" {
 		res = policy.Resource{Type: "blueprint", ID: id, Error: "Render can't say which environments a blueprint changes"}
 	}

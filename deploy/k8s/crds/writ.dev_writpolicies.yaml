@@ -49,12 +49,12 @@ spec:
                   description: Allow calls without a Writ agent token (default false).
                   type: boolean
                 defaultMode:
-                  description: Mode for upstreams not listed in upstreams.
+                  description: Mode for upstreams listed without one.
                   type: string
                   enum: [readwrite, readonly]
                   default: readwrite
                 upstreams:
-                  description: Settings per upstream, keyed by MCPUpstream name.
+                  description: Settings per upstream, keyed by MCPUpstream name. Calls to one that isn't listed are denied.
                   type: object
                   additionalProperties:
                     type: object
