@@ -39,6 +39,11 @@ A download made with a browser is quarantined on a Mac, which then refuses to
 run it, because it isn't signed with an Apple certificate. Use `curl`, or clear
 it with `xattr -d com.apple.quarantine writ`.
 
+The image runs natively on Intel and ARM. If you run the Intel one on an ARM
+machine anyway (`--platform linux/amd64`) and it crashes or hangs at random, the
+emulator is too old: QEMU 6.2 and 7.0 corrupt its memory, and 8.1 and later
+don't. Updating Docker Desktop updates QEMU.
+
 Before upgrading, read the [changelog](../CHANGELOG.md): until 1.0, flags and
 file formats may change. To build from source instead:
 
