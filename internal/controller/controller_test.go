@@ -216,7 +216,7 @@ func TestUpstreamReconciler(t *testing.T) {
 		},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://writ-controller.writ-system.svc:8181"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://writ-controller.writ-system.svc:8181", Trust: "the certificate"}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
 	if _, err := r.Reconcile(context.Background(), req); err != nil {
 		t.Fatal(err)
@@ -225,8 +225,8 @@ func TestUpstreamReconciler(t *testing.T) {
 	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
 
 	var cm corev1.ConfigMap
-	if err := c.Get(ctx, key, &cm); err != nil || !strings.Contains(cm.Data["opa.yaml"], "url: http://writ-controller.writ-system.svc:8181") {
-		t.Fatalf("configmap: %v %q", err, cm.Data["opa.yaml"])
+	if err := c.Get(ctx, key, &cm); err != nil || !strings.Contains(cm.Data["opa.yaml"], "url: https://writ-controller.writ-system.svc:8181") || cm.Data["ca.crt"] != "the certificate" {
+		t.Fatalf("configmap: %v %q", err, cm.Data)
 	}
 	var dep appsv1.Deployment
 	if err := c.Get(ctx, key, &dep); err != nil {
@@ -301,7 +301,7 @@ func TestGenericUpstreamUsesTokenFile(t *testing.T) {
 			AgentLimits: &v1.AgentLimits{CallsPerMinute: ptr(int32(0))}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "fake", Namespace: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestUpstreamIdentityAndGrants(t *testing.T) {
 		}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestConfigChangeRollsGateway(t *testing.T) {
 		Spec:       v1.MCPUpstreamSpec{Preset: "render", URL: "http://sim:8091/mcp", ServiceAccountGrants: []v1.ServiceAccountGrant{{ServiceAccount: "a", Scopes: []string{"render:read"}}}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	ctx, req := context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
 	hash := func() string {
 		if _, err := r.Reconcile(ctx, req); err != nil {
@@ -419,7 +419,7 @@ func TestStorageOutlivesTheGateway(t *testing.T) {
 		Spec:       v1.MCPUpstreamSpec{Preset: "render", Storage: &v1.GatewayStorage{Size: "1Gi", StorageClassName: "fast"}},
 	}
 	c := newClient(t, up)
-	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "http://x"}
+	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
 	ctx, req := context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
 	key := types.NamespacedName{Name: "writ-gw-render", Namespace: "demo"}
 	claimWith := func(size string) corev1.PersistentVolumeClaim {

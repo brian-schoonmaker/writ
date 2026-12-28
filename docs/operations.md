@@ -427,6 +427,20 @@ The team chooses the URL the Secret is sent to, so only do this for people you'd
 trust with it. With a GitOps tool, the tool needs the access, and who may merge to its
 repository decides ([ADR 0035](adr/0035-connecting-a-secret.md)).
 
+**The controller has a key of its own,** in the Secret `writ-controller-tls`. Gateways
+fetch the policy over HTTPS and trust only the certificate that goes with it, so nobody
+on the network can change it. The controller makes both when it first starts. If the
+key may have leaked, replace it:
+
+```sh
+kubectl -n writ-system patch secret writ-controller-tls --type merge -p '{"data":null}'
+kubectl -n writ-system rollout restart deploy/writ-controller
+kubectl -n writ-system rollout status deploy/writ-controller
+kubectl -n writ-system rollout restart deploy/writ-approvals
+```
+
+The gateways restart by themselves ([ADR 0036](adr/0036-policy-over-https.md)).
+
 **To keep a gateway's records, give it storage:**
 
 ```yaml

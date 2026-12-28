@@ -3,7 +3,7 @@
 //
 //   - WritPolicy: combined with Writ's embedded Rego into an OPA bundle the
 //     controller serves to every gateway, exactly as the development bundle
-//     server does with policies/ (same OPA config, different URL).
+//     server does with policies/ (same OPA config, different URL), over HTTPS.
 //   - MCPUpstream: a gateway Deployment and Service per upstream.
 package controller
 

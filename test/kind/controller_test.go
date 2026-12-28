@@ -40,6 +40,11 @@ func TestLeastPrivilege(t *testing.T) {
 		what []string
 	}{
 		{controller, false, []string{"get", "secrets", "-n", demo}},
+		{controller, true, []string{"get", "secrets/writ-controller-tls", "-n", "writ-system"}},
+		{controller, false, []string{"get", "secrets/writ-approvals", "-n", "writ-system"}},
+		{controller, false, []string{"list", "secrets", "-n", "writ-system"}},
+		{controller, false, []string{"create", "secrets", "-n", "writ-system"}},
+		{controller, false, []string{"get", "secrets/writ-controller-tls", "-n", demo}},
 		{controller, true, []string{"create", "persistentvolumeclaims", "-n", demo}},
 		{controller, false, []string{"delete", "persistentvolumeclaims", "-n", demo}},
 		{controller, true, []string{"delete", "accessrequests.writ.dev", "-n", demo}},
@@ -216,6 +221,8 @@ func TestControllerRestart(t *testing.T) {
 		t.Fatal("no AccessRequest was made")
 	}
 
+	certificate := func() string { return kubectl(t, "-n", demo, "get", "cm", "writ-gw-render", "-o", trusted) }
+	before := certificate()
 	const controller = "deploy/writ-controller"
 	kubectl(t, "-n", "writ-system", "patch", controller, "--type", "json", "-p", `[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"-keep-access-requests=1s"}]`)
 	t.Cleanup(func() {
@@ -228,6 +235,9 @@ func TestControllerRestart(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 		return requests() == 0
 	})
+	if certificate() != before {
+		t.Error("the controller has a new certificate, which restarts every gateway")
+	}
 	for range 24 { // past the gateways' next few polls
 		agent.MustCall(t, "list_services", "")
 		time.Sleep(250 * time.Millisecond)

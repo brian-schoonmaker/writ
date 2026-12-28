@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -25,7 +27,7 @@ import (
 
 func main() {
 	gatewayImage := flag.String("gateway-image", "writ:dev", "image for gateway Deployments")
-	bundleURL := flag.String("bundle-url", "http://writ-controller.writ-system.svc:8181", "URL gateways fetch the policy bundle from (this controller's bundle service)")
+	bundleURL := flag.String("bundle-url", "https://writ-controller.writ-system.svc:8181", "https URL gateways fetch the policy bundle from (this controller's bundle service)")
 	bundleAddr := flag.String("bundle-listen", ":8181", "serve the policy bundle here")
 	probeAddr := flag.String("health-probe-listen", ":8081", "liveness/readiness probes")
 	leaderElect := flag.Bool("leader-elect", false, "enable leader election (for more than one replica)")
@@ -39,6 +41,11 @@ func main() {
 		log.Error(errors.New("-keep-access-requests must be more than 0"), "bad flag")
 		os.Exit(2)
 	}
+	host, err := controller.BundleHost(*bundleURL)
+	if err != nil {
+		log.Error(err, "bad -bundle-url")
+		os.Exit(2)
+	}
 
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -48,7 +55,25 @@ func main() {
 		panic(err)
 	}
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+	ctx := ctrl.SetupSignalHandler()
+	config := ctrl.GetConfigOrDie()
+	// Not the manager's client: that one reads through a cache.
+	direct, err := client.New(config, client.Options{Scheme: scheme})
+	if err != nil {
+		log.Error(err, "create client")
+		os.Exit(1)
+	}
+	cert, trust, err := controller.EnsureCertificate(ctx, direct, host)
+	if err != nil {
+		log.Error(err, "certificate for the policy bundle; does the cluster have this version's writ-controller.yaml?")
+		os.Exit(1)
+	}
+	if err := controller.PublishTrust(ctx, direct, trust); err != nil {
+		log.Error(err, "publish the certificate")
+		os.Exit(1)
+	}
+
+	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress: *probeAddr,
@@ -66,7 +91,7 @@ func main() {
 		log.Error(err, "setup WritPolicy controller")
 		os.Exit(1)
 	}
-	upstreams := &controller.UpstreamReconciler{Client: mgr.GetClient(), Image: *gatewayImage, BundleURL: *bundleURL}
+	upstreams := &controller.UpstreamReconciler{Client: mgr.GetClient(), Image: *gatewayImage, BundleURL: *bundleURL, Trust: trust}
 	if err := upstreams.SetupWithManager(mgr); err != nil {
 		log.Error(err, "setup MCPUpstream controller")
 		os.Exit(1)
@@ -75,7 +100,7 @@ func main() {
 		log.Error(err, "add AccessRequest cleanup")
 		os.Exit(1)
 	}
-	if err := mgr.Add(bundleServer{addr: *bundleAddr, store: store}); err != nil {
+	if err := mgr.Add(bundleServer{addr: *bundleAddr, store: store, cert: cert}); err != nil {
 		log.Error(err, "add bundle server")
 		os.Exit(1)
 	}
@@ -83,7 +108,7 @@ func main() {
 	_ = mgr.AddReadyzCheck("readyz", healthz.Ping)
 
 	log.Info("starting", "gatewayImage", *gatewayImage, "bundleURL", *bundleURL)
-	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+	if err := mgr.Start(ctx); err != nil {
 		log.Error(err, "manager stopped")
 		os.Exit(1)
 	}
@@ -94,6 +119,7 @@ func main() {
 type bundleServer struct {
 	addr  string
 	store *controller.BundleStore
+	cert  tls.Certificate
 }
 
 func (b bundleServer) NeedLeaderElection() bool { return false }
@@ -103,5 +129,7 @@ func (b bundleServer) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Only gateways and the approvals site connect, and they're all this version.
+	ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{b.cert}, MinVersion: tls.VersionTLS13})
 	return httpserve.UntilDone(ctx, ln, b.store)
 }

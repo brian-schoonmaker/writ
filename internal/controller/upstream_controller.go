@@ -41,8 +41,10 @@ type UpstreamReconciler struct {
 	// Image is the gateway image, e.g. writ:dev.
 	Image string
 	// BundleURL is where gateways fetch the policy bundle (this controller's
-	// bundle service), e.g. http://writ-controller.writ-system.svc:8181.
+	// bundle service), e.g. https://writ-controller.writ-system.svc:8181.
 	BundleURL string
+	// Trust is the certificate (PEM) gateways recognize that service by.
+	Trust string
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -60,7 +62,7 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: up.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
 		cm.Labels = labels(up.Name)
-		cm.Data = map[string]string{"opa.yaml": OPAConfig(r.BundleURL), "grants.json": grants}
+		cm.Data = map[string]string{"opa.yaml": OPAConfig(r.BundleURL), TrustKey: r.Trust, "grants.json": grants}
 		return controllerutil.SetControllerReference(&up, cm, r.Scheme())
 	}); err != nil {
 		return ctrl.Result{}, fmt.Errorf("configmap: %w", err)
@@ -220,11 +222,13 @@ func Grants(up *v1.MCPUpstream) (string, error) {
 }
 
 // OPAConfig is the gateways' OPA configuration: the same format as
-// deploy/opa/docker.yaml, pointing at the controller's bundle service.
+// deploy/opa/docker.yaml, pointing at the controller's bundle service and
+// trusting its certificate only.
 func OPAConfig(bundleURL string) string {
 	return fmt.Sprintf(`services:
   policy:
     url: %s
+    tls: {ca_cert: /etc/writ/`+TrustKey+`}
 bundles:
   writ:
     service: policy

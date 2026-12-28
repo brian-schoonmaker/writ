@@ -18,6 +18,12 @@ unless a security fix needs it to; then it says what to do before you upgrade.
   sent to a server of their own. Apply the new `writ-controller.yaml`. Whoever then
   creates one with a Secret, or changes where it's sent, needs `get` or `use` on the
   Secret. Existing ones keep working.
+- On Kubernetes, gateways and the approvals site fetch the policy over HTTPS and trust
+  only the controller's certificate, which it makes itself. Before, someone who could
+  change traffic in the cluster could change the policy. Apply the new
+  `writ-controller.yaml`, then `writ-approvals.yaml`: with only the new image the
+  controller doesn't start. Gateways restart once. If you set `-bundle-url` yourself, it
+  has to start with `https://`.
 
 ## 0.1.2
 
