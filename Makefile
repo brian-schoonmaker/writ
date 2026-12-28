@@ -48,10 +48,10 @@ ci: lint vuln test test-web test-compose test-kind ## Run every check GitHub Act
 	@echo "All checks passed."
 
 ci-off: ## Stop GitHub Actions from running (then make ci is the only check)
-	gh workflow disable ci.yml
+	gh workflow disable checks.yml
 
 ci-on: ## Let GitHub Actions run again
-	gh workflow enable ci.yml
+	gh workflow enable checks.yml
 
 lint: lint-go lint-web lint-actions ## Lint the Go code, the lab console (Node 22.12+), and the CI workflow
 

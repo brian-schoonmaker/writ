@@ -43,7 +43,7 @@ The last two have a build tag, so plain `go test ./...` needs no Docker.
 ## GitHub Actions
 
 Every pull request, and every push to `main`, runs all of these checks
-([ci.yml](.github/workflows/ci.yml)). `make ci` runs the same ones on your
+([checks.yml](.github/workflows/checks.yml)). `make ci` runs the same ones on your
 machine, one after another. It needs Docker, kind, and Node 22.
 
 On a pull request from outside the project, a maintainer starts the checks.
