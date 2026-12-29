@@ -66,7 +66,8 @@ lint-go: ## Run golangci-lint (pinned version, no global install needed)
 lint-web: ## Run oxlint on the lab console (after npm ci in web/lab)
 	cd web/lab && npm run lint
 
-lint-actions: ## Run actionlint on .github/workflows
+lint-actions: ## Run actionlint on .github/workflows, and check that actions are pinned to a commit
+	@! grep -rnE '^[ -]*uses:' .github | grep -vE 'uses: (\./|[^@]+@[0-9a-f]{40} # v)'
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 vuln: ## Check for known vulnerabilities in the Go code and the npm dependencies
