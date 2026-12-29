@@ -5,25 +5,30 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
-## Unreleased
+## 0.1.4
+
+A security fix for approvals. Upgrade if people approve agents' calls.
 
 **Before you upgrade:**
 
 - Calls that need approval now need a token that names the person the agent acts for.
-  Issue tokens with `-for`. On Kubernetes, apply the new `writ-controller.yaml`, then
+  Without one they're denied. Issue tokens with `-for`.
+- On Kubernetes, apply the new `writ-controller.yaml` and `writ-approvals.yaml`, then
   add `onBehalfOf` to the `serviceAccountGrants` whose calls may need approval. Until
-  then those calls are denied. If you build your own policy bundle, build it again to
-  get this rule.
+  then those calls are denied. Gateways restart, and one without `storage` loses its
+  audit log then, so save what you need first. This gets the newest 1,000 calls:
+  `kubectl exec deploy/writ-gw-<name> -- writ audit tail -db /data/audit.db -json -n 1000 > audit.jsonl`.
+- If you publish your own policy bundle, build it again with this version. The new rule
+  is in the policy.
 
 **What changed:**
 
 - The rule that the person an agent acts for can't approve its calls always applies.
-  Before, a token that didn't name them skipped it, and tokens exchanged on Kubernetes couldn't name anyone.
-  `writ policy eval` has `-for` to try it.
+  Before, a token that didn't name them skipped it, and tokens exchanged on Kubernetes
+  couldn't name anyone. `writ policy eval` has `-for` to try it.
 - On Kubernetes, an `MCPUpstream` that the `WritPolicy` doesn't list is no longer
   `Ready`, since every call to it is denied. Its status says what to add, and
-  `kubectl get mcpupstreams` shows the reason. Apply the new `writ-controller.yaml` for
-  that column.
+  `kubectl get mcpupstreams` shows the reason.
 
 ## 0.1.3
 

@@ -21,7 +21,7 @@ Each [release](https://github.com/brian-schoonmaker/writ/releases) has:
 For example, on a Mac with Apple silicon:
 
 ```sh
-version=0.1.3
+version=0.1.4
 curl -fLO https://github.com/brian-schoonmaker/writ/releases/download/v$version/writ_${version}_darwin_arm64.tar.gz
 tar -xzf writ_${version}_darwin_arm64.tar.gz
 cd writ_${version}_darwin_arm64 && ./writ version
@@ -387,7 +387,7 @@ make kind-down
 For your own cluster, use the manifests from a release:
 
 ```sh
-release=https://github.com/brian-schoonmaker/writ/releases/download/v0.1.3
+release=https://github.com/brian-schoonmaker/writ/releases/download/v0.1.4
 kubectl apply -f $release/writ-controller.yaml
 kubectl apply -f $release/writ-approvals.yaml     # after the ConfigMap and Secret below
 ```
