@@ -51,7 +51,7 @@ func tokenIssue(args []string) error {
 	fs := flag.NewFlagSet("token issue", flag.ExitOnError)
 	admin := adminFlags(fs, defaultAdminURL(), adminURLHelp)
 	agent := fs.String("agent", "", "agent name (required), e.g. deploy-bot")
-	forWhom := fs.String("for", "", "person the agent acts for (RFC 8693 sub; the agent becomes act.sub)")
+	forWhom := fs.String("for", "", "person the agent acts for (RFC 8693 sub; the agent becomes act.sub); they can't approve its calls, and without one, calls that need approval are denied")
 	task := fs.String("task", "", "what the token is for, shown in approvals and the audit log")
 	scope := fs.String("scope", "", "comma-separated scopes (required), e.g. render:read or render:write,fake:read")
 	ttl := fs.Duration("ttl", identity.DefaultTTL, "lifetime (max 24h)")

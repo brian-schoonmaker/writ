@@ -48,6 +48,15 @@ deny contains msg if {
 	msg := sprintf("%s can't approve a call the agent made on their behalf (two-person rule)", [input.approver.email])
 }
 
+# Without that person, nobody can tell whether the approver is a second one.
+# authz.rego denies such calls before they get here.
+acts_for_someone if {
+	is_string(input.request.on_behalf_of)
+	input.request.on_behalf_of != ""
+}
+
+deny contains "the request doesn't say whom the agent acts for (two-person rule)" if not acts_for_someone
+
 # Approvers must have a verified email address.
 deny contains "the approver has no email address" if {
 	not contains(object.get(input, ["approver", "email"], ""), "@")

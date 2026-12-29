@@ -215,7 +215,7 @@ function Editor({ name }: { name?: string }) {
             <Field label="Name">
               <input value={a.name} onChange={(e) => setAgent(i, { ...a, name: e.target.value })} />
             </Field>
-            <Field label="On behalf of">
+            <Field label="On behalf of" hint="who can't approve its calls; without a person, calls that need approval are denied">
               <input value={a.onBehalfOf ?? ""} placeholder="(nobody)" onChange={(e) => setAgent(i, { ...a, onBehalfOf: e.target.value })} />
             </Field>
             <Field label="Task" hint="what it's working on, kept in its token">

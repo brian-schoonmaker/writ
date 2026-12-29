@@ -15,6 +15,8 @@ spec:
   # writ:render) for a Writ token at the gateway's /token endpoint.
   serviceAccountGrants:
     - serviceAccount: deploy-agent
+      # Whom it acts for: calls that need approval need someone else's.
+      onBehalfOf: alice@example.com
       scopes: ["render:destructive"]
     - serviceAccount: readonly-agent
       scopes: ["render:read"]

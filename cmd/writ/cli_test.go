@@ -93,6 +93,8 @@ func TestPolicyCommands(t *testing.T) {
 	e2e.Contains(t, run(append(staging, "-scope", "render:read")...).stdout, `"allow": false`, "it grants: render:read")
 	p.edit(t, askForProduction)
 	e2e.Contains(t, eval("destructive", service("evm-sim-production")), `"require_approval": true`, `"approval_timeout": "2m0s"`)
+	e2e.Contains(t, run("eval", "-tool", "trigger_deploy", "-class", "destructive", "-resources", service("evm-sim-production"), "-for", "").stdout,
+		`"require_approval": false`, "doesn't say whom the agent acts for")
 
 	out = run("build", "-out", "out/b.tar.gz")
 	e2e.Contains(t, out.stdout, "wrote out/b.tar.gz (revision ")

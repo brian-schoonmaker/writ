@@ -35,7 +35,16 @@ test_two_person_rule_by_name if {
 
 test_two_person_rule_by_email if not decide("bob@example.com", "BOB@example.com").allow
 
-test_no_on_behalf_of_is_fine if decide("bob@example.com", "").allow
+test_nobody_approves_when_no_person_is_named if {
+	d := decide("bob@example.com", "")
+	not d.allow
+	d.reasons == ["the request doesn't say whom the agent acts for (two-person rule)"]
+
+	every missing in [object.remove(req(""), ["on_behalf_of"]), req(null)] {
+		not approvals.decision.allow with input as {"approver": {"email": "bob@example.com"}, "request": missing}
+			with data.writ.approvers as approvers
+	}
+}
 
 test_other_upstream_needs_its_own_entry if {
 	d := approvals.decision with input as {"approver": {"email": "bob@example.com"}, "request": object.union(req("alice"), {"upstream": "files"})}

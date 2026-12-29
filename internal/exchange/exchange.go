@@ -33,10 +33,13 @@ const (
 	TokenTypeJWT = "urn:ietf:params:oauth:token-type:jwt" //nolint:gosec // an RFC 8693 identifier, not a credential
 )
 
-// Grant allows one ServiceAccount to obtain tokens with Scopes.
+// Grant allows one ServiceAccount to obtain tokens with Scopes. OnBehalfOf is
+// the person its agent acts for, who can't approve the agent's calls. Without
+// one, nobody can.
 type Grant struct {
 	Namespace      string   `json:"namespace"`
 	ServiceAccount string   `json:"serviceAccount"`
+	OnBehalfOf     string   `json:"onBehalfOf,omitempty"`
 	Scopes         []string `json:"scopes"`
 }
 
@@ -133,13 +136,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		task = "pod " + sub.Namespace + "/" + sub.Pod
 	}
 	tok, rec, err := h.Issuer.Issue(r.Context(), identity.Grant{
-		Agent: sub.ServiceAccount + "@" + sub.Namespace, Task: task, Scopes: scopes, TTL: ttl, IssuedBy: "token-exchange",
+		Agent: sub.ServiceAccount + "@" + sub.Namespace, OnBehalfOf: h.Grants[i].OnBehalfOf, Task: task, Scopes: scopes, TTL: ttl, IssuedBy: "token-exchange",
 	})
 	if err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	h.Log.Info("token exchanged", "agent", rec.Agent, "token", rec.ID, "scopes", strings.Join(scopes, " "), "task", task)
+	h.Log.Info("token exchanged", "agent", rec.Agent, "on_behalf_of", rec.OnBehalfOf, "token", rec.ID, "scopes", strings.Join(scopes, " "), "task", task)
 
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, map[string]any{

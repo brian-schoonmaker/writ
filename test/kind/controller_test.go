@@ -226,13 +226,16 @@ func TestControllerRestart(t *testing.T) {
 	t.Cleanup(func() {
 		agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
 		e2e.Eventually(t, 2*time.Minute, "the gateway to have the demo's policy again", func() bool {
-			return strings.Contains(agent.Call("trigger_deploy", production).Text, `protected environment "production"`)
+			// While the policy still asks a person, this call is denied too: it has no token.
+			return strings.Contains(agent.Call("trigger_deploy", production).Text, "denied by policy: service srv-sim-prod-api")
 		})
 	})
 	restoreDemo(t)
 	settled(t, 1)
 	kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":{"protectedAction":"approve","approvalTimeoutSeconds":1}}}}`)
-	agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
+	gw := forwardGateway(t)
+	token := exchange(t, gw, saToken(t, "deploy-agent", "--audience", "writ:render"), "").AccessToken
+	agent := e2e.Connect(t, gw+"/mcp", token)
 	e2e.Eventually(t, time.Minute, "a request that times out", func() bool {
 		return strings.Contains(agent.Call("trigger_deploy", production).Text, "timed out")
 	})

@@ -158,6 +158,20 @@ func TestExchangeIssuesScopedWritToken(t *testing.T) {
 	}
 }
 
+// The grant says whom the workload's agent acts for; the workload can't.
+func TestExchangeNamesThePersonInTheGrant(t *testing.T) {
+	c, ts, iss := setup(t, []exchange.Grant{{Namespace: "writ-demo", ServiceAccount: "deploy-agent", OnBehalfOf: "alice@example.com", Scopes: []string{"render:read"}}})
+	sa := c.token(t, tokenOpts{aud: "writ:render", ns: "writ-demo", sa: "deploy-agent"})
+	code, body := post(t, ts.URL, exchangeForm(sa, "on_behalf_of", "bob@example.com"))
+	if code != 200 {
+		t.Fatalf("status %d: %v", code, body)
+	}
+	id, _, err := iss.Verify(body["access_token"].(string))
+	if err != nil || id.Agent != "deploy-agent@writ-demo" || id.OnBehalfOf != "alice@example.com" {
+		t.Fatalf("issued identity: %+v %v", id, err)
+	}
+}
+
 func TestExchangeNarrowsScopes(t *testing.T) {
 	c, ts, iss := setup(t, grants)
 	sa := c.token(t, tokenOpts{aud: "writ:render", ns: "writ-demo", sa: "deploy-agent"})

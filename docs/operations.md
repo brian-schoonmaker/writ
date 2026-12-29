@@ -277,8 +277,12 @@ writ serve ... \
 ```
 
 Register `<approvals-url>/callback` as the redirect URI with your provider, and
-list the approvers in the policy. The person an agent acts for can't approve its
-calls.
+list the approvers in the policy.
+
+The person an agent acts for can't approve its calls (the two-person rule). So a call
+that needs approval has to come with a token that names them: `-for` when you issue
+it, or `onBehalfOf` in the `serviceAccountGrants` on Kubernetes. If the token names
+nobody, or there is no token, the call is denied at once.
 
 | Flag | Meaning |
 |---|---|
@@ -403,7 +407,8 @@ its own image, and `-gateway-image` for the gateways it starts.
 - **Agents in the cluster need no secret.** A pod trades its projected
   ServiceAccount token (audience `writ:<upstream>`) for a Writ token at the
   gateway's `/token` (RFC 8693, `-k8s-token-exchange`). `serviceAccountGrants` on
-  the `MCPUpstream` says who gets which scopes.
+  the `MCPUpstream` says who gets which scopes, and whom each one acts for
+  (`onBehalfOf`), which calls that need approval require.
 - **Approvals** are `AccessRequest` objects (`-k8s-approvals`), decided on one
   site for the cluster, `writ approvals-site`. Its address, identity provider,
   and webhook are in a ConfigMap and a Secret:

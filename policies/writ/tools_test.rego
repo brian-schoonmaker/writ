@@ -11,7 +11,7 @@ offered := [
 
 list(scopes) := {
 	"upstream": "render", "client": "test/1", "session": "s1", "tools": offered,
-	"agent": {"id": "bot", "token_id": "tok_1", "scopes": scopes},
+	"agent": {"id": "bot", "on_behalf_of": "alice", "token_id": "tok_1", "scopes": scopes},
 }
 
 hidden(request, settings) := object.keys(result) if {
@@ -42,6 +42,12 @@ test_shows_what_only_some_calls_may_do if {
 
 test_shows_what_needs_approval if {
 	hidden(list(["*"]), {"approval_classes": ["destructive"]}) == {"odd"}
+}
+
+# Nobody could approve it (the two-person rule).
+test_hides_what_needs_approval_from_an_agent_acting_for_nobody if {
+	nobody := json.patch(list(["*"]), [{"op": "remove", "path": "/agent/on_behalf_of"}])
+	hidden(nobody, {"approval_classes": ["destructive"]}) == {"wipe", "odd"}
 }
 
 test_hides_everything_without_a_token if {

@@ -342,3 +342,38 @@ test_malformed_approval_classes_deny if {
 		not d.require_approval
 	}
 }
+
+# The two-person rule needs to know whom the agent acts for. Without that nobody
+# could approve, so the call doesn't wait.
+nobody(base) := json.patch(base, [{"op": "remove", "path": "/agent/on_behalf_of"}])
+
+test_approval_needs_a_person_the_agent_acts_for if {
+	wipe := call("notes", "delete_note", "destructive")
+	named := json.patch(wipe, [{"op": "replace", "path": "/agent/on_behalf_of", "value": ""}])
+	nulled := json.patch(wipe, [{"op": "replace", "path": "/agent/on_behalf_of", "value": null}])
+	every inp in [nobody(wipe), named, nulled, anonymous("notes", "delete_note", "destructive")] {
+		d := authz.decision with input as inp
+			with data.writ.upstreams as ask_first
+			with data.writ.allow_anonymous as true
+		not d.allow
+		not d.require_approval
+		count(d.reasons) == 1
+		contains(d.reasons[0], "doesn't say whom the agent acts for")
+		contains(d.reasons[0], `"notes" needs a person to approve those`)
+	}
+}
+
+test_protected_environment_needs_a_person_the_agent_acts_for if {
+	d := authz.decision with input as nobody(on("trigger_deploy", "destructive", [service("srv-prd", "evm-prd")]))
+		with data.writ.upstreams as render_approve
+	not d.allow
+	not d.require_approval
+	contains(d.reasons[0], `protected environment "production"`)
+}
+
+test_calls_without_approval_need_no_person if {
+	authz.decision.allow with input as nobody(call("notes", "add_note", "write"))
+		with data.writ.upstreams as ask_first
+	authz.decision.allow with input as nobody(on("trigger_deploy", "destructive", [service("srv-stg", "evm-stg")]))
+		with data.writ.upstreams as render_approve
+}

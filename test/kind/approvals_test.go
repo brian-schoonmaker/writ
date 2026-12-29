@@ -54,7 +54,7 @@ func TestApprovalsAcrossReplicas(t *testing.T) {
 
 	id := requestDeploy(t)
 	link := site + "/r/" + id
-	if got := request(t, id, ".spec.tool") + " " + request(t, id, ".spec.agent"); got != "trigger_deploy deploy-agent@writ-demo" {
+	if got := request(t, id, ".spec.tool") + " " + request(t, id, ".spec.agent") + " " + request(t, id, ".spec.onBehalfOf"); got != "trigger_deploy deploy-agent@writ-demo alice@example.com" {
 		t.Errorf("request: %s", got)
 	}
 	e2e.Contains(t, request(t, id, ".spec.args"), "srv-sim-prod-api")
@@ -77,6 +77,12 @@ func TestApprovalsAcrossReplicas(t *testing.T) {
 	e2e.Contains(t, page, "mallory@example.net is not an approver")
 	if code, _ := e2e.Decide(t, mallory, link, "approve", ""); code != 403 {
 		t.Errorf("mallory's forged approval: %d", code)
+	}
+	alice := e2e.NewClient()
+	_, page, _ = e2e.SignIn(t, alice, link, "alice@example.com")
+	e2e.Contains(t, page, "two-person rule")
+	if code, _ := e2e.Decide(t, alice, link, "approve", ""); code != 403 {
+		t.Errorf("alice approves her own agent's deploy: %d", code)
 	}
 	e2e.SignIn(t, bob, link, "bob@example.com")
 	if code, body := e2e.Decide(t, bob, link, "approve", "release v2"); code != 200 {
