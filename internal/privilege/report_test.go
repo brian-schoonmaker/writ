@@ -136,6 +136,20 @@ func TestKubernetesGrantCountsAfterTokensExpire(t *testing.T) {
 	}
 }
 
+// The suggested grant names the person the current one does, whatever order the
+// tokens come in.
+func TestNarrowingAGrantKeepsWhomTheWorkloadActsFor(t *testing.T) {
+	before := tok("t_before", "deploy-agent@writ-demo", "token-exchange", "render:destructive")
+	now := tok("t_now", "deploy-agent@writ-demo", "token-exchange", "render:destructive")
+	now.OnBehalfOf, now.Issued = "alice", before.Issued.Add(time.Hour)
+	for _, tokens := range [][]identity.Record{{before, now}, {now, before}} {
+		r := privilege.Analyze("render", []audit.Event{ev("deploy-agent@writ-demo", "list_services", "read", audit.OK, "")}, tokens, since, until)
+		if p := find(t, r, "deploy-agent@writ-demo").Suggestion[0].Patch; !strings.Contains(p, "\n    onBehalfOf: alice\n") {
+			t.Errorf("patch:\n%s", p)
+		}
+	}
+}
+
 func verdicts(r privilege.Report) []string {
 	var v []string
 	for _, a := range r.Agents {

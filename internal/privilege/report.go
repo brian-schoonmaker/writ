@@ -64,6 +64,8 @@ type Agent struct {
 type ServiceAccount struct {
 	Namespace      string `json:"namespace"`
 	ServiceAccount string `json:"serviceAccount"`
+	// OnBehalfOf is whom its newest token acts for.
+	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 }
 
 // Suggestion is one recommended change, with something to run or apply.
@@ -94,6 +96,7 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 	}
 
 	granted := map[string]int{}
+	newest := map[string]time.Time{} // when each workload's latest token was issued
 	for _, t := range tokens {
 		exchanged := t.IssuedBy == "token-exchange"
 		usable := t.Revoked == nil && t.Expires.After(until)
@@ -106,8 +109,10 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 		a.GrantedScopes = appendNew(a.GrantedScopes, t.Scopes...)
 		granted[t.Agent] = max(granted[t.Agent], level(t.Scopes, upstream))
 		if exchanged {
-			if sa, ns, ok := strings.Cut(t.Agent, "@"); ok {
-				a.Kubernetes = &ServiceAccount{Namespace: ns, ServiceAccount: sa}
+			// The grant may have changed; the newest token has what it says now.
+			if sa, ns, ok := strings.Cut(t.Agent, "@"); ok && !t.Issued.Before(newest[t.Agent]) {
+				a.Kubernetes = &ServiceAccount{Namespace: ns, ServiceAccount: sa, OnBehalfOf: t.OnBehalfOf}
+				newest[t.Agent] = t.Issued
 			}
 		}
 	}
@@ -250,7 +255,11 @@ func unusedSuggestion(a *Agent, upstream, window string) Suggestion {
 }
 
 func grantPatch(sa *ServiceAccount, scope string) string {
-	return fmt.Sprintf("MCPUpstream spec.serviceAccountGrants:\n  - namespace: %s\n    serviceAccount: %s\n    scopes: [%q]", sa.Namespace, sa.ServiceAccount, scope)
+	person := ""
+	if sa.OnBehalfOf != "" {
+		person = "\n    onBehalfOf: " + sa.OnBehalfOf
+	}
+	return fmt.Sprintf("MCPUpstream spec.serviceAccountGrants:\n  - namespace: %s\n    serviceAccount: %s%s\n    scopes: [%q]", sa.Namespace, sa.ServiceAccount, person, scope)
 }
 
 // level is the highest level scopes grant on upstream (as policy computes it).

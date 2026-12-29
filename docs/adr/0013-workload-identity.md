@@ -3,7 +3,8 @@
 Date: 2026-11-29 · Status: accepted
 
 > **Updated 2026-12-28:** the grants are in the gateway's pod template, not in a
-> ConfigMap ([ADR 0036](0036-policy-over-https.md)).
+> ConfigMap ([ADR 0036](0036-policy-over-https.md)). They can also name the person a
+> workload acts for ([ADR 0037](0037-approval-needs-a-person.md)).
 
 ## Context
 

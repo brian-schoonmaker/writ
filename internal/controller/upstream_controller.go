@@ -248,7 +248,11 @@ func Grants(up *v1.MCPUpstream) (string, error) {
 		if ns == "" {
 			ns = up.Namespace
 		}
-		out = append(out, map[string]any{"namespace": ns, "serviceAccount": g.ServiceAccount, "scopes": g.Scopes})
+		grant := map[string]any{"namespace": ns, "serviceAccount": g.ServiceAccount, "scopes": g.Scopes}
+		if g.OnBehalfOf != "" {
+			grant["onBehalfOf"] = g.OnBehalfOf
+		}
+		out = append(out, grant)
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
 	return string(b), err

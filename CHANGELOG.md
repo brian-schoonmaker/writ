@@ -7,6 +7,19 @@ unless a security fix needs it to; then it says what to do before you upgrade.
 
 ## Unreleased
 
+**Before you upgrade:**
+
+- Calls that need approval now need a token that names the person the agent acts for.
+  Issue tokens with `-for`. On Kubernetes, apply the new `writ-controller.yaml`, then
+  add `onBehalfOf` to the `serviceAccountGrants` whose calls may need approval. Until
+  then those calls are denied. If you build your own policy bundle, build it again to
+  get this rule.
+
+**What changed:**
+
+- The rule that the person an agent acts for can't approve its calls always applies.
+  Before, a token that didn't name them skipped it, and tokens exchanged on Kubernetes couldn't name anyone.
+  `writ policy eval` has `-for` to try it.
 - On Kubernetes, an `MCPUpstream` that the `WritPolicy` doesn't list is no longer
   `Ready`, since every call to it is denied. Its status says what to add, and
   `kubectl get mcpupstreams` shows the reason. Apply the new `writ-controller.yaml` for

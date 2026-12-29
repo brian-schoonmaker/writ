@@ -232,7 +232,9 @@ func TestControllerRestart(t *testing.T) {
 	restoreDemo(t)
 	settled(t, 1)
 	kubectl(t, "patch", "writpolicy", "default", "--type", "merge", "-p", `{"spec":{"upstreams":{"render":{"protectedAction":"approve","approvalTimeoutSeconds":1}}}}`)
-	agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
+	gw := forwardGateway(t)
+	token := exchange(t, gw, saToken(t, "deploy-agent", "--audience", "writ:render"), "").AccessToken
+	agent := e2e.Connect(t, gw+"/mcp", token)
 	e2e.Eventually(t, time.Minute, "a request that times out", func() bool {
 		return strings.Contains(agent.Call("trigger_deploy", production).Text, "timed out")
 	})

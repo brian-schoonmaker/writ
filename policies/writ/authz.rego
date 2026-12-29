@@ -118,6 +118,20 @@ approve contains msg if {
 	msg := sprintf("%s is a %s tool; %q needs a person to approve those", [input.tool.name, input.tool.class, input.upstream])
 }
 
+# The two-person rule (approvals.rego) compares the approver with the person the
+# agent acts for. With no such person nobody could approve, so the call is
+# denied at once instead of waiting.
+acts_for_someone if {
+	is_string(input.agent.on_behalf_of)
+	input.agent.on_behalf_of != ""
+}
+
+deny contains msg if {
+	count(approve) > 0
+	not acts_for_someone
+	msg := sprintf("a person must approve this (%s), and the caller's token doesn't say whom the agent acts for, which the two-person rule needs", [concat("; ", sort(approve))])
+}
+
 # Fail closed: if the gateway couldn't look a target up, don't change it.
 deny contains msg if {
 	input.tool.class in {"write", "destructive"}

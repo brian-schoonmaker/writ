@@ -77,7 +77,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Threat | Mitigation |
 |---|---|
 | Spoofing an approver | OIDC sign-in (code flow with PKCE), signed session cookies, and approvers named in policy ([ADR 0014](adr/0014-approver-experience.md)). |
-| Approving your own request | The two-person rule: the person an agent acts for can't approve its call. |
+| Approving your own request | The two-person rule: the person an agent acts for can't approve its call. A call that needs approval and doesn't say whom the agent acts for is denied ([ADR 0037](adr/0037-approval-needs-a-person.md)). Whoever issues the token, or writes the `MCPUpstream`, is trusted to name the right person. |
 | CSRF or clickjacking on the approvals site | CSRF tokens, Origin check, `SameSite` cookies, a strict CSP, `frame-ancestors 'none'`. |
 | Forging a decision on Kubernetes | A ValidatingAdmissionPolicy lets only the approvals site's ServiceAccount set Approved or Denied. Even cluster admins using `kubectl` can't ([ADR 0015](adr/0015-kubernetes-approvals.md)). |
 | An approval outliving what it was based on | Before forwarding, the gateway checks the token, the target, and the policy again. A revoked token, a policy that now denies, or new reasons to ask stop the call ([ADR 0022](adr/0022-admin-token.md)). |

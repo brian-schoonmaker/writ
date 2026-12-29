@@ -394,7 +394,7 @@ func TestUpstreamIdentityAndGrants(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u3"},
 		Spec: v1.MCPUpstreamSpec{Preset: "render", URL: "http://sim:8091/mcp", ServiceAccountGrants: []v1.ServiceAccountGrant{
-			{ServiceAccount: "deploy-agent", Scopes: []string{"render:destructive"}},
+			{ServiceAccount: "deploy-agent", OnBehalfOf: "alice", Scopes: []string{"render:destructive"}},
 			{Namespace: "ci", ServiceAccount: "builder", Scopes: []string{"render:read"}},
 		}},
 	}
@@ -414,7 +414,8 @@ func TestUpstreamIdentityAndGrants(t *testing.T) {
 	var grants []map[string]any
 	file := configFiles(t, &dep)["grants.json"]
 	if err := json.Unmarshal([]byte(file), &grants); err != nil || len(grants) != 2 ||
-		grants[0]["namespace"] != "demo" || grants[1]["namespace"] != "ci" {
+		grants[0]["namespace"] != "demo" || grants[1]["namespace"] != "ci" ||
+		grants[0]["onBehalfOf"] != "alice" || grants[1]["onBehalfOf"] != nil {
 		t.Fatalf("grants: %v %s", err, file)
 	}
 	spec := dep.Spec.Template.Spec

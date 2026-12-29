@@ -135,6 +135,7 @@ func policyEval(args []string) error {
 	argsJSON := fs.String("args", "{}", "tool arguments as a JSON object")
 	resourcesJSON := fs.String("resources", "[]", `resolved targets as a JSON array, e.g. [{"type":"service","id":"srv-1","environmentId":"evm-1","resolved":true}]`)
 	scopes := fs.String("scope", "*", "the calling agent's token scopes, comma-separated")
+	forWhom := fs.String("for", "someone", `the person the agent acts for; "" for nobody, and then calls that need approval are denied`)
 	settings := fs.String("settings", "", settingsHelp)
 	anonymous := fs.Bool("anonymous", false, "evaluate a call without a token")
 	_ = fs.Parse(args)
@@ -144,7 +145,7 @@ func policyEval(args []string) error {
 
 	in := policy.Input{Upstream: *upstreamName, Tool: policy.ToolInput{Name: *tool, Class: policy.Class(*class)}, Client: "writ-policy-eval"}
 	if !*anonymous {
-		in.Agent = &policy.Agent{ID: "writ-policy-eval", Scopes: strings.Split(*scopes, ",")}
+		in.Agent = &policy.Agent{ID: "writ-policy-eval", OnBehalfOf: *forWhom, Scopes: strings.Split(*scopes, ",")}
 	}
 	if err := json.Unmarshal([]byte(*argsJSON), &in.Args); err != nil {
 		return fmt.Errorf("-args must be a JSON object: %w", err)

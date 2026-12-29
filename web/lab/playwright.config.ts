@@ -10,9 +10,10 @@ import { defineConfig, devices } from "@playwright/test";
 const local = 8802;
 const oidc = 8805;
 const idp = 8806;
-const approvals = 8808; // also in e2e/sites.spec.ts, as are the next two
+const approvals = 8808; // also in e2e/sites.spec.ts, as are the next three
 const inbox = 8809;
 const gateway = 8810;
+const admin = 8811;
 const mcp = 8807; // also in e2e/servers.spec.ts
 
 export default defineConfig({
@@ -28,6 +29,6 @@ export default defineConfig({
   ],
   webServer: [
     { command: `node e2e/serve.mjs ${local} ${mcp}`, url: `http://localhost:${local}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
-    { command: `node e2e/serve-oidc.mjs ${oidc} ${idp} ${approvals} ${inbox} ${gateway}`, url: `http://localhost:${oidc}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
+    { command: `node e2e/serve-oidc.mjs ${oidc} ${idp} ${approvals} ${inbox} ${gateway} ${admin}`, url: `http://localhost:${oidc}/api/v1/health`, reuseExistingServer: false, timeout: 30_000 },
   ],
 });

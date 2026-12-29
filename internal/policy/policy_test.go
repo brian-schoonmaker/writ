@@ -328,6 +328,7 @@ func TestOPAApprovalDecision(t *testing.T) {
 
 	in := in("render", "trigger_deploy", policy.Destructive)
 	in.Resources = []policy.Resource{{Type: "service", ID: "srv-1", Name: "api", EnvironmentID: "evm-p", Resolved: true}}
+	in.Agent = &policy.Agent{ID: "deploy-bot", OnBehalfOf: "alice", Scopes: []string{"render:destructive"}}
 	d, err := e.Decide(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -376,6 +377,7 @@ func TestSimulatorSettings(t *testing.T) {
 	const simulators = "../../deploy/opa/simulators.json"
 	read := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "list_services", Class: policy.Read}}
 	deploy := policy.Input{Upstream: "render", Tool: policy.ToolInput{Name: "trigger_deploy", Class: policy.Destructive},
+		Agent:     &policy.Agent{ID: "deploy-bot", OnBehalfOf: "alice", Scopes: []string{"render:destructive"}},
 		Resources: []policy.Resource{{Type: "service", ID: "srv-1", EnvironmentID: "evm-sim-production", Resolved: true}}}
 	for settings, simulated := range map[string]bool{"": false, simulators: true} {
 		tarball, _, err := policy.BuildBundle(policiesDir, settings)

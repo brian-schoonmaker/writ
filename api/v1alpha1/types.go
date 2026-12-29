@@ -166,9 +166,13 @@ type MCPUpstreamList struct {
 // a Writ token (RFC 8693) with the given scopes.
 type ServiceAccountGrant struct {
 	// Namespace of the ServiceAccount; defaults to the MCPUpstream's.
-	Namespace      string   `json:"namespace,omitempty"`
-	ServiceAccount string   `json:"serviceAccount"`
-	Scopes         []string `json:"scopes"`
+	Namespace      string `json:"namespace,omitempty"`
+	ServiceAccount string `json:"serviceAccount"`
+	// OnBehalfOf is the person the workload acts for, as an email or user name.
+	// They can't approve its calls. Without it, calls that need approval are
+	// denied.
+	OnBehalfOf string   `json:"onBehalfOf,omitempty"`
+	Scopes     []string `json:"scopes"`
 }
 
 // AccessRequest phases.

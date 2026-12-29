@@ -19,6 +19,7 @@ agents:
   - name: writer
     scopes: [memory:write]
   - name: admin
+    onBehalfOf: alice
     scopes: [memory:destructive]
 approvals:
   timeout: 2m

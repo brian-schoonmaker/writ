@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectFits, phone } from "./phone";
@@ -6,6 +6,7 @@ import { expectFits, phone } from "./phone";
 // The sites a team has, linked to each other (e2e/serve-oidc.mjs).
 const inbox = "http://localhost:8809";
 const gateway = "http://127.0.0.1:8810/mcp";
+const admin = "http://127.0.0.1:8811";
 
 const others = (page: Page) => page.getByRole("navigation", { name: "Other sites" });
 const look = (page: Page) =>
@@ -19,8 +20,12 @@ const look = (page: Page) =>
 
 /** An agent asks for something policy holds; it waits until someone decides. */
 function ask(): Promise<string> {
-  const probe = resolve(import.meta.dirname, "../../../bin/writ-dev");
-  return new Promise((done) => execFile(probe, ["call", "-url", gateway, "-timeout", "50s", "create_item", JSON.stringify({ name: "a-very-long-name-".repeat(8) })], (_err, out, err) => done(out + err)));
+  const bin = resolve(import.meta.dirname, "../../../bin");
+  const token = execFileSync(resolve(bin, "writ"), ["token", "issue", "-url", admin, "-agent", "e2e-bot", "-for", "alice", "-scope", "fake:write", "-q"], {
+    env: { ...process.env, WRIT_ADMIN_TOKEN: "e2e-admin-token-not-a-secret" },
+    encoding: "utf8",
+  }).trim();
+  return new Promise((done) => execFile(resolve(bin, "writ-dev"), ["call", "-url", gateway, "-token", token, "-timeout", "50s", "create_item", JSON.stringify({ name: "a-very-long-name-".repeat(8) })], (_err, out, err) => done(out + err)));
 }
 
 test("from the inbox to the approvals site to the lab, looking the same and fitting a phone", async ({ page }) => {

@@ -3,7 +3,8 @@
 Date: 2026-11-29 · Status: accepted
 
 > **Updated by [ADR 0022](0022-admin-token.md):** beside an approvals site, the admin API can't
-> decide requests.
+> decide requests. **And by [ADR 0037](0037-approval-needs-a-person.md):** a call that
+> needs approval must say whom the agent acts for.
 
 ## Context
 
