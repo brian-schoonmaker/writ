@@ -364,7 +364,10 @@ func (s *Setup) Warnings() []string {
 	up := s.Upstream.PolicyName()
 	for _, a := range s.Agents {
 		for _, sc := range a.Scopes {
-			if u, _, ok := strings.Cut(sc, ":"); ok && u != up {
+			s, err := identity.ParseScope(sc)
+			switch {
+			case err != nil: // Validate says so
+			case s.Upstream != "*" && s.Upstream != up:
 				out = append(out, fmt.Sprintf("%s: scope %q has no effect here: this setup's upstream is %q", a.Name, sc, up))
 			}
 		}

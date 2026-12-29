@@ -2,6 +2,9 @@
 
 Date: 2026-11-29 · Status: accepted
 
+> **Updated by [ADR 0038](0038-tool-and-environment-scopes.md):** it also understands scopes for
+> tools and environments, and lists the scopes for only the tools an agent used.
+
 ## Context
 
 Scopes are only as tight as whoever issued them. Agents are usually given

@@ -155,32 +155,104 @@ deny contains "this gateway requires a Writ agent token; anonymous calls are not
 	not anonymous_allowed
 }
 
-# A token's scopes say how far its agent may go on each upstream:
-# "<upstream>:read" < ":write" < ":destructive"; "<upstream>:*" or "*" for all.
+# A token's scopes say what its agent may use on each upstream:
+#
+#   render:read               every read tool; ":write" includes it, and
+#                             ":destructive" (or ":*") includes both
+#   render/list_logs          that tool only
+#   ...@staging               either of those, but only on targets in staging
+#   *                         everything, on every upstream
+#
+# Scopes only say what a token may do at most. Every other rule still applies.
 agent_scopes := [s | some s in input.agent.scopes]
 
-levels := {"read": 1, "write": 2, "destructive": 3}
+# The scopes as refusals show them. Like every part of a message, it can't fail.
+granted := concat(" ", [sprintf("%v", [s]) | some s in agent_scopes])
 
-granted_levels contains 0
+tool_name := object.get(input, ["tool", "name"], "<unnamed tool>")
 
-granted_levels contains levels[c] if {
-	some s in agent_scopes
-	[u, c] := split(s, ":")
+levels := {"read": 1, "write": 2, "destructive": 3, "*": 3}
+
+# Whether a scope, without its "@environment", covers the called tool.
+covers_tool("*")
+
+covers_tool(what) if {
+	[u, class] := split(what, ":")
 	u == input.upstream
+	levels[class] >= levels[input.tool.class]
 }
 
-granted_levels contains 3 if {
+covers_tool(what) if what == sprintf("%s/%s", [input.upstream, input.tool.name])
+
+# The token covers the tool, whatever it's used on.
+default anywhere := false
+
+anywhere if {
 	some s in agent_scopes
-	s in {"*", sprintf("%s:*", [input.upstream])}
+	not contains(s, "@")
+	covers_tool(s)
 }
 
-granted_level := max(granted_levels)
+# The environments the token covers the tool in, named as in
+# protected_environments.
+only_in contains env if {
+	some s in agent_scopes
+	[what, env] := split(s, "@")
+	env != ""
+	covers_tool(what)
+}
+
+within_reach(r) if {
+	r.resolved == true
+	environment(r) in only_in
+}
+
+# Whether the token covers everything the call touches. A call with no known
+# target could touch anything. tools.rego skips this: a list has no targets.
+default targets_in_scope := false
+
+targets_in_scope if anywhere
+
+targets_in_scope if {
+	count(input.resources) > 0
+	every r in input.resources { within_reach(r) }
+}
+
+# How a refusal names what the token lacks.
+default names_tools := false
+
+names_tools if {
+	some s in agent_scopes
+	startswith(s, sprintf("%s/", [input.upstream]))
+}
+
+lacking := sprintf("the tool %s", [tool_name]) if {
+	names_tools
+} else := sprintf("%s tools", [input.tool.class])
 
 deny contains msg if {
 	authenticated
 	classified
-	levels[input.tool.class] > granted_level
-	msg := sprintf("agent %q's token doesn't allow %s tools on %q (it grants: %s)", [object.get(input.agent, "id", "unnamed"), input.tool.class, input.upstream, concat(" ", agent_scopes)])
+	not anywhere
+	count(only_in) == 0
+	msg := sprintf("agent %q's token doesn't allow %s on %q (it grants: %s)", [object.get(input.agent, "id", "unnamed"), lacking, input.upstream, granted])
+}
+
+out_of_reach contains sprintf("%v %v", [object.get(r, "type", "target"), object.get(r, "id", "(unnamed)")]) if {
+	some r in input.resources
+	not within_reach(r)
+}
+
+outside := concat(", ", sort(out_of_reach)) if {
+	count(out_of_reach) > 0
+} else := "a call that names no target Writ knows the environment of"
+
+deny contains msg if {
+	authenticated
+	classified
+	count(only_in) > 0
+	not targets_in_scope
+	msg := sprintf("agent %q's token doesn't allow %s on %s: it's only for %s (it grants: %s)", [object.get(input.agent, "id", "unnamed"), tool_name, outside, concat(", ", sort(only_in)), granted])
 }
 
 deny contains msg if {

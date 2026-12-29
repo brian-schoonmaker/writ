@@ -377,3 +377,81 @@ test_calls_without_approval_need_no_person if {
 	authz.decision.allow with input as nobody(on("trigger_deploy", "destructive", [service("srv-stg", "evm-stg")]))
 		with data.writ.upstreams as render_approve
 }
+
+allows(inp) if {
+	authz.decision.allow with input as inp with data.writ.upstreams as render_envs
+}
+
+why(inp) := concat("; ", reasons) if {
+	reasons := authz.decision.reasons with input as inp with data.writ.upstreams as render_envs
+}
+
+logs(resources, scopes) := as_agent(on("list_logs", "read", resources), scopes)
+
+staging_api := service("srv-stg", "evm-stg")
+
+prod_api := service("srv-prd", "evm-prd")
+
+test_tool_scope_allows_only_that_tool if {
+	allows(logs([staging_api], ["render/list_logs"]))
+	allows(as_agent(on("list_logs", "read", []), ["render/list_logs"]))
+	inp := as_agent(on("query_render_postgres", "read", []), ["render/list_logs"])
+	not allows(inp)
+	why(inp) == `agent "deploy-bot"'s token doesn't allow the tool query_render_postgres on "render" (it grants: render/list_logs)`
+	not allows(as_agent(on("list_logs_all", "read", []), ["render/list_logs"]))
+}
+
+test_tool_scope_is_per_upstream if {
+	not allows(logs([staging_api], ["files/list_logs"]))
+}
+
+test_tool_scope_skips_no_other_rule if {
+	not allows(as_agent(on("trigger_deploy", "destructive", [prod_api]), ["render/trigger_deploy"]))
+	not allows(as_agent(on("odd", "unknown", []), ["render/odd"]))
+	readonly := json.patch(render_envs, [{"op": "add", "path": "/render/mode", "value": "readonly"}])
+	not authz.decision.allow with input as as_agent(on("trigger_deploy", "destructive", [staging_api]), ["render/trigger_deploy"])
+		with data.writ.upstreams as readonly
+}
+
+test_environment_scope_allows_only_targets_there if {
+	every s in ["render/list_logs@staging", "render:read@staging", "render:*@staging"] {
+		allows(logs([staging_api], [s]))
+		not allows(logs([prod_api], [s]))
+		not allows(logs([staging_api, prod_api], [s]))
+	}
+	why(logs([staging_api, prod_api], ["render/list_logs@staging"])) == `agent "deploy-bot"'s token doesn't allow list_logs on service srv-prd: it's only for staging (it grants: render/list_logs@staging)`
+}
+
+test_environment_scope_needs_a_known_target if {
+	not allows(logs([], ["render:read@staging"]))
+	contains(why(logs([], ["render:read@staging"])), "names no target Writ knows the environment of")
+	unknown := {"type": "service", "id": "srv-x", "resolved": false, "error": "lookup failed"}
+	not allows(logs([staging_api, unknown], ["render:read@staging"]))
+	every bad in [null, {}, "x", [null], [{}], [{"environmentId": "evm-stg"}], [{"resolved": true}]] {
+		inp := json.patch(logs([], ["render:read@staging"]), [{"op": "replace", "path": "/resources", "value": bad}])
+		not allows(inp)
+	}
+	missing := object.remove(logs([], ["render:read@staging"]), ["resources"])
+	not allows(missing)
+}
+
+test_scopes_add_up if {
+	both := ["render/list_logs@staging", "render/list_logs@production"]
+	allows(logs([staging_api, prod_api], both))
+	allows(logs([prod_api], ["render/list_logs@staging", "render:read"]))
+	allows(as_agent(on("list_services", "read", []), ["render/list_logs@staging", "render/list_services"]))
+
+	# An environment that one scope names doesn't extend another.
+	not allows(as_agent(on("get_deploy", "read", [prod_api]), ["render/list_logs@production", "render:read@staging"]))
+}
+
+test_an_unnamed_environment_goes_by_its_id if {
+	allows(logs([service("srv-n", "evm-new")], ["render:read@evm-new"]))
+	not allows(logs([service("srv-n", "")], ["render:read@staging"]))
+}
+
+test_malformed_scopes_grant_nothing if {
+	every s in ["render:read@", "render:read@staging@production", "@staging", "render/", "render", "render:", "render:admin", "/list_logs", 7, null] {
+		not allows(logs([staging_api], [s]))
+	}
+}

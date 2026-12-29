@@ -3,7 +3,8 @@
 Date: 2026-11-28 · Status: accepted
 
 > **Updated by [ADR 0022](0022-admin-token.md):** issuing and revoking need the admin token, not a
-> CSRF header.
+> CSRF header. **Updated by [ADR 0038](0038-tool-and-environment-scopes.md):** scopes can also
+> name one tool, or one environment.
 
 ## Context
 

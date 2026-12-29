@@ -183,9 +183,13 @@ func TestExchangeNarrowsScopes(t *testing.T) {
 	if len(id.Scopes) != 1 || id.Task != "service account writ-demo/deploy-agent" {
 		t.Errorf("identity %+v", id)
 	}
-	code, body = post(t, ts.URL, exchangeForm(sa, "scope", "render:destructive"))
-	if code != 400 || body["error"] != "invalid_scope" {
-		t.Errorf("widening: %d %v", code, body)
+	if code, body = post(t, ts.URL, exchangeForm(sa, "scope", "render:read@staging")); code != 200 || body["scope"] != "render:read@staging" {
+		t.Errorf("narrowed to an environment: %d %v", code, body)
+	}
+	for _, wider := range []string{"render:destructive", "render/trigger_deploy", "render:read render/trigger_deploy"} {
+		if code, body = post(t, ts.URL, exchangeForm(sa, "scope", wider)); code != 400 || body["error"] != "invalid_scope" {
+			t.Errorf("widening to %s: %d %v", wider, code, body)
+		}
 	}
 }
 
@@ -230,29 +234,5 @@ func TestExchangeRejects(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("GET: %d", resp.StatusCode)
-	}
-}
-
-func TestCovers(t *testing.T) {
-	tests := []struct {
-		granted []string
-		req     string
-		want    bool
-	}{
-		{[]string{"render:destructive"}, "render:read", true},
-		{[]string{"render:destructive"}, "render:write", true},
-		{[]string{"render:write"}, "render:destructive", false},
-		{[]string{"render:read"}, "render:read", true},
-		{[]string{"render:*"}, "render:destructive", true},
-		{[]string{"*"}, "files:write", true},
-		{[]string{"render:destructive"}, "files:read", false},
-		{[]string{"render:destructive"}, "*", false},
-		{[]string{"render:destructive"}, "render:admin", false},
-		{[]string{"*"}, "*", true},
-	}
-	for _, tc := range tests {
-		if got := exchange.Covers(tc.granted, tc.req); got != tc.want {
-			t.Errorf("Covers(%v, %q) = %v, want %v", tc.granted, tc.req, got, tc.want)
-		}
 	}
 }

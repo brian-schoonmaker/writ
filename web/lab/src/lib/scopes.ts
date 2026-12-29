@@ -27,11 +27,11 @@ export function upstreamLabel(u: Upstream): string {
 /** Whether two setups stand in front of the same upstream. */
 export const sameUpstream = (a: Upstream, b: Upstream): boolean => a.kind === b.kind && (a.url ?? "") === (b.url ?? "") && (a.kind !== "server" || a.name === b.name);
 
-/** Agents with their scopes for one upstream moved to another, levels kept. */
+/** Agents with their scopes for one upstream moved to another; what they allow there is kept. */
 export function moveScopes(agents: Agent[], from: string, to: string): Agent[] {
   return agents.map((a) => ({
     ...a,
-    scopes: a.scopes.map((s) => (s.startsWith(`${from}:`) ? `${to}:${s.slice(from.length + 1)}` : s)),
+    scopes: a.scopes.map((s) => (s.startsWith(`${from}:`) || s.startsWith(`${from}/`) ? to + s.slice(from.length) : s)),
   }));
 }
 

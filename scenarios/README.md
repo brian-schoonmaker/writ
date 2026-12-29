@@ -28,6 +28,7 @@ keeps a file's comments and layout, except blank lines.
 | `09-unclassified-tools` | fake-dev | Tools Writ can't classify are denied |
 | `10-untargeted-changes` | render-dev | Destructive tools that name no service are denied |
 | `11-revoked-while-waiting` | render-prod-approval | Approving a call whose token was revoked doesn't bring it back |
+| `12-tool-scopes` | render-tool-scopes | A token for a few tools, in one environment |
 
 ## Setup
 

@@ -19,7 +19,7 @@ async function expectRunPassed(page: Page, steps: number) {
 test("run a saved scenario and see each call's path through Writ", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/scenarios$/);
-  await expect(page.getByTestId("scenario-item")).toHaveCount(11);
+  await expect(page.getByTestId("scenario-item")).toHaveCount(12);
   await page.getByRole("button", { name: "Run sso-approval" }).click();
 
   await expect(page).toHaveURL(/\/runs\/run_/);
@@ -168,7 +168,7 @@ test("compare a scenario across setups", async ({ page }) => {
   await page.getByRole("link", { name: "Compare setups" }).click();
   await expect(page).toHaveURL(/\/compare\?scenario=scoped-tokens/);
   // Just the defaults and read-only mode.
-  for (const name of ["render-approval-expires", "render-prod-approval", "render-tokens-required"]) {
+  for (const name of ["render-approval-expires", "render-prod-approval", "render-tokens-required", "render-tool-scopes"]) {
     await page.getByRole("checkbox", { name: new RegExp(`^${name}`) }).uncheck();
   }
   await page.getByRole("button", { name: "▶ Compare 2 setups" }).click();

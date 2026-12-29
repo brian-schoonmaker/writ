@@ -171,8 +171,10 @@ type ServiceAccountGrant struct {
 	// OnBehalfOf is the person the workload acts for, as an email or user name.
 	// They can't approve its calls. Without it, calls that need approval are
 	// denied.
-	OnBehalfOf string   `json:"onBehalfOf,omitempty"`
-	Scopes     []string `json:"scopes"`
+	OnBehalfOf string `json:"onBehalfOf,omitempty"`
+	// Scopes are the most a token may allow, such as render:read or
+	// render/list_logs@staging (identity.ParseScope).
+	Scopes []string `json:"scopes"`
 }
 
 // AccessRequest phases.

@@ -5,6 +5,19 @@ What changed for people who run Writ. Versions follow
 may change flags and file formats, and says so here. A patch (0.1.1) doesn't,
 unless a security fix needs it to; then it says what to do before you upgrade.
 
+## Unreleased
+
+- A token can be for one tool, such as `render/list_logs`, and any scope can be for one
+  environment, such as `render:read@staging`. Existing scopes work as before.
+  If you publish your own policy bundle, build it again with this version. Until then it
+  denies calls that need the new scopes. On Kubernetes, apply the new
+  `writ-controller.yaml` to use them in `serviceAccountGrants`.
+- For Render, Writ now looks up what calls for logs, metrics, and databases touch, not
+  only services. The audit log records it. The first of these calls for each target costs
+  Render a request more.
+- `writ report` lists scopes for only the tools each agent used. Its JSON has them in
+  `toolScopes`, and `granted` can now be more than a class, such as `read, 2 tools`.
+
 ## 0.1.4
 
 A security fix for approvals. Upgrade if people approve agents' calls.

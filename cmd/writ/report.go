@@ -85,6 +85,18 @@ func printReport(w io.Writer, rep privilege.Report) {
 	if n == 0 {
 		fmt.Fprintln(w, "\nNothing to tighten: every agent used what it was given.")
 	}
+	exact := false
+	for _, a := range rep.Agents {
+		if len(a.ToolScopes) == 0 {
+			continue
+		}
+		if !exact {
+			exact = true
+			fmt.Fprintln(w, "\nScopes for only the tools each agent used, if it needs no others:")
+			fmt.Fprintln(w)
+		}
+		fmt.Fprintf(w, "   %s: %s\n", visible.Line(a.Agent), visible.Line(strings.Join(a.ToolScopes, ",")))
+	}
 }
 
 func printSuggestion(w io.Writer, n int, s privilege.Suggestion) {

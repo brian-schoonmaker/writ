@@ -50,7 +50,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 |---|---|
 | Spoofing: a forged or foreign token | Ed25519 JWTs, algorithm pinned to EdDSA, audience is this gateway, expiry checked: 401 otherwise ([ADR 0010](adr/0010-agent-identity.md)). |
 | Spoofing: hijacking another caller's session | Sessions are bound to the identity that opened them (403). |
-| A stolen token | Lifetime of 15 minutes by default (24 hours at most), scopes narrow it, `writ token revoke` ends it, and revocations survive restarts. |
+| A stolen token | Lifetime of 15 minutes by default (24 hours at most), scopes narrow it to a class of tool or to single tools, and for Render to one environment ([ADR 0038](adr/0038-tool-and-environment-scopes.md)), `writ token revoke` ends it, and revocations survive restarts. |
 | Elevation: a workload asking for more than it was granted | RFC 8693 exchange accepts only a projected ServiceAccount token with the right audience, and scopes can only narrow what the grant allows ([ADR 0013](adr/0013-workload-identity.md)). |
 | Anonymous calls | Allowed only if policy says so (`allow_anonymous`), and missing or malformed settings deny. Off by default; the simulator-only setups turn them on with `deploy/opa/simulators.json` ([ADR 0023](adr/0023-safe-defaults.md)). |
 | A gateway started without policy | `writ serve` refuses, unless `-no-policy` says it's intended. |
@@ -67,6 +67,7 @@ a malicious cluster admin. See [Residual risks](#residual-risks).
 | Arguments the upstream reads differently than policy did | Duplicate keys and other ambiguous JSON are refused, and the upstream gets the arguments re-encoded from what policy judged ([ADR 0022](adr/0022-admin-token.md)). |
 | Destructive Render tools that act on something other than a service (Blueprints, workflows) | Denied: which environment they touch is unknown. A service named in such a call doesn't count ([ADR 0033](adr/0033-ask-before-looking.md)). |
 | A gateway whose name isn't in the policy settings, such as a typo | Every call is denied, and the gateway says why when it starts ([ADR 0033](adr/0033-ask-before-looking.md)). On Kubernetes, the `MCPUpstream` isn't `Ready`. |
+| An agent that names many targets in one call, to make the gateway send many requests | At most 20 are looked up. The rest count as unknown ([ADR 0038](adr/0038-tool-and-environment-scopes.md)). |
 | Learning about a target through denials | A caller that could never use the tool is refused before the gateway looks the target up. |
 | Malformed settings, or a fact missing from a lookup | Denied, not skipped: denials don't depend on values that only their message needs ([ADR 0023](adr/0023-safe-defaults.md)). |
 | Policy engine errors | Fail closed: a call is denied if the policy can't be evaluated. |

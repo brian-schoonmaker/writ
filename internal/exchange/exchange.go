@@ -117,7 +117,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scopes := h.Grants[i].Scopes
 	if req := strings.Fields(r.PostForm.Get("scope")); len(req) > 0 {
 		for _, s := range req {
-			if !Covers(scopes, s) {
+			if !identity.Covers(scopes, s) {
 				oauthError(w, http.StatusBadRequest, "invalid_scope", fmt.Sprintf("scope %q is not granted (granted: %s)", s, strings.Join(scopes, " ")))
 				return
 			}
@@ -152,32 +152,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"expires_in":        int(time.Until(rec.Expires).Seconds()),
 		"scope":             strings.Join(scopes, " "),
 	})
-}
-
-var levels = map[string]int{"read": 1, "write": 2, "destructive": 3, "*": 3}
-
-// Covers reports whether granted scopes include requested, using the same
-// hierarchy as policy: <upstream>:destructive ⊇ :write ⊇ :read, and
-// <upstream>:* or * include everything.
-func Covers(granted []string, requested string) bool {
-	ru, rc, ok := strings.Cut(requested, ":")
-	if !ok {
-		return slices.Contains(granted, requested) // only "*" itself
-	}
-	need, known := levels[rc]
-	if !known {
-		return false
-	}
-	for _, g := range granted {
-		if g == "*" {
-			return true
-		}
-		gu, gc, ok := strings.Cut(g, ":")
-		if ok && gu == ru && levels[gc] >= need {
-			return true
-		}
-	}
-	return false
 }
 
 func oauthError(w http.ResponseWriter, status int, code, desc string) {

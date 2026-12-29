@@ -53,7 +53,7 @@ func tokenIssue(args []string) error {
 	agent := fs.String("agent", "", "agent name (required), e.g. deploy-bot")
 	forWhom := fs.String("for", "", "person the agent acts for (RFC 8693 sub; the agent becomes act.sub); they can't approve its calls, and without one, calls that need approval are denied")
 	task := fs.String("task", "", "what the token is for, shown in approvals and the audit log")
-	scope := fs.String("scope", "", "comma-separated scopes (required), e.g. render:read or render:write,fake:read")
+	scope := fs.String("scope", "", "comma-separated scopes (required), e.g. render:read, render/list_logs for one tool, or either with @staging for one environment")
 	ttl := fs.Duration("ttl", identity.DefaultTTL, "lifetime (max 24h)")
 	quiet := fs.Bool("q", false, "print only the token")
 	_ = fs.Parse(args)

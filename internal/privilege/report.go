@@ -8,6 +8,7 @@ package privilege
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,8 +40,9 @@ type Agent struct {
 	// Kubernetes is set for agents that got their tokens by exchanging a
 	// ServiceAccount token ("<serviceaccount>@<namespace>").
 	Kubernetes *ServiceAccount `json:"kubernetes,omitempty"`
-	// Granted is the highest level any of its tokens allowed on the
-	// upstream; Used the highest level of a call that policy let through.
+	// Granted is what its tokens allow on the upstream: the highest class, how
+	// many tools they name, and the environments if they're only for some.
+	// Used is the highest class of a call that policy let through.
 	Granted string `json:"granted"`
 	Used    string `json:"used"`
 	// GrantedScopes are the scopes of the tokens considered.
@@ -56,6 +58,9 @@ type Agent struct {
 	// longer holds access).
 	Verdict    string       `json:"verdict"`
 	Suggestion []Suggestion `json:"suggestions"`
+	// ToolScopes, for an agent with a scope for a whole class, would allow only
+	// the tools it used.
+	ToolScopes []string `json:"toolScopes,omitempty"`
 
 	actsFor []actingFor
 }
@@ -95,7 +100,6 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 		return a
 	}
 
-	granted := map[string]int{}
 	newest := map[string]time.Time{} // when each workload's latest token was issued
 	for _, t := range tokens {
 		exchanged := t.IssuedBy == "token-exchange"
@@ -107,7 +111,6 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 		a.Tokens = append(a.Tokens, t.ID)
 		a.addPerson(t)
 		a.GrantedScopes = appendNew(a.GrantedScopes, t.Scopes...)
-		granted[t.Agent] = max(granted[t.Agent], level(t.Scopes, upstream))
 		if exchanged {
 			// The grant may have changed; the newest token has what it says now.
 			if sa, ns, ok := strings.Cut(t.Agent, "@"); ok && !t.Issued.Before(newest[t.Agent]) {
@@ -117,7 +120,7 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 		}
 	}
 
-	used := map[string]int{}
+	used := map[string]map[string]int{} // agent -> tool -> level
 	upstreamMax := 0
 	for _, ev := range events {
 		if ev.Outcome == audit.Unverified || ev.Upstream != upstream || ev.Time.Before(since) || ev.Time.After(until) {
@@ -139,7 +142,10 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 			a.LastCall = ev.Time
 		}
 		if allowed {
-			used[ev.Agent] = max(used[ev.Agent], lvl)
+			if used[ev.Agent] == nil {
+				used[ev.Agent] = map[string]int{}
+			}
+			used[ev.Agent][ev.Tool] = max(used[ev.Agent][ev.Tool], lvl)
 			a.Tools = appendNew(a.Tools, ev.Tool)
 		} else {
 			a.Denied++
@@ -151,8 +157,13 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 
 	window := humanDays(until.Sub(since))
 	for name, a := range agents {
-		g, u := granted[name], used[name]
-		a.Granted, a.Used = names[g], names[u]
+		has := scopesOn(upstream, a.GrantedScopes)
+		needs := has.narrowed(used[name])
+		u := 0
+		for _, l := range used[name] {
+			u = max(u, l)
+		}
+		a.Granted, a.Used = has.String(), names[u]
 		sort.Strings(a.Tools)
 		switch {
 		case len(a.Tokens) == 0:
@@ -166,11 +177,13 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 		case u == 0:
 			a.Verdict = "unused"
 			a.Suggestion = append(a.Suggestion, unusedSuggestion(a, upstream, window))
-		case u < g:
+		case len(needs) > 0 && !needs.covers(has):
 			a.Verdict = "over-privileged"
-			a.Suggestion = append(a.Suggestion, narrowSuggestion(a, upstream, g, u, window))
+			a.Suggestion = append(a.Suggestion, narrowSuggestion(a, upstream, has, needs, u, window))
+			a.ToolScopes = has.byTool(used[name])
 		default:
 			a.Verdict = "right-sized"
+			a.ToolScopes = has.byTool(used[name])
 		}
 		rep.Agents = append(rep.Agents, *a)
 	}
@@ -199,12 +212,16 @@ func Analyze(upstream string, events []audit.Event, tokens []identity.Record, si
 
 var verdictOrder = map[string]int{"over-privileged": 0, "unused": 1, "needs-review": 2, "right-sized": 3, "inactive": 4}
 
-func narrowSuggestion(a *Agent, upstream string, g, u int, window string) Suggestion {
-	scope := upstream + ":" + names[u]
-	s := Suggestion{Summary: fmt.Sprintf("%s can use %s tools on %s but used only %s tools in %s (%s). Narrow it to %s.",
-		a.Agent, names[g], upstream, names[u], window, plural(a.Calls, "call"), scope)}
+func narrowSuggestion(a *Agent, upstream string, has, needs grants, u int, window string) Suggestion {
+	can, did := names[has.level()]+" tools", names[u]+" tools"
+	if has.namesTools() {
+		can, did = strings.Join(has.strings(), " "), strings.Join(a.Tools, ", ")
+	}
+	scopes := needs.strings()
+	s := Suggestion{Summary: fmt.Sprintf("%s can use %s on %s but used only %s in %s (%s). Narrow it to %s.",
+		a.Agent, can, upstream, did, window, plural(a.Calls, "call"), strings.Join(scopes, " "))}
 	if a.Kubernetes != nil {
-		s.Patch = grantPatch(a.Kubernetes, scope)
+		s.Patch = grantPatch(a.Kubernetes, scopes)
 	} else {
 		var issue []string
 		for _, f := range a.actsFor {
@@ -215,7 +232,7 @@ func narrowSuggestion(a *Agent, upstream string, g, u int, window string) Sugges
 			if f.task != "" {
 				cmd += " -task " + shellQuote(f.task)
 			}
-			issue = append(issue, cmd+" -scope "+scope)
+			issue = append(issue, cmd+" -scope "+strings.Join(scopes, ","))
 		}
 		s.Command = strings.Join(issue, "\n") + "   # then revoke: " + strings.Join(a.Tokens, " ")
 	}
@@ -254,27 +271,16 @@ func unusedSuggestion(a *Agent, upstream, window string) Suggestion {
 	return s
 }
 
-func grantPatch(sa *ServiceAccount, scope string) string {
+func grantPatch(sa *ServiceAccount, scopes []string) string {
+	quoted := make([]string, len(scopes))
+	for i, s := range scopes {
+		quoted[i] = strconv.Quote(s)
+	}
 	person := ""
 	if sa.OnBehalfOf != "" {
 		person = "\n    onBehalfOf: " + sa.OnBehalfOf
 	}
-	return fmt.Sprintf("MCPUpstream spec.serviceAccountGrants:\n  - namespace: %s\n    serviceAccount: %s%s\n    scopes: [%q]", sa.Namespace, sa.ServiceAccount, person, scope)
-}
-
-// level is the highest level scopes grant on upstream (as policy computes it).
-func level(scopes []string, upstream string) int {
-	best := 0
-	for _, s := range scopes {
-		if s == "*" || s == upstream+":*" {
-			return 3
-		}
-		u, c, ok := strings.Cut(s, ":")
-		if ok && u == upstream {
-			best = max(best, levels[c])
-		}
-	}
-	return best
+	return fmt.Sprintf("MCPUpstream spec.serviceAccountGrants:\n  - namespace: %s\n    serviceAccount: %s%s\n    scopes: [%s]", sa.Namespace, sa.ServiceAccount, person, strings.Join(quoted, ", "))
 }
 
 func appendNew(dst []string, vals ...string) []string {

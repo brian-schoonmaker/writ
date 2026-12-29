@@ -1,0 +1,19 @@
+apiVersion: writ.dev/v1alpha1
+kind: Scenario
+name: tool-scopes
+description: A token can be for a few tools, in one environment. This agent may read staging's logs and nothing of production's.
+setup: setups/render-tool-scopes.yaml
+steps:
+  - call: {agent: debug-bot, tool: list_services}
+    expect: {outcome: ok, decision: allow}
+  - call: {agent: debug-bot, tool: list_logs, args: {resource: [srv-sim-staging-api]}}
+    expect: {outcome: ok, decision: allow}
+  - name: production's logs are out of reach
+    call: {agent: debug-bot, tool: list_logs, args: {resource: [srv-sim-prod-api]}}
+    expect: {outcome: denied, decision: deny, textContains: "it's only for staging"}
+  - name: so are both at once
+    call: {agent: debug-bot, tool: list_logs, args: {resource: [srv-sim-staging-api, srv-sim-prod-api]}}
+    expect: {outcome: denied, decision: deny, textContains: "service srv-sim-prod-api"}
+  - name: a tool the token doesn't name
+    call: {agent: debug-bot, tool: query_render_postgres, args: {postgresId: dpg-sim, sql: select 1}}
+    expect: {outcome: denied, decision: deny, textContains: "doesn't allow the tool query_render_postgres"}
