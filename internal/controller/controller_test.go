@@ -227,6 +227,53 @@ func configFiles(t *testing.T, dep *appsv1.Deployment) map[string]string {
 	return files
 }
 
+// policyListing is the policy in effect, with these upstreams.
+func policyListing(upstreams ...string) *v1.WritPolicy {
+	p := &v1.WritPolicy{ObjectMeta: metav1.ObjectMeta{Name: v1.DefaultPolicyName}, Spec: v1.WritPolicySpec{Upstreams: map[string]v1.UpstreamPolicy{}}}
+	for _, name := range upstreams {
+		p.Spec.Upstreams[name] = v1.UpstreamPolicy{}
+	}
+	return p
+}
+
+// A gateway that runs but denies every call isn't ready, and its status says
+// what to do.
+func TestUpstreamNotInPolicy(t *testing.T) {
+	other := policyListing("render")
+	other.Name = "other" // not in effect
+	for name, tc := range map[string]struct {
+		policies []client.Object
+		reason   string
+	}{
+		"listed":                   {[]client.Object{policyListing("render")}, v1.ReasonGatewayAvailable},
+		"a typo":                   {[]client.Object{policyListing("rendr")}, v1.ReasonNotInPolicy},
+		"no policy":                {nil, v1.ReasonNotInPolicy},
+		"listed in another policy": {[]client.Object{other}, v1.ReasonNotInPolicy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := &v1.MCPUpstream{ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u1"}, Spec: v1.MCPUpstreamSpec{Preset: "render"}}
+			dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "writ-gw-render", Namespace: "demo"}, Status: appsv1.DeploymentStatus{AvailableReplicas: 1}}
+			c := newClient(t, append(tc.policies, up, dep)...)
+			r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://x"}
+			key := types.NamespacedName{Name: "render", Namespace: "demo"}
+			if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
+				t.Fatal(err)
+			}
+			var got v1.MCPUpstream
+			if err := c.Get(t.Context(), key, &got); err != nil {
+				t.Fatal(err)
+			}
+			cond := meta.FindStatusCondition(got.Status.Conditions, v1.ConditionReady)
+			if cond.Reason != tc.reason || (cond.Status == metav1.ConditionTrue) != (tc.reason == v1.ReasonGatewayAvailable) || got.Status.AvailableReplicas != 1 {
+				t.Errorf("status: %+v", got.Status)
+			}
+			if tc.reason == v1.ReasonNotInPolicy && !strings.Contains(cond.Message, `add "render" under upstreams`) {
+				t.Errorf("message: %s", cond.Message)
+			}
+		})
+	}
+}
+
 func TestUpstreamReconciler(t *testing.T) {
 	up := &v1.MCPUpstream{
 		ObjectMeta: metav1.ObjectMeta{Name: "render", Namespace: "demo", UID: "u1", Generation: 1},
@@ -235,7 +282,7 @@ func TestUpstreamReconciler(t *testing.T) {
 			CredentialsSecretRef: &v1.SecretKeyRef{Name: "render-key", Key: "key"},
 		},
 	}
-	c := newClient(t, up)
+	c := newClient(t, up, policyListing("render"))
 	r := &controller.UpstreamReconciler{Client: c, Image: "writ:dev", BundleURL: "https://writ-controller.writ-system.svc:8181", Trust: "the certificate"}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "render", Namespace: "demo"}}
 	if _, err := r.Reconcile(context.Background(), req); err != nil {

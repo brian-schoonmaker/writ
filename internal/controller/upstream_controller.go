@@ -13,10 +13,16 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
 	"github.com/brian-schoonmaker/writ/internal/toolpin"
@@ -110,7 +116,11 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, fmt.Errorf("service: %w", err)
 	}
 
-	// Status follows the Deployment.
+	// Status follows the Deployment and the policy.
+	listed, err := r.listed(ctx, up.Name)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("policy: %w", err)
+	}
 	up.Status.ObservedGeneration = up.Generation
 	up.Status.Endpoint = fmt.Sprintf("http://%s.%s.svc:%d/mcp", name, up.Namespace, gatewayMCPPort)
 	up.Status.AvailableReplicas = dep.Status.AvailableReplicas
@@ -122,8 +132,37 @@ func (r *UpstreamReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		cond.Status, cond.Reason = metav1.ConditionTrue, v1.ReasonGatewayAvailable
 		cond.Message = fmt.Sprintf("%d gateway replica(s) available", dep.Status.AvailableReplicas)
 	}
+	if !listed { // running or not, it's of no use to agents
+		cond.Status, cond.Reason = metav1.ConditionFalse, v1.ReasonNotInPolicy
+		cond.Message = fmt.Sprintf("every call is denied: add %q under upstreams in the WritPolicy named %q", up.Name, v1.DefaultPolicyName)
+	}
 	meta.SetStatusCondition(&up.Status.Conditions, cond)
 	return ctrl.Result{}, r.Status().Update(ctx, &up)
+}
+
+// listed reports whether the policy in effect lists an upstream. It denies
+// every call to one it doesn't, and so does having no policy.
+func (r *UpstreamReconciler) listed(ctx context.Context, upstream string) (bool, error) {
+	var p v1.WritPolicy
+	if err := r.Get(ctx, types.NamespacedName{Name: v1.DefaultPolicyName}, &p); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	_, ok := p.Spec.Upstreams[upstream]
+	return ok, nil
+}
+
+// everyUpstream asks for all MCPUpstreams to be reconciled.
+func (r *UpstreamReconciler) everyUpstream(ctx context.Context, _ client.Object) []reconcile.Request {
+	var ups v1.MCPUpstreamList
+	if err := r.List(ctx, &ups); err != nil {
+		log.FromContext(ctx).Error(err, "list MCPUpstreams after a policy change")
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0, len(ups.Items))
+	for i := range ups.Items {
+		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&ups.Items[i])})
+	}
+	return reqs
 }
 
 // ensureStorage creates the claim for a gateway's files, or grows it. The
@@ -358,7 +397,7 @@ func (r *UpstreamReconciler) mutateDeployment(up *v1.MCPUpstream, dep *appsv1.De
 }
 
 // SetupWithManager registers the reconciler; changes to the objects it owns
-// (e.g. the Deployment becoming available) re-trigger it.
+// (e.g. the Deployment becoming available) and to policies re-trigger it.
 func (r *UpstreamReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1.MCPUpstream{}).
@@ -366,6 +405,7 @@ func (r *UpstreamReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&rbacv1.RoleBinding{}).
+		Watches(&v1.WritPolicy{}, handler.EnqueueRequestsFromMapFunc(r.everyUpstream), builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("mcpupstream").
 		Complete(r)
 }

@@ -13,6 +13,7 @@ const (
 	ReasonNotDefault         = "NotDefault"
 	ReasonGatewayAvailable   = "GatewayAvailable"
 	ReasonGatewayProgressing = "GatewayProgressing"
+	ReasonNotInPolicy        = "NotInPolicy"
 )
 
 // DefaultPolicyName is the only WritPolicy the controller serves.
