@@ -3,8 +3,7 @@
 # a pull request that touches any of this, everything is built and nothing is
 # published.
 #
-# Actions are pinned to a commit here, because this workflow can publish. It uses
-# no caches, which other workflows can write to.
+# This uses no caches, which other workflows can write to, because it can publish.
 name: release
 
 on:
