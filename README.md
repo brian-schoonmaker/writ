@@ -80,8 +80,9 @@ sign in as anyone. They listen on this machine only. Edit
   treat each of its tools. See [the lab](docs/lab.md#testing-your-own-mcp-servers).
 - **Run a gateway:** see [Running a gateway](docs/operations.md), which covers
   tokens, policy, approvals, the audit log, and Kubernetes.
-- **Real Render:** `export RENDER_API_KEY=rnd_...`, then `make render-real`
-  serves it on http://localhost:8792/mcp.
+- **Real Render:** [create an API key](https://render.com/docs/api-keys) with only
+  the permissions your agents need, `export RENDER_API_KEY=rnd_...`, then
+  `make render-real` serves it on http://localhost:8792/mcp.
 
 ## Documentation
 

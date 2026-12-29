@@ -167,7 +167,7 @@ render-catalog: ## Regenerate internal/render/catalog.json (RENDER_MCP_COMMIT=ma
 	bash scripts/render-catalog.sh $(RENDER_MCP_COMMIT)
 
 render-real: build policy-build ## Run the gateway on :8792 in front of the real Render MCP server (needs RENDER_API_KEY)
-	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
+	@test -n "$$RENDER_API_KEY" || { echo 'RENDER_API_KEY is not set. Create a key with only the permissions your agents need at https://dashboard.render.com/settings#api-keys, then: export RENDER_API_KEY=rnd_...' >&2; exit 1; }
 	@mkdir -p .writ
 	WRIT_POLICY_BUNDLE=$(CURDIR)/.writ/policy-bundle.tar.gz ./bin/writ serve -upstream-preset render -listen 127.0.0.1:8792 \
 		-audit-db .writ/render-real-audit.db -admin-listen 127.0.0.1:9792 -policy-config deploy/opa/local.yaml -identity-dir .writ -v
