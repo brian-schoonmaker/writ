@@ -226,7 +226,8 @@ func TestControllerRestart(t *testing.T) {
 	t.Cleanup(func() {
 		agent := e2e.Connect(t, forwardGateway(t)+"/mcp", "")
 		e2e.Eventually(t, 2*time.Minute, "the gateway to have the demo's policy again", func() bool {
-			return strings.Contains(agent.Call("trigger_deploy", production).Text, `protected environment "production"`)
+			// While the policy still asks a person, this call is denied too: it has no token.
+			return strings.Contains(agent.Call("trigger_deploy", production).Text, "denied by policy: service srv-sim-prod-api")
 		})
 	})
 	restoreDemo(t)
