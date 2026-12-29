@@ -10,7 +10,7 @@ the decision record that explains it.
 
 | Asset | Why it matters |
 |---|---|
-| The upstream credential (e.g. a Render API key) | It can do anything the upstream allows, so agents never see it. |
+| The upstream credential (e.g. a Render API key) | It can do everything it was given permission for, whatever the policy says, so agents never see it. |
 | Upstream state (services, deploys, data) | Changing it is the reason agents are dangerous. |
 | The policy | It decides what agents may do. Changing it changes everything. |
 | Approval decisions | A forged approval is a production deploy nobody agreed to. |
@@ -159,7 +159,8 @@ What Writ doesn't defend against today, roughly in order of importance:
 
 1. **A compromised gateway** has the upstream credential, the token signing
    key, and the audit signing key. Short-lived upstream credentials limit
-   how long a stolen key is useful. Remote signing
+   how long a stolen key is useful, and ones with few permissions limit what
+   it can do ([how to choose them](operations.md#its-credential)). Remote signing
    (KMS or HSM) and off-host audit shipping would reduce the rest.
 2. **Results from a malicious upstream** go back to the agent unchanged,
    including any prompt injection in them. Writ controls what agents do

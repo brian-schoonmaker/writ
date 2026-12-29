@@ -149,7 +149,18 @@ does what it says.
 
 ### Its credential
 
-Agents never see it. Pick one source:
+Agents never see it, but the gateway holds it, so give it no more than the agents
+need altogether. Then a mistake in the policy, or a compromised gateway, can't do
+more than that.
+
+For Render, [create an API key](https://render.com/docs/api-keys) for one workspace
+and choose its permissions. The **Read only** button is more than it sounds: it
+includes the values of environment variables and database passwords, so take those out
+unless your agents need them. To let agents deploy, add **Run deployments**. Always
+include reading services: Writ looks up which environment a service is in with the
+same key.
+
+Pick one source:
 
 | Flag | Use it when |
 |---|---|
