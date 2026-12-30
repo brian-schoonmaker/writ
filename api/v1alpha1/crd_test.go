@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	v1 "github.com/brian-schoonmaker/writ/api/v1alpha1"
+	"github.com/brian-schoonmaker/writ/internal/identity"
 )
 
 // schemaOf loads a CRD manifest and returns its v1alpha1 openAPIV3Schema.
@@ -173,5 +175,33 @@ func TestCRDsDecodeStrictly(t *testing.T) {
 	}
 	if found != 3 {
 		t.Errorf("found %d CRDs, want 3", found)
+	}
+}
+
+// The API server should refuse exactly the scopes that a gateway would refuse
+// to put in a token. ("unknown" is left out: no policy lets it do anything.)
+func TestGrantScopesMatchTokens(t *testing.T) {
+	s := schemaOf(t, "../../deploy/k8s/crds/writ.dev_mcpupstreams.yaml")
+	for _, k := range []string{"spec", "serviceAccountGrants", "", "scopes", ""} {
+		if k == "" {
+			s, _ = s["items"].(map[string]any)
+			continue
+		}
+		props, _ := s["properties"].(map[string]any)
+		s, _ = props[k].(map[string]any)
+	}
+	pattern, _ := s["pattern"].(string)
+	if pattern == "" {
+		t.Fatal("no pattern for scopes")
+	}
+	re := regexp.MustCompile(pattern)
+	for _, scope := range []string{
+		"*", "render:read", "render:*", "render:destructive@staging", "render/list_logs", "render/list_logs@evm-1", "a/b/c.d-e",
+		"", "render", "render:", "render/", "render:admin", "*:read", "*@staging", "*/x", "render:read@", "render:read@a@b", "render/a b", "Render:read",
+	} {
+		_, err := identity.ParseScope(scope)
+		if got := re.MatchString(scope); got != (err == nil) {
+			t.Errorf("%q: the CRD says %v, the gateway %v", scope, got, err)
+		}
 	}
 }

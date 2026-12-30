@@ -89,7 +89,6 @@ var (
 )
 
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
-var scopeRE = regexp.MustCompile(`^(\*|[a-z0-9_-]+:(\*|read|write|destructive|unknown))$`)
 
 // Issuer signs and verifies tokens for one gateway.
 type Issuer struct {
@@ -161,8 +160,8 @@ func (g Grant) Validate() error {
 		errs = append(errs, errors.New("at least one scope is required, e.g. render:read"))
 	}
 	for _, s := range g.Scopes {
-		if !scopeRE.MatchString(s) {
-			errs = append(errs, fmt.Errorf("invalid scope %q (want <upstream>:<read|write|destructive|*> or *)", s))
+		if _, err := ParseScope(s); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if len(g.Task) > 200 {

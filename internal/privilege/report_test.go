@@ -1,6 +1,7 @@
 package privilege_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,8 @@ func TestVerdicts(t *testing.T) {
 	}
 	if a := find(t, r, "right-bot"); a.Verdict != "right-sized" || len(a.Suggestion) != 0 {
 		t.Errorf("right-bot: %+v", a)
+	} else if !slices.Equal(a.ToolScopes, []string{"render/list_services"}) {
+		t.Errorf("right-bot could have only the tools it used: %v", a.ToolScopes)
 	}
 	if a := find(t, r, "idle-bot"); a.Verdict != "unused" || a.Suggestion[0].Command != "writ token revoke tok_idle" {
 		t.Errorf("idle-bot: %+v", a)
@@ -181,5 +184,51 @@ func TestNarrowingKeepsWhomTheAgentActsFor(t *testing.T) {
 		if got := find(t, r, agent).Suggestion[0].Command; got != want {
 			t.Errorf("%s:\n got %s\nwant %s", agent, got, want)
 		}
+	}
+}
+
+// Suggestions only ever narrow: they keep a token's environments, and don't
+// trade a scope for a tool for one for its class.
+func TestNarrowingToolsAndEnvironments(t *testing.T) {
+	for name, tc := range map[string]struct {
+		scopes   []string
+		used     map[string]string // tool -> class
+		granted  string
+		verdict  string
+		narrower string
+		byTool   string
+	}{
+		"a class in one environment": {[]string{"render:destructive@staging"}, map[string]string{"list_logs": "read"},
+			"destructive (only staging)", "over-privileged", "render:read@staging", "render/list_logs@staging"},
+		"a tool never used": {[]string{"render/list_logs@staging", "render/get_metrics"}, map[string]string{"list_logs": "read"},
+			"2 tools", "over-privileged", "render/list_logs@staging", ""},
+		"every tool used": {[]string{"render/list_logs@staging", "render/trigger_deploy@staging"}, map[string]string{"list_logs": "read", "trigger_deploy": "destructive"},
+			"2 tools (only staging)", "right-sized", "", ""},
+		"a class never needed next to a tool": {[]string{"render:read", "render/trigger_deploy"}, map[string]string{"trigger_deploy": "destructive"},
+			"read, 1 tool", "over-privileged", "render/trigger_deploy", "render/trigger_deploy"},
+		"both needed": {[]string{"render:read", "render/trigger_deploy@staging"}, map[string]string{"list_logs": "read", "trigger_deploy": "destructive"},
+			"read, 1 tool", "right-sized", "", "render/list_logs render/trigger_deploy@staging"},
+		"a scope inside another": {[]string{"render:read@staging", "render:read"}, map[string]string{"list_logs": "read"},
+			"read", "right-sized", "", "render/list_logs"},
+		"different classes in two environments": {[]string{"render:destructive@staging", "render:read@production"}, map[string]string{"list_logs": "read", "get_metrics": "read"},
+			"destructive (only production, staging)", "over-privileged", "render:read@production,render:read@staging",
+			"render/get_metrics@production render/get_metrics@staging render/list_logs@production render/list_logs@staging"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var events []audit.Event
+			for tool, class := range tc.used {
+				events = append(events, ev("a", tool, class, audit.OK, ""))
+			}
+			a := find(t, privilege.Analyze("render", events, []identity.Record{tok("t", "a", "admin", tc.scopes...)}, since, until), "a")
+			if a.Granted != tc.granted || a.Verdict != tc.verdict || strings.Join(a.ToolScopes, " ") != tc.byTool {
+				t.Errorf("granted %q, %s, by tool %v", a.Granted, a.Verdict, a.ToolScopes)
+			}
+			switch {
+			case tc.narrower == "" && len(a.Suggestion) > 0:
+				t.Errorf("suggested %+v", a.Suggestion)
+			case tc.narrower != "" && (len(a.Suggestion) != 1 || !strings.Contains(a.Suggestion[0].Command, " -scope "+tc.narrower+"   #")):
+				t.Errorf("want %s, suggested %+v", tc.narrower, a.Suggestion)
+			}
+		})
 	}
 }

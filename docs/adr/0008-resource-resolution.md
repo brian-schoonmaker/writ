@@ -4,7 +4,8 @@ Date: 2026-11-28 · Status: accepted
 
 > **Updated by [ADR 0033](0033-ask-before-looking.md):** nothing is looked up for
 > a caller that could never use the tool, and `serviceId` counts only for tools
-> that take one.
+> that take one. **Updated by [ADR 0038](0038-tool-and-environment-scopes.md):** databases, and
+> what logs and metrics are for, are looked up too.
 
 ## Context
 

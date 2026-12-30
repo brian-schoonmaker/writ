@@ -88,8 +88,11 @@ func TestTokenExchange(t *testing.T) {
 		}
 	}
 
-	// Taking a grant away with kubectl ends the exchange.
-	kubectl(t, "-n", demo, "patch", "mcpupstream", "render", "--type", "json", "-p", `[{"op":"remove","path":"/spec/serviceAccountGrants/1"}]`)
+	// Taking a grant away with kubectl ends the exchange, and one can be for
+	// single tools in one environment.
+	kubectl(t, "-n", demo, "patch", "mcpupstream", "render", "--type", "json", "-p", `[
+		{"op":"remove","path":"/spec/serviceAccountGrants/1"},
+		{"op":"replace","path":"/spec/serviceAccountGrants/0/scopes","value":["render/list_services","render/trigger_deploy@staging"]}]`)
 	e2e.Eventually(t, time.Minute, "the grants to change", func() bool {
 		var grants []any
 		return json.Unmarshal([]byte(gatewayFile(t, "grants.json")), &grants) == nil && len(grants) == 1
@@ -99,7 +102,13 @@ func TestTokenExchange(t *testing.T) {
 	if got := exchange(t, gw, reader, ""); got.Error != "unauthorized_client" {
 		t.Errorf("readonly-agent after its grant was removed: %+v", got)
 	}
-	if got := exchange(t, gw, deployer, ""); got.Scope != "render:destructive" {
-		t.Errorf("deploy-agent, whose grant stayed: %+v", got)
+	got = exchange(t, gw, deployer, "")
+	if got.Scope != "render/list_services render/trigger_deploy@staging" {
+		t.Fatalf("deploy-agent, whose grant was narrowed: %+v", got)
 	}
+	agent = e2e.Connect(t, gw+"/mcp", got.AccessToken)
+	agent.MustCall(t, "list_services", "{}")
+	agent.MustCall(t, "trigger_deploy", staging)
+	agent.MustFail(t, "trigger_deploy", production, "it's only for staging")
+	agent.MustFail(t, "list_deploys", staging, "doesn't allow the tool list_deploys")
 }

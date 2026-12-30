@@ -129,9 +129,10 @@ flowchart TB
     Up -- "added last,<br/>never shown" --> G
 ```
 
-A token carries the agent, the person it acts for, the task, and scopes such as
-`tickets:read`. Scopes set the most a token can do. Policy can only take away
-from that.
+A token carries the agent, the person it acts for, the task, and scopes. A scope can be
+for a class of tool (`tickets:read`), for one tool (`tickets/search`), or for either in
+one environment (`tickets:read@staging`). Scopes set the most a token can do. Policy can
+only take away from that.
 
 ### How a decision is made
 

@@ -1,0 +1,13 @@
+apiVersion: writ.dev/v1alpha1
+kind: Setup
+name: render-tool-scopes
+description: >
+  An agent that debugs staging. Its token names the tools it may use, and the
+  logs and metrics only in that environment.
+upstream:
+  kind: render-sim
+agents:
+  - name: debug-bot
+    onBehalfOf: alice
+    task: find out why staging is slow
+    scopes: [render/list_services, render/list_logs@staging, render/get_metrics@staging]

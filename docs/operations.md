@@ -241,9 +241,33 @@ writ token revoke <id>
 writ report                 # what each agent may do and what it did, with narrower scopes to use
 ```
 
-A scope is `<upstream>:read`, `:write`, or `:destructive`, each including the
-ones before it. Tokens last 15 minutes unless `-ttl` says otherwise, 24 hours at
-most. A token works on the gateway that issued it.
+Tokens last 15 minutes unless `-ttl` says otherwise, 24 hours at most. A token works on
+the gateway that issued it. Its scopes say the most it can do; every rule in the policy
+still applies.
+
+| Scope | Allows |
+|---|---|
+| `render:read` | Every read tool. `:write` adds those that write, and `:destructive` all the rest. |
+| `render/list_logs` | That tool only, whatever its class. |
+| `render:read@staging`, `render/list_logs@staging` | The same, but only on targets in that environment. |
+
+Give a token several to add them up. This one is for finding out why staging is slow:
+
+```sh
+writ token issue -agent debug-bot -for alice@example.com \
+  -scope render/list_services,render/list_logs@staging,render/get_metrics@staging
+```
+
+Environments go by the name in the policy's `environments`, or by their ID if it isn't
+there. They need Writ to know what a call touches, which it does for Render's services,
+databases, and Key Value stores. A call that names nothing Writ can look up, such as
+`list_services`, is denied under an `@` scope, so allow those tools without one. Their
+results do cover every environment. For other servers, use scopes for tools; every call
+under an `@` scope is denied.
+
+On Kubernetes, a workload can ask for less than its `serviceAccountGrants` allow, but not
+for one tool when they allow only `:read` or `:write`: the exchange doesn't know what
+class a tool has. Name the tool in the grant instead.
 
 An agent is shown only the tools it could use. If one is missing, check the token's
 scopes, the upstream's `mode`, and that the tool has a class (`writ tools list`).

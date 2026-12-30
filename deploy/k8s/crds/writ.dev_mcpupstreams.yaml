@@ -140,7 +140,7 @@ spec:
                         minItems: 1
                         items:
                           type: string
-                          pattern: '^(\*|[a-z0-9_-]+:(\*|read|write|destructive))$'
+                          pattern: '^(\*|[a-z0-9_-]+(:(\*|read|write|destructive)|/[A-Za-z0-9_./-]{1,128})(@[A-Za-z0-9._-]{1,64})?)$'
             status:
               type: object
               properties:

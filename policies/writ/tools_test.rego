@@ -25,6 +25,17 @@ test_hides_what_the_token_does_not_grant if {
 	hidden(list(["other:*"]), {}) == {"look", "add", "wipe", "odd"}
 }
 
+test_shows_only_the_tools_a_token_names if {
+	hidden(list(["render/look", "render/wipe"]), {}) == {"add", "odd"}
+	hidden(list(["render/odd"]), {}) == {"look", "add", "wipe", "odd"}
+}
+
+# Whether a call is in the environment depends on its target.
+test_shows_what_a_token_allows_in_some_environment if {
+	hidden(list(["render/look@staging"]), {}) == {"add", "wipe", "odd"}
+	hidden(list(["render:write@staging"]), {}) == {"wipe", "odd"}
+}
+
 test_says_why if {
 	result := tools.decision.hidden with input as list(["render:read"])
 	some reason in result.add

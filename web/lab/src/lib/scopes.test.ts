@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { loosens, movePolicy, moveScopes, sameUpstream, setToolClass, upstreamName, withClasses } from "./scopes";
 
 it("moves an upstream's scopes to another, keeping levels and other scopes", () => {
-  expect(moveScopes([{ name: "a", scopes: ["render:destructive", "files:read", "*"] }], "render", "fake")).toEqual([
-    { name: "a", scopes: ["fake:destructive", "files:read", "*"] },
+  expect(moveScopes([{ name: "a", scopes: ["render:destructive", "render/list_logs@staging", "files:read", "*"] }], "render", "fake")).toEqual([
+    { name: "a", scopes: ["fake:destructive", "fake/list_logs@staging", "files:read", "*"] },
   ]);
 });
 
